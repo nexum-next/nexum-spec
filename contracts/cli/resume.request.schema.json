@@ -50,6 +50,10 @@
       },
       "required": [],
       "additionalProperties": false
+    },
+    "sdd": {
+      "$ref": "prepare.request.schema.json#/properties/sdd",
+      "description": "Switch the SDD: the new Run starts with sdd.selected."
     }
   },
   "required": [],

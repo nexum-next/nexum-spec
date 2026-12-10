@@ -41,12 +41,18 @@
           }
         },
         "required": [
-          "repo_id",
           "path",
           "title"
         ],
         "additionalProperties": false
       }
+    },
+    "paths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Directories of participating repositories open on this machine."
     }
   },
   "required": [

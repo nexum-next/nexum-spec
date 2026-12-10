@@ -111,7 +111,13 @@ const EXIT = { usage: 2, not_found: 2, invalid_task: 2, confirmation_required: 3
 
 /** Call Core: nexum(cwd, 'prepare', {...}). Validates the response envelope and result. */
 export function nexum(cwd, command, request = {}, env = {}) {
-  const args = [command, '--json', JSON.stringify({ version: 1, ...request })];
+  const body = { version: 1, ...request };
+  const reqSchema = path.join(PLUGIN, 'contracts', 'cli', `${command}.request.schema.json`);
+  if (fs.existsSync(reqSchema)) {
+    const errs = validate(loadSchema(reqSchema), body, reqSchema);
+    if (errs.length) throw new Error(`${command}: request does not match its schema: ${errs.join('; ')}`);
+  }
+  const args = [command, '--json', JSON.stringify(body)];
   const r = spawnSync(BIN, args, { cwd, encoding: 'utf8', env: { ...ENV, ...env } });
   let res;
   try { res = JSON.parse(r.stdout); } catch { throw new Error(`no JSON from ${command} (exit ${r.status}): ${r.stdout}${r.stderr}`); }

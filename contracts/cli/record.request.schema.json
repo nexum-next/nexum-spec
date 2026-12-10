@@ -23,12 +23,12 @@
         "approval.recorded",
         "delivery.updated",
         "observation.recorded",
-        "session.linked",
-        "sdd.selected"
+        "session.linked"
       ]
     },
     "data": {
-      "type": "object"
+      "type": "object",
+      "description": "approval.recorded: {decision, by, note?, artifacts?: [{repo_id, path}]} (Core adds digests; default: all registered artifacts). delivery.updated: {repo_id, status, pr?, commit?, branch?}. observation.recorded: {note (<= 500 chars), kind?, repo_id?}. session.linked: {host}."
     },
     "source": {
       "enum": [
@@ -37,6 +37,12 @@
         "host",
         "ci"
       ]
+    },
+    "paths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
     }
   },
   "required": [
