@@ -371,7 +371,7 @@ pub fn plugin_root() -> Result<String> {
             let exe = std::env::current_exe().map_err(|e| format!("cannot locate the executable: {e}"))?;
             let exe = fs::canonicalize(&exe).unwrap_or(exe);
             for dir in exe.ancestors().skip(1) {
-                if dir.join("profiles").join("knobs.yaml").is_file() && dir.join("templates").is_dir() {
+                if dir.join("starter-pack").join("sdd").is_dir() && dir.join("package.json").is_file() {
                     let s = to_slash(&dir.to_string_lossy());
                     #[cfg(windows)]
                     let s = s.trim_start_matches("//?/").to_string();
@@ -379,7 +379,7 @@ pub fn plugin_root() -> Result<String> {
                 }
             }
             Err(format!(
-                "cannot find the nexum-spec plugin files (profiles/knobs.yaml, templates/) above {}",
+                "cannot find the nexum-spec plugin files (starter-pack/sdd, package.json) above {}",
                 exe.display()
             ))
         })

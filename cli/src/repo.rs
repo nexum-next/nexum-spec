@@ -1,0 +1,189 @@
+//! Git observations of business repositories: root, credential-free remote, HEAD, branch and a
+//! working-tree fingerprint that ignores the shared task data in `.harness/`.
+
+use crate::error::Result;
+use crate::util::{exists, find_repo_root, git, git_buffer, git_out, join, js_trim, resolve, sha256};
+use crate::value::{Obj, Value};
+
+pub const HARNESS_DIR: &str = ".harness";
+
+fn exclude() -> String {
+    format!(":(exclude){HARNESS_DIR}")
+}
+
+#[derive(Clone, Debug)]
+pub struct RepoState {
+    pub root: String,
+    pub remote: Option<String>,
+    pub head: Option<String>,
+    pub branch: Option<String>,
+    pub dirty: bool,
+}
+
+/// Remove user info that may carry credentials. `git@host:org/repo` (scp form) keeps the
+/// conventional `git` user; any `user:password@` or token in a URL is dropped.
+pub fn sanitize_remote(url: &str) -> String {
+    let url = js_trim(url);
+    if let Some(scheme_end) = url.find("://") {
+        let rest = &url[scheme_end + 3..];
+        let host_end = rest.find('/').unwrap_or(rest.len());
+        let authority = &rest[..host_end];
+        let host = match authority.rfind('@') {
+            Some(at) => &authority[at + 1..],
+            None => authority,
+        };
+        return format!("{}://{}{}", &url[..scheme_end], host, &rest[host_end..]);
+    }
+    // scp-like: [user[:pass]@]host:path
+    if let Some(at) = url.find('@') {
+        let colon = url.find(':');
+        if colon.map(|c| c > at).unwrap_or(false) {
+            let user = &url[..at];
+            let user = user.split(':').next().unwrap_or(user);
+            return format!("{user}@{}", &url[at + 1..]);
+        }
+        if let Some(c) = colon {
+            if c < at {
+                // user:pass@host:path
+                let user = &url[..c];
+                return format!("{user}@{}", &url[at + 1..]);
+            }
+        }
+    }
+    url.to_string()
+}
+
+/// Stable comparison key for remotes: lower-case host and path without `.git` and scheme/user.
+pub fn remote_key(url: &str) -> String {
+    let s = sanitize_remote(url).to_lowercase();
+    let s = match s.find("://") {
+        Some(i) => s[i + 3..].to_string(),
+        None => s.replacen(':', "/", 1),
+    };
+    let s = match s.rfind('@') {
+        Some(i) => s[i + 1..].to_string(),
+        None => s,
+    };
+    s.trim_end_matches('/').trim_end_matches(".git").to_string()
+}
+
+pub fn head(root: &str) -> Result<Option<String>> {
+    Ok(git(root, &["rev-parse", "--verify", "-q", "HEAD"], true)?.map(|s| js_trim(&s).to_string()).filter(|s| !s.is_empty()))
+}
+
+pub fn remote(root: &str) -> Result<Option<String>> {
+    if let Some(u) = git(root, &["remote", "get-url", "origin"], true)?.filter(|s| !js_trim(s).is_empty()) {
+        return Ok(Some(sanitize_remote(&u)));
+    }
+    let names = git(root, &["remote"], true)?.unwrap_or_default();
+    if let Some(first) = names.lines().map(str::trim).find(|l| !l.is_empty()) {
+        if let Some(u) = git(root, &["remote", "get-url", first], true)? {
+            return Ok(Some(sanitize_remote(&u)));
+        }
+    }
+    Ok(None)
+}
+
+fn untracked(root: &str) -> Result<Vec<String>> {
+    let ex = exclude();
+    let out = git_out(root, &["ls-files", "--others", "--exclude-standard", "-z", "--", ".", &ex])?;
+    let mut files: Vec<String> = out.split('\0').filter(|s| !s.is_empty()).map(String::from).collect();
+    files.sort();
+    Ok(files)
+}
+
+/// `{ head, dirty, worktree_digest }` of the code (task data in .harness/ excluded).
+pub fn candidate(root: &str) -> Result<Value> {
+    let ex = exclude();
+    let h = head(root)?;
+    let diff = if h.is_some() { git_buffer(root, &["diff", "--binary", "HEAD", "--", ".", &ex])? } else { Vec::new() };
+    let staged = if h.is_some() { Vec::new() } else { git_buffer(root, &["diff", "--binary", "--cached", "--", ".", &ex])? };
+    let files = untracked(root)?;
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&diff);
+    buf.extend_from_slice(&staged);
+    for f in &files {
+        buf.extend_from_slice(format!("\0untracked:{f}\0").as_bytes());
+        if let Ok(bytes) = std::fs::read(join(&[root, f])) {
+            buf.extend_from_slice(&bytes);
+        }
+    }
+    let dirty = !diff.is_empty() || !staged.is_empty() || !files.is_empty();
+    Ok(Value::Obj(Obj::new().with("head", Value::from(h)).with("dirty", dirty).with("worktree_digest", sha256(&buf))))
+}
+
+pub fn observe(path: &str) -> Result<Option<RepoState>> {
+    let p = resolve(&[path]);
+    if !exists(&p) {
+        return Ok(None);
+    }
+    let root = match find_repo_root(&p)? {
+        Some(r) => r,
+        None => return Ok(None),
+    };
+    let head = head(&root)?;
+    let branch = git(&root, &["symbolic-ref", "--short", "-q", "HEAD"], true)?.map(|s| js_trim(&s).to_string()).filter(|s| !s.is_empty());
+    let dirty = candidate(&root)?.get("dirty").truthy();
+    Ok(Some(RepoState { remote: remote(&root)?, head, branch, dirty, root }))
+}
+
+/// Files changed since `base` (committed, staged, unstaged and untracked), task data excluded.
+pub fn changed_files(root: &str, base: Option<&str>) -> Result<Vec<String>> {
+    let ex = exclude();
+    let mut all: Vec<String> = Vec::new();
+    let tracked = match base {
+        Some(b) if git(root, &["cat-file", "-e", &format!("{b}^{{commit}}")], true)?.is_some() => {
+            git_out(root, &["diff", "--name-only", "-z", b, "--", ".", &ex])?
+        }
+        _ => git(root, &["diff", "--name-only", "-z", "HEAD", "--", ".", &ex], true)?.unwrap_or_default(),
+    };
+    for f in tracked.split('\0').filter(|s| !s.is_empty()).map(String::from).chain(untracked(root)?) {
+        if !all.contains(&f) {
+            all.push(f);
+        }
+    }
+    all.sort();
+    Ok(all)
+}
+
+/// Is `rel` tracked and unchanged at HEAD?
+pub fn committed_unchanged(root: &str, rel: &str) -> Result<bool> {
+    if git(root, &["ls-files", "--error-unmatch", "--", rel], true)?.is_none() {
+        return Ok(false);
+    }
+    let status = git(root, &["status", "--porcelain", "--", rel], true)?.unwrap_or_default();
+    Ok(js_trim(&status).is_empty())
+}
+
+/// A repository id from the remote (`backend` for git@host:org/backend.git) or directory name.
+pub fn derive_id(state: &RepoState) -> String {
+    let name = match &state.remote {
+        Some(r) => remote_key(r).rsplit('/').next().unwrap_or("").to_string(),
+        None => crate::util::basename(&state.root),
+    };
+    let mut id: String = name
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-' { c } else { '-' })
+        .collect();
+    id = id.trim_matches(|c| c == '-' || c == '.' || c == '_').to_string();
+    if id.is_empty() {
+        id = "repo".into();
+    }
+    id.chars().take(64).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remotes_lose_credentials() {
+        assert_eq!(sanitize_remote("https://user:tok@github.com/a/b.git"), "https://github.com/a/b.git");
+        assert_eq!(sanitize_remote("https://x-access-token:ghs_abc@github.com/a/b"), "https://github.com/a/b");
+        assert_eq!(sanitize_remote("git@github.com:a/b.git"), "git@github.com:a/b.git");
+        assert_eq!(sanitize_remote("ssh://git@host:22/a/b.git"), "ssh://host:22/a/b.git");
+        assert_eq!(sanitize_remote("/srv/repos/b"), "/srv/repos/b");
+        assert_eq!(remote_key("git@github.com:A/B.git"), remote_key("https://github.com/a/b"));
+    }
+}
