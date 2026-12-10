@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://nexum.dev/schemas/nexum-spec/v1/output.yaml",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/output.schema.json",
   "title": ".harness/tasks/<task_id>/output.yaml",
   "description": "Generated only by finalize from all Run events (D6); rebuildable at any time with identical content. Never edited by hand; on merge conflicts, merge the runs/*.jsonl files and run finalize again.",
   "type": "object",
