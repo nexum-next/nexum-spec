@@ -5,6 +5,9 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// The suite is implementation-agnostic: NEXUM_SPEC_BIN points it at any build of the internal
+// tool (for example cli/target/release/nexum or bin/nexum). Without it, the JS implementation runs.
+const BIN = process.env.NEXUM_SPEC_BIN ? path.resolve(process.env.NEXUM_SPEC_BIN) : null;
 const TOOL = path.join(PLUGIN, 'scripts', 'nexum.mjs');
 
 export function tmpdir(prefix = 'nexum-test-') {
@@ -22,7 +25,8 @@ export function gitq(cwd, ...args) {
 }
 
 export function nexum(cwd, ...args) {
-  const r = spawnSync(process.execPath, [TOOL, ...args], { cwd, encoding: 'utf8', env: { ...process.env, SHELL: '/bin/sh' } });
+  const [cmd, pre] = BIN ? [BIN, []] : [process.execPath, [TOOL]];
+  const r = spawnSync(cmd, [...pre, ...args], { cwd, encoding: 'utf8', env: { ...process.env, SHELL: '/bin/sh' } });
   return { code: r.status, out: r.stdout, err: r.stderr, json: () => JSON.parse(r.stdout) };
 }
 

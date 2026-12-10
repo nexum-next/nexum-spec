@@ -1,0 +1,243 @@
+{
+  "description": "YAML subset accepted in config files. value = parsed document; error/line = rejection message and 1-based line.",
+  "cases": [
+    {
+      "name": "nested maps, sequences of maps, flow values and comments",
+      "yaml": "\nschema: nexum.project/v1   # trailing comment\nname: \"my app\"\npacks:\n  - id: acme\n    source: git@github.com:acme/pack.git\n    ref: v1.0.0\npolicy:\n- id: pay\n  when: { paths: [\"src/pay/**\", src/x/*] }\n  minimum_profile: strict\nempty:\ncount: 3\nratio: 0.5\nflag: false\nquoted: 'it''s # not a comment'\n",
+      "value": {
+        "schema": "nexum.project/v1",
+        "name": "my app",
+        "packs": [
+          {
+            "id": "acme",
+            "source": "git@github.com:acme/pack.git",
+            "ref": "v1.0.0"
+          }
+        ],
+        "policy": [
+          {
+            "id": "pay",
+            "when": {
+              "paths": [
+                "src/pay/**",
+                "src/x/*"
+              ]
+            },
+            "minimum_profile": "strict"
+          }
+        ],
+        "empty": null,
+        "count": 3,
+        "ratio": 0.5,
+        "flag": false,
+        "quoted": "it's # not a comment"
+      }
+    },
+    {
+      "name": "block scalars and nested sequences",
+      "yaml": "note: |\n  a\n    b\n\n  c\nlist:\n  - - x\n    - y\n  -\n    k: v\n",
+      "value": {
+        "note": "a\n  b\n\nc\n",
+        "list": [
+          [
+            "x",
+            "y"
+          ],
+          {
+            "k": "v"
+          }
+        ]
+      }
+    },
+    {
+      "name": "folded scalar",
+      "yaml": "f: >\n  one\n  two\n\n  three\n    indented\n  four\n",
+      "value": {
+        "f": "one two\n\nthree\n  indented four\n"
+      }
+    },
+    {
+      "name": "block scalar chomping indicators",
+      "yaml": "keep: |+\n  a\n\nstrip: |-\n  b\nplain: |\n  c\n",
+      "value": {
+        "keep": "a",
+        "strip": "b\n",
+        "plain": "c\n"
+      }
+    },
+    {
+      "name": "scalars: null, booleans, numbers",
+      "yaml": "a: ~\nb: null\nc: True\nd: FALSE\ne: -7\nf: +5\ng: 010\nh: .5\ni: 1e3\nj: 1.0\nk: 0x1F\nl: 1_000\n",
+      "value": {
+        "a": null,
+        "b": null,
+        "c": true,
+        "d": false,
+        "e": -7,
+        "f": 5,
+        "g": 10,
+        "h": 0.5,
+        "i": 1000,
+        "j": 1,
+        "k": "0x1F",
+        "l": "1_000"
+      }
+    },
+    {
+      "name": "strings that look special",
+      "yaml": "a: \"true\"\nb: '3'\nc: yes\nd: \"a\\tb\\u00e9\"\ne: \"it\\'s\"\nf: a#b\ng: a #b\n",
+      "value": {
+        "a": "true",
+        "b": "3",
+        "c": "yes",
+        "d": "a\tbé",
+        "e": "it's",
+        "f": "a#b",
+        "g": "a"
+      }
+    },
+    {
+      "name": "colons and quotes in values",
+      "yaml": "url: http://example.com:8080/x\nkey with spaces: v\n\"quoted: key\": 1\ntime: 12:30\n",
+      "value": {
+        "url": "http://example.com:8080/x",
+        "key with spaces": "v",
+        "quoted: key": 1,
+        "time": "12:30"
+      }
+    },
+    {
+      "name": "flow collections",
+      "yaml": "a: []\nb: {}\nc: [1, [2, 3], {x: y}]\nd: {k: [a, b], \"q\": 'v'}\ne: [a, b, ]\n",
+      "value": {
+        "a": [],
+        "b": {},
+        "c": [
+          1,
+          [
+            2,
+            3
+          ],
+          {
+            "x": "y"
+          }
+        ],
+        "d": {
+          "k": [
+            "a",
+            "b"
+          ],
+          "q": "v"
+        },
+        "e": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    {
+      "name": "top-level sequence",
+      "yaml": "- a\n- b: 1\n  c: 2\n-\n- - nested\n",
+      "value": [
+        "a",
+        {
+          "b": 1,
+          "c": 2
+        },
+        null,
+        [
+          "nested"
+        ]
+      ]
+    },
+    {
+      "name": "comments and blank lines",
+      "yaml": "# header\n\na: 1 # one\n\n# between\nb: \"# not comment\"\n",
+      "value": {
+        "a": 1,
+        "b": "# not comment"
+      }
+    },
+    {
+      "name": "duplicate key",
+      "yaml": "a: 1\na: 2\n",
+      "code": 2,
+      "error": "duplicate key: a",
+      "line": 2
+    },
+    {
+      "name": "tab indentation",
+      "yaml": "a:\n\t- x\n",
+      "code": 2,
+      "error": "tabs are not allowed for indentation",
+      "line": 2
+    },
+    {
+      "name": "anchors are not supported",
+      "yaml": "a: &x 1\n",
+      "code": 2,
+      "error": "anchors, aliases and tags are not supported: &x 1",
+      "line": 1
+    },
+    {
+      "name": "aliases are not supported",
+      "yaml": "a: *x\n",
+      "code": 2,
+      "error": "anchors, aliases and tags are not supported: *x",
+      "line": 1
+    },
+    {
+      "name": "tags are not supported",
+      "yaml": "a: !!str 1\n",
+      "code": 2,
+      "error": "anchors, aliases and tags are not supported: !!str 1",
+      "line": 1
+    },
+    {
+      "name": "bad indentation",
+      "yaml": "a: 1\n  b: 2\n",
+      "code": 2,
+      "error": "unexpected indentation",
+      "line": 2
+    },
+    {
+      "name": "unterminated string",
+      "yaml": "a: \"abc\n",
+      "code": 2,
+      "error": "unterminated string: \"abc",
+      "line": 1
+    },
+    {
+      "name": "missing colon in mapping",
+      "yaml": "a: 1\nb\n",
+      "code": 2,
+      "error": "expected \"key: value\", got: b",
+      "line": 2
+    },
+    {
+      "name": "bad flow sequence",
+      "yaml": "a: [1, 2\n",
+      "code": 2,
+      "error": "bad flow sequence: [1, 2",
+      "line": 1
+    },
+    {
+      "name": "unicode",
+      "yaml": "name: 支付服务\nemoji: \"🚀\"\n",
+      "value": {
+        "name": "支付服务",
+        "emoji": "🚀"
+      }
+    },
+    {
+      "name": "CRLF document",
+      "yaml": "a: 1\r\nb:\r\n  - x\r\n",
+      "value": {
+        "a": 1,
+        "b": [
+          "x"
+        ]
+      }
+    }
+  ]
+}

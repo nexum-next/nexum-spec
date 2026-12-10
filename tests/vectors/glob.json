@@ -1,0 +1,210 @@
+{
+  "description": "Glob semantics of policy when.paths and standards applies_to (matched against repository-relative paths).",
+  "cases": [
+    {
+      "glob": "src/payments/**",
+      "path": "src/payments/a/b.js",
+      "match": true
+    },
+    {
+      "glob": "src/payments/**",
+      "path": "src/payments/x.js",
+      "match": true
+    },
+    {
+      "glob": "src/payments/**",
+      "path": "src/payments",
+      "match": false
+    },
+    {
+      "glob": "src/payments/**",
+      "path": "src/paymentsx/a.js",
+      "match": false
+    },
+    {
+      "glob": "src/payments/**",
+      "path": "src/payments/",
+      "match": true
+    },
+    {
+      "glob": "**/migrations/**",
+      "path": "db/migrations/001.sql",
+      "match": true
+    },
+    {
+      "glob": "**/migrations/**",
+      "path": "migrations/001.sql",
+      "match": true
+    },
+    {
+      "glob": "**/migrations/**",
+      "path": "a/b/migrations/c/d.sql",
+      "match": true
+    },
+    {
+      "glob": "**/migrations/**",
+      "path": "xmigrations/1.sql",
+      "match": false
+    },
+    {
+      "glob": "src/*.js",
+      "path": "src/a.js",
+      "match": true
+    },
+    {
+      "glob": "src/*.js",
+      "path": "src/a/b.js",
+      "match": false
+    },
+    {
+      "glob": "src/*.js",
+      "path": "src/.js",
+      "match": true
+    },
+    {
+      "glob": "src/*.js",
+      "path": "src/a.jsx",
+      "match": false
+    },
+    {
+      "glob": "**",
+      "path": "a",
+      "match": true
+    },
+    {
+      "glob": "**",
+      "path": "a/b/c",
+      "match": true
+    },
+    {
+      "glob": "**",
+      "path": ".hidden/x",
+      "match": true
+    },
+    {
+      "glob": "**/*.md",
+      "path": "README.md",
+      "match": true
+    },
+    {
+      "glob": "**/*.md",
+      "path": "docs/a.md",
+      "match": true
+    },
+    {
+      "glob": "**/*.md",
+      "path": "docs/x/y.md",
+      "match": true
+    },
+    {
+      "glob": "**/*.md",
+      "path": "docs/a.mdx",
+      "match": false
+    },
+    {
+      "glob": "docs/**/*.md",
+      "path": "docs/a.md",
+      "match": true
+    },
+    {
+      "glob": "docs/**/*.md",
+      "path": "docs/x/y.md",
+      "match": true
+    },
+    {
+      "glob": "docs/**/*.md",
+      "path": "docsx/a.md",
+      "match": false
+    },
+    {
+      "glob": "a**b",
+      "path": "ab",
+      "match": true
+    },
+    {
+      "glob": "a**b",
+      "path": "a/x/b",
+      "match": true
+    },
+    {
+      "glob": "a**b",
+      "path": "axb",
+      "match": true
+    },
+    {
+      "glob": "file?.txt",
+      "path": "file1.txt",
+      "match": true
+    },
+    {
+      "glob": "file?.txt",
+      "path": "file12.txt",
+      "match": false
+    },
+    {
+      "glob": "file?.txt",
+      "path": "file/.txt",
+      "match": false
+    },
+    {
+      "glob": "src/(a)+[b]{c}.$^|.js",
+      "path": "src/(a)+[b]{c}.$^|.js",
+      "match": true
+    },
+    {
+      "glob": "src/(a)+[b]{c}.$^|.js",
+      "path": "src/a.js",
+      "match": false
+    },
+    {
+      "glob": "src/payments",
+      "path": "src/payments",
+      "match": true
+    },
+    {
+      "glob": "src/payments",
+      "path": "src/payments/a.js",
+      "match": false
+    },
+    {
+      "glob": "*",
+      "path": "a",
+      "match": true
+    },
+    {
+      "glob": "*",
+      "path": "a/b",
+      "match": false
+    },
+    {
+      "glob": "src/**/",
+      "path": "src/a/",
+      "match": true
+    },
+    {
+      "glob": "src/**/",
+      "path": "src/a",
+      "match": false
+    },
+    {
+      "glob": "dir.x/*",
+      "path": "dir.x/a",
+      "match": true
+    },
+    {
+      "glob": "dir.x/*",
+      "path": "dirxx/a",
+      "match": false
+    },
+    {
+      "glob": "支付/**",
+      "path": "支付/a.js",
+      "match": true
+    },
+    {
+      "glob": "支付/**",
+      "path": "支付",
+      "match": false
+    }
+  ]
+}

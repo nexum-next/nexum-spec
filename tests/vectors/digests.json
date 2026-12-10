@@ -1,0 +1,222 @@
+{
+  "description": "spec_digest (contract sections of spec.md) and plan_digest (plan.md) as recorded in approval records and evidence. Inputs are the exact file contents.",
+  "spec": [
+    {
+      "name": "lite template spec",
+      "md": "# T\n## 目标 (Goal)\ng\n## 范围 (Scope)\n- src/app.js\n## 验收标准 (Acceptance Criteria)\n- AC-01: WHEN x THE SYSTEM SHALL y\n## 验证方式 (Verification)\n- AC-01: cmd:test\n## 计划 (Plan)\n1. do\n",
+      "spec_digest": "sha256:0e37222b955b77813936953f4d13ece5bb324b91008fc3dfd74686bb51baa28e"
+    },
+    {
+      "name": "full spec",
+      "md": "# T\n## 目标 (Goal)\ng\n## 范围 (Scope)\n- src/payments/pay.js\n## 非目标 (Non-goals)\n- none\n## 现状 (Current State)\n- src/payments/pay.js:1\n## 验收标准 (Acceptance Criteria)\n- AC-01: WHEN a duplicate callback arrives THE SYSTEM SHALL ignore it\n## 设计与决策 (Design & Decisions)\n| D-1 | idempotency key | lock | simpler |\n## 风险与回退 (Risks & Rollback)\n- revert commit\n## 验证方式 (Verification)\n- AC-01: cmd:test\n",
+      "spec_digest": "sha256:7a950cfd6b26ebdd252ab0faf4b8e5fe87e7f15687423476ea19ffb6b421e359"
+    },
+    {
+      "name": "headings without English key",
+      "md": "# T\n## Goal\ng\n## Scope\ns\n## Acceptance Criteria\n- AC-01: a\n",
+      "spec_digest": "sha256:ace8a0694bdf82991e870b657549a9a8e74ca5285ad23c0a71f17c1eaa4fa8b2"
+    },
+    {
+      "name": "english key is case-insensitive and trimmed",
+      "md": "## 目标 (GOAL)  \ng\n## 范围 ( Scope )\ns\n",
+      "spec_digest": "sha256:c1dcc9d8acbaf042a53206b1051c9ad092a2f23e867721dc3a015480c6b4d47e"
+    },
+    {
+      "name": "non-contract sections are ignored",
+      "md": "# T\n## 目标 (Goal)\ng\n## 范围 (Scope)\n- src/payments/pay.js\n## 非目标 (Non-goals)\n- none\n## 现状 (Current State)\n- src/payments/pay.js:1\n## 验收标准 (Acceptance Criteria)\n- AC-01: WHEN a duplicate callback arrives THE SYSTEM SHALL ignore it\n## 设计与决策 (Design & Decisions)\n| D-1 | idempotency key | lock | simpler |\n## 风险与回退 (Risks & Rollback)\n- revert commit\n## 验证方式 (Verification)\n- AC-01: cmd:test\n\n## 开放问题 (Open Questions)\n- none\n## 计划 (Plan)\n1. x\n",
+      "spec_digest": "sha256:7a950cfd6b26ebdd252ab0faf4b8e5fe87e7f15687423476ea19ffb6b421e359"
+    },
+    {
+      "name": "section order does not matter",
+      "md": "## 范围 (Scope)\ns\n## 目标 (Goal)\ng\n",
+      "spec_digest": "sha256:c1dcc9d8acbaf042a53206b1051c9ad092a2f23e867721dc3a015480c6b4d47e"
+    },
+    {
+      "name": "missing contract sections digest as empty",
+      "md": "## 目标 (Goal)\nonly a goal\n",
+      "spec_digest": "sha256:08702d95abb51977694de312683c1237b10bff90c149b2a51ad0e064a79cf764"
+    },
+    {
+      "name": "no sections at all",
+      "md": "just text\nno headings\n",
+      "spec_digest": "sha256:a5259410732c17676f55c65e336b72248a89af4c4516d80a8ac53fe45a637890"
+    },
+    {
+      "name": "text before the first heading is ignored",
+      "md": "preamble\n\n## 目标 (Goal)\ng\n",
+      "spec_digest": "sha256:0556c9ad45d4cc52b39b3e6d9f4b1a6b3797b73c46503145c455bacabdf78f54"
+    },
+    {
+      "name": "html comments are removed",
+      "md": "## 目标 (Goal)\nkeep <!-- drop --> this\n<!--\nmulti\nline\n-->\nafter\n",
+      "spec_digest": "sha256:80f901ec35c1565850810296e492681f6558d8a681d27db8d7a883d4c1ee27fe"
+    },
+    {
+      "name": "unterminated comment is kept",
+      "md": "## 目标 (Goal)\nkeep <!-- open\nstill here\n",
+      "spec_digest": "sha256:f7be7a4a74196db7ca803c20033df68e19df7104837192515bc7326db080f1ee"
+    },
+    {
+      "name": "trailing whitespace and blank lines are ignored",
+      "md": "## 目标 (Goal)   \n\n  g  \t\n\n\n## 范围 (Scope)\n\ts\n",
+      "spec_digest": "sha256:c1dcc9d8acbaf042a53206b1051c9ad092a2f23e867721dc3a015480c6b4d47e"
+    },
+    {
+      "name": "leading whitespace is significant",
+      "md": "## 目标 (Goal)\n  indented\n",
+      "spec_digest": "sha256:043c6f41ead9ba3965e8979b025ea7fd359c0ce6607a196550c80e248c7f5b0b"
+    },
+    {
+      "name": "CRLF line endings",
+      "md": "## 目标 (Goal)\r\ng\r\n## 范围 (Scope)\r\ns\r\n",
+      "spec_digest": "sha256:c1dcc9d8acbaf042a53206b1051c9ad092a2f23e867721dc3a015480c6b4d47e"
+    },
+    {
+      "name": "lone CR line endings",
+      "md": "## 目标 (Goal)\rg\r## 范围 (Scope)\rs\r",
+      "spec_digest": "sha256:c1dcc9d8acbaf042a53206b1051c9ad092a2f23e867721dc3a015480c6b4d47e"
+    },
+    {
+      "name": "byte order mark",
+      "md": "﻿## 目标 (Goal)\ng\n",
+      "spec_digest": "sha256:a5259410732c17676f55c65e336b72248a89af4c4516d80a8ac53fe45a637890"
+    },
+    {
+      "name": "## inside a code fence is not a heading",
+      "md": "## 设计与决策 (Design & Decisions)\n```md\n## 目标 (Goal)\nnot a goal\n```\nafter fence\n",
+      "spec_digest": "sha256:e8e0a08fd85543136b1e320db72434750d34eff54dd0aef776275a2a049b6ce8"
+    },
+    {
+      "name": "### subsections belong to their section",
+      "md": "## 验收标准 (Acceptance Criteria)\n### group\n- AC-01: x\n",
+      "spec_digest": "sha256:2868428b089e92bba3b20f9777c8feb113f905aac95fa18457a23b885af6f918"
+    },
+    {
+      "name": "duplicate section: the last one wins",
+      "md": "## 目标 (Goal)\nfirst\n## 目标 (Goal)\nsecond\n",
+      "spec_digest": "sha256:4b369f6d4d98d6ed815ef3c82034d2253b06ff33c45fbe9aa2b4c9ad50c6de6a"
+    },
+    {
+      "name": "heading needs a space after ##",
+      "md": "##目标 (Goal)\ng\n",
+      "spec_digest": "sha256:a5259410732c17676f55c65e336b72248a89af4c4516d80a8ac53fe45a637890"
+    },
+    {
+      "name": "heading with only spaces",
+      "md": "##   \nx\n## 目标 (Goal)\ng\n",
+      "spec_digest": "sha256:0556c9ad45d4cc52b39b3e6d9f4b1a6b3797b73c46503145c455bacabdf78f54"
+    },
+    {
+      "name": "nested parentheses in heading",
+      "md": "## 目标 (a (Goal)\ng\n## Goal (x)\nh\n",
+      "spec_digest": "sha256:a5259410732c17676f55c65e336b72248a89af4c4516d80a8ac53fe45a637890"
+    },
+    {
+      "name": "empty parentheses fall back to the heading",
+      "md": "## Goal ()\ng\n",
+      "spec_digest": "sha256:a5259410732c17676f55c65e336b72248a89af4c4516d80a8ac53fe45a637890"
+    },
+    {
+      "name": "unicode and emoji content",
+      "md": "## 目标 (Goal)\n支持 emoji 🚀 和 «quotes»\n## 范围 (Scope)\nnaïve café\n",
+      "spec_digest": "sha256:bc87eb8ae68431b91364108225958fa4dc41bf54798c946acc373f7c7815f05b"
+    },
+    {
+      "name": "line separator characters",
+      "md": "## 目标 (Goal)\na b c\n",
+      "spec_digest": "sha256:52f354e99f52d501c5f30ff748e9b584ffc5fa4ca13678eb63291e1036180f11"
+    },
+    {
+      "name": "tabs inside lines",
+      "md": "## 目标 (Goal)\na\tb\n",
+      "spec_digest": "sha256:7af756099de7576ba96fdf5d575157566d3c26a645bfc673987926e832181210"
+    },
+    {
+      "name": "non-breaking spaces count as whitespace",
+      "md": "## 目标 (Goal) \nx 　\n",
+      "spec_digest": "sha256:3618ae04c72a4d849a3cbec324197b3d5827c69a330ee453290b402144533947"
+    },
+    {
+      "name": "plain h1 and h3 headings",
+      "md": "# 目标 (Goal)\nnot a section\n### 范围 (Scope)\nnot a section\n",
+      "spec_digest": "sha256:a5259410732c17676f55c65e336b72248a89af4c4516d80a8ac53fe45a637890"
+    },
+    {
+      "name": "acceptance criteria text change",
+      "md": "# T\n## 目标 (Goal)\ng\n## 范围 (Scope)\n- src/payments/pay.js\n## 非目标 (Non-goals)\n- none\n## 现状 (Current State)\n- src/payments/pay.js:1\n## 验收标准 (Acceptance Criteria)\n- AC-01: WHEN a duplicate callback arrives THE SYSTEM SHALL ignore it and log it\n## 设计与决策 (Design & Decisions)\n| D-1 | idempotency key | lock | simpler |\n## 风险与回退 (Risks & Rollback)\n- revert commit\n## 验证方式 (Verification)\n- AC-01: cmd:test\n",
+      "spec_digest": "sha256:32e81273fbbe128e471f23b57dc3ba3fdfea66fa497f9dbac43fb8cd81034b6c"
+    },
+    {
+      "name": "no trailing newline",
+      "md": "## 目标 (Goal)\ng",
+      "spec_digest": "sha256:0556c9ad45d4cc52b39b3e6d9f4b1a6b3797b73c46503145c455bacabdf78f54"
+    }
+  ],
+  "plan": [
+    {
+      "name": "unchecked steps",
+      "md": "# Plan\n## Steps\n- [ ] S1 (AC-01): add key\n",
+      "plan_digest": "sha256:bf26a79af076372fc9ed65c4453e0edd288fea2f17bc40d1ba44ccf9d19bf3a6"
+    },
+    {
+      "name": "checked steps digest like unchecked",
+      "md": "# Plan\n## Steps\n- [x] S1 (AC-01): add key\n",
+      "plan_digest": "sha256:bf26a79af076372fc9ed65c4453e0edd288fea2f17bc40d1ba44ccf9d19bf3a6"
+    },
+    {
+      "name": "uppercase X",
+      "md": "# Plan\n## Steps\n- [X] S1 (AC-01): add key\n",
+      "plan_digest": "sha256:bf26a79af076372fc9ed65c4453e0edd288fea2f17bc40d1ba44ccf9d19bf3a6"
+    },
+    {
+      "name": "star bullets and indentation",
+      "md": "# Plan\n  * [x] a\n\t- [x] b\n-[x] c\n",
+      "plan_digest": "sha256:1088a657b8f944aebb1ce5f21db1415f41011317f9a2b3eda3e465df54934694"
+    },
+    {
+      "name": "plus bullets are not checkboxes",
+      "md": "# Plan\n+ [x] a\n",
+      "plan_digest": "sha256:7c797e3155c343048807d6dadd40599398daf50b1c2f4c2fe2e5ae45fa937ad4"
+    },
+    {
+      "name": "checkbox not at line start is kept",
+      "md": "# Plan\ntext - [x] a\n",
+      "plan_digest": "sha256:1c04bd0284a449b8923dec48e4dd706c6b492fb5e6bb0e8849322fd98e3dacf6"
+    },
+    {
+      "name": "other bracket contents are kept",
+      "md": "# Plan\n- [-] a\n- [xx] b\n- [ x] c\n",
+      "plan_digest": "sha256:2de50952bed39b534723c9e089ed093f8d3faf1df4c480fd8cf0a5bb1527f2f2"
+    },
+    {
+      "name": "dash on the line before the box",
+      "md": "# Plan\n-\n[x] a\n",
+      "plan_digest": "sha256:e606aa663190ef4cd28fbca132415ab8b855f2defbb1322e6e82b89d51760794"
+    },
+    {
+      "name": "comments and blank lines are ignored",
+      "md": "# Plan\n\n<!-- note -->\n- [x] a   \n\n\n",
+      "plan_digest": "sha256:cc9d830b8b394da5b93d8a0585234a194f8755017c106be5414cb1e5a2727c08"
+    },
+    {
+      "name": "CRLF plan",
+      "md": "# Plan\r\n- [x] a\r\n- [ ] b\r\n",
+      "plan_digest": "sha256:f410e8873810660b65cf4187d61227124fe6a17d20514a275b08f788c9b4815a"
+    },
+    {
+      "name": "line separator before a checkbox",
+      "md": "# Plan\ntext - [x] a\n",
+      "plan_digest": "sha256:7fd77cadbbf623eedc13539e1c8479bc6f1fd0e72f28ffd48484ad6931855915"
+    },
+    {
+      "name": "unicode steps",
+      "md": "# 计划\n- [x] S1 (AC-01)：实现 🚀\n",
+      "plan_digest": "sha256:86caf6d0b14858d60ececba1b2749abc25f1100271c18badb3536921bc0a5a83"
+    },
+    {
+      "name": "no trailing newline",
+      "md": "# Plan\n- [x] a",
+      "plan_digest": "sha256:cc9d830b8b394da5b93d8a0585234a194f8755017c106be5414cb1e5a2727c08"
+    }
+  ]
+}
