@@ -2178,7 +2178,7 @@ fn cmd_check(root: &str, positional: &[String], io: &mut Io) -> Result<i32> {
         };
         let c = &task.contract;
         let pfx = format!("{id}:");
-        if !c.get("schema").is_str(CONTRACT_SCHEMA) {
+        if !c.p("schema")?.is_str(CONTRACT_SCHEMA) {
             errors.push(format!("{pfx} contract schema must be {CONTRACT_SCHEMA}"));
             continue;
         }
