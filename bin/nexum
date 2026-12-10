@@ -1,0 +1,31 @@
+#!/bin/sh
+# Launcher for the nexum-spec internal tool. Runs the prebuilt binary for this platform
+# (bin/nexum-<target>, shipped in release tags); in a source checkout it falls back to a
+# local cargo build (cli/target/release, then cli/target/debug).
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+ext=
+case "$(uname -s 2>/dev/null)" in
+  Darwin) os=apple-darwin ;;
+  Linux) os=unknown-linux-musl ;;
+  MINGW*|MSYS*|CYGWIN*) os=pc-windows-msvc; ext=.exe ;;
+  *) os="unsupported-os($(uname -s 2>/dev/null))" ;;
+esac
+case "$(uname -m 2>/dev/null)" in
+  arm64|aarch64) arch=aarch64 ;;
+  x86_64|amd64) arch=x86_64 ;;
+  *) arch="unsupported-arch($(uname -m 2>/dev/null))" ;;
+esac
+target="$arch-$os"
+for bin in "$dir/nexum-$target$ext" "$dir/../cli/target/release/nexum$ext" "$dir/../cli/target/debug/nexum$ext"; do
+  if [ -f "$bin" ] && [ -x "$bin" ]; then
+    exec "$bin" "$@"
+  fi
+done
+cat >&2 <<MSG
+nexum: no nexum binary for this platform ($target).
+  looked for: $dir/nexum-$target$ext
+  Release tags of nexum-spec ship binaries for aarch64/x86_64 macOS, aarch64/x86_64 Linux
+  and x86_64 Windows. Install the plugin from a release tag, or build it from source:
+    cargo build --release --manifest-path "$(dirname "$dir")/cli/Cargo.toml"
+MSG
+exit 2
