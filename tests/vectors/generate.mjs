@@ -199,7 +199,7 @@ function build() {
 
 const outputs = build();
 
-// While the JS implementation is present, cross-check the CLI-observed digests against its
+// While the JS implementation was present (before the Rust rewrite), this cross-checked the CLI-observed digests against its
 // functions directly, so the vectors cannot drift from what the approval code computes.
 const specLib = path.join(VECTORS_DIR, '..', '..', 'scripts', 'lib', 'spec.mjs');
 if (fs.existsSync(specLib)) {

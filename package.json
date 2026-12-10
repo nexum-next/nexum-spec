@@ -2,7 +2,7 @@
   "name": "nexum-spec",
   "version": "0.1.0",
   "private": true,
-  "description": "Nexum Spec plugin (skills + internal deterministic scripts). No runtime dependencies.",
+  "description": "Nexum Spec plugin (skills + internal deterministic tool in cli/). Node.js is used only to run the tests.",
   "type": "module",
   "license": "MIT",
   "engines": { "node": ">=18" },
