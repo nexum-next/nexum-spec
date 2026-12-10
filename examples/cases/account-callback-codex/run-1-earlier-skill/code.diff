@@ -1,0 +1,88 @@
+diff --git a/src/payments/callback.js b/src/payments/callback.js
+index e1cffbe..6db16c8 100644
+--- a/src/payments/callback.js
++++ b/src/payments/callback.js
+@@ -1,14 +1,25 @@
+ // Provider callback for account top-ups. Called by the payment provider; may be retried.
+-const ledger = [];
++// One in-memory record per transaction holds the original amount and outcome.
++const ledger = new Map();
+ 
+ export function onTopUpCallback({ txId, account, cents }) {
+-  if (!Number.isInteger(cents) || cents <= 0) return { status: 400, error: 'INVALID_AMOUNT' };
+-  ledger.push({ txId, account, cents });
+-  return { status: 200, booked: cents };
++  const first = ledger.get(txId);
++  if (first) return { ...first.response };
++
++  const response = Number.isInteger(cents) && cents > 0
++    ? { status: 200, booked: cents }
++    : { status: 400, error: 'INVALID_AMOUNT' };
++
++  ledger.set(txId, { account, cents, response });
++  return { ...response };
+ }
+ 
+ export function balance(account) {
+-  return ledger.filter((e) => e.account === account).reduce((s, e) => s + e.cents, 0);
++  let total = 0;
++  for (const entry of ledger.values()) {
++    if (entry.account === account && entry.response.status === 200) total += entry.cents;
++  }
++  return total;
+ }
+ 
+-export function resetLedger() { ledger.length = 0; }
++export function resetLedger() { ledger.clear(); }
+diff --git a/test/callback.test.mjs b/test/callback.test.mjs
+index 4358609..2785536 100644
+--- a/test/callback.test.mjs
++++ b/test/callback.test.mjs
+@@ -7,3 +7,47 @@ test('books a top-up', () => {
+   assert.equal(onTopUpCallback({ txId: 't1', account: 'a', cents: 500 }).status, 200);
+   assert.equal(balance('a'), 500);
+ });
++
++test('AC-01 duplicate callback replays the first response and books once', () => {
++  resetLedger();
++  const callback = { txId: 'duplicate', account: 'a', cents: 500 };
++  const first = onTopUpCallback(callback);
++  assert.deepEqual(first, { status: 200, booked: 500 });
++  assert.deepEqual(onTopUpCallback(callback), first);
++  assert.deepEqual(onTopUpCallback(callback), first);
++  assert.equal(balance('a'), 500);
++});
++
++test('AC-02 conflicting amounts and accounts do not change the original booking', () => {
++  resetLedger();
++  const first = onTopUpCallback({ txId: 'conflict', account: 'a', cents: 500 });
++  assert.deepEqual(onTopUpCallback({ txId: 'conflict', account: 'b', cents: 900 }), first);
++  assert.deepEqual(onTopUpCallback({ txId: 'conflict', account: 'a', cents: -1 }), first);
++  assert.equal(balance('a'), 500);
++  assert.equal(balance('b'), 0);
++});
++
++test('AC-03 replays the first invalid amount response without booking', () => {
++  resetLedger();
++  const first = onTopUpCallback({ txId: 'invalid', account: 'a', cents: 1.5 });
++  assert.deepEqual(first, { status: 400, error: 'INVALID_AMOUNT' });
++  assert.deepEqual(onTopUpCallback({ txId: 'invalid', account: 'a', cents: 500 }), first);
++  assert.equal(balance('a'), 0);
++
++  resetLedger();
++  assert.deepEqual(onTopUpCallback({ txId: 'invalid', account: 'a', cents: 500 }),
++    { status: 200, booked: 500 });
++});
++
++test('AC-04 interleaved transaction deliveries are processed independently', () => {
++  resetLedger();
++  const older = { txId: 't1', account: 'a', cents: 500 };
++  const newer = { txId: 't2', account: 'a', cents: 700 };
++  const secondResult = onTopUpCallback(newer);
++  const firstResult = onTopUpCallback(older);
++  assert.deepEqual(secondResult, { status: 200, booked: 700 });
++  assert.deepEqual(firstResult, { status: 200, booked: 500 });
++  assert.deepEqual(onTopUpCallback(older), firstResult);
++  assert.deepEqual(onTopUpCallback(newer), secondResult);
++  assert.equal(balance('a'), 1200);
++});

@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/cli/envelope.schema.json",
+  "title": "Response envelope of every Core command",
+  "description": "Core prints exactly one JSON document on stdout. Exit codes: 0 ok (check also exits 0 when it reports findings, D3); 1 tool error (git, file system); 2 usage or invalid request; 3 confirmation_required (D8, ask the user); 4 locked or conflict (another writer, legacy task).",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "nexum.response"
+        },
+        "version": {
+          "const": 1
+        },
+        "command": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "type": "object"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "version",
+        "command",
+        "ok",
+        "result",
+        "warnings"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "nexum.response"
+        },
+        "version": {
+          "const": 1
+        },
+        "command": {
+          "type": "string"
+        },
+        "ok": {
+          "const": false
+        },
+        "error": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "enum": [
+                "usage",
+                "not_found",
+                "confirmation_required",
+                "locked",
+                "conflict",
+                "legacy_task",
+                "invalid_task",
+                "tool_error"
+              ]
+            },
+            "message": {
+              "type": "string"
+            },
+            "details": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "code",
+            "message",
+            "details"
+          ],
+          "additionalProperties": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "version",
+        "command",
+        "ok",
+        "error",
+        "warnings"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

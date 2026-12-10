@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/output.schema.json",
+  "title": ".harness/tasks/<task_id>/output.yaml",
+  "description": "Generated only by finalize from all Run events (D6); rebuildable at any time with identical content. Never edited by hand; on merge conflicts, merge the runs/*.jsonl files and run finalize again.",
+  "type": "object",
+  "properties": {
+    "kind": { "const": "nexum.task-output" },
+    "version": { "const": 1 },
+    "task_id": { "$ref": "common.schema.json#/$defs/task_id" },
+    "run_id": { "$ref": "common.schema.json#/$defs/run_id", "description": "The latest Run the output is based on." },
+    "execution_status": { "enum": ["finished", "failed", "abandoned", "unknown"] },
+    "runs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "run_id": { "$ref": "common.schema.json#/$defs/run_id" },
+          "retry_of": { "type": ["string", "null"] },
+          "reason": { "type": "string" },
+          "host": { "type": ["string", "null"] },
+          "started_at": { "$ref": "common.schema.json#/$defs/timestamp" },
+          "status": { "enum": ["finished", "failed", "abandoned", "unknown"] }
+        },
+        "required": ["run_id", "retry_of", "reason", "host", "started_at", "status"],
+        "additionalProperties": false
+      }
+    },
+    "engineering": { "$ref": "common.schema.json#/$defs/engineering_ref" },
+    "sdd": { "$ref": "common.schema.json#/$defs/sdd" },
+    "repositories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "common.schema.json#/$defs/repo_id" },
+          "delivery_status": { "$ref": "common.schema.json#/$defs/delivery_status" },
+          "pr": { "type": ["string", "null"] },
+          "commit": { "type": ["string", "null"] },
+          "evidence_ref": { "type": ["string", "null"] }
+        },
+        "required": ["id", "delivery_status", "pr", "commit", "evidence_ref"],
+        "additionalProperties": false
+      }
+    },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "repo_id": { "$ref": "common.schema.json#/$defs/repo_id" },
+          "path": { "$ref": "common.schema.json#/$defs/relpath" },
+          "title": { "type": "string" },
+          "digest": { "$ref": "common.schema.json#/$defs/digest" },
+          "commit": { "type": ["string", "null"] },
+          "evidence_ref": { "type": "string" }
+        },
+        "required": ["repo_id", "path", "title", "digest", "commit", "evidence_ref"],
+        "additionalProperties": false
+      }
+    },
+    "approvals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "decision": { "type": "string" },
+          "by": { "type": "string" },
+          "evidence_ref": { "type": "string" }
+        },
+        "required": ["decision", "by", "evidence_ref"],
+        "additionalProperties": false
+      }
+    },
+    "verification": {
+      "type": "object",
+      "properties": {
+        "status": { "enum": ["passed", "failed", "partial", "not_run"] },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "repo_id": { "$ref": "common.schema.json#/$defs/repo_id" },
+              "source": { "enum": ["program", "ci", "manual", "agent"] },
+              "result": { "$ref": "common.schema.json#/$defs/verification_result" },
+              "evidence_ref": { "type": "string" }
+            },
+            "required": ["id", "repo_id", "source", "result", "evidence_ref"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["status", "checks"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["kind", "version", "task_id", "run_id", "execution_status", "runs", "engineering", "sdd", "repositories", "artifacts", "approvals", "verification"],
+  "additionalProperties": false
+}

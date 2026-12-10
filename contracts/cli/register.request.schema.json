@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/cli/register.request.schema.json",
+  "title": "register request",
+  "description": "Read from --input FILE, --input - (stdin) or --json TEXT.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "cwd": {
+      "type": "string",
+      "description": "Directory the call is about; defaults to the process working directory."
+    },
+    "task_id": {
+      "$ref": "../common.schema.json#/$defs/task_id"
+    },
+    "run_id": {
+      "$ref": "../common.schema.json#/$defs/run_id"
+    },
+    "artifacts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "repo_id": {
+            "$ref": "../common.schema.json#/$defs/repo_id"
+          },
+          "path": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "title"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "paths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Directories of participating repositories open on this machine."
+    }
+  },
+  "required": [
+    "task_id",
+    "artifacts"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/cli/discover.response.schema.json",
+  "title": "discover response result (the envelope's result when ok)",
+  "type": "object",
+  "properties": {
+    "repositories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "../common.schema.json#/$defs/repo_id"
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "root": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "remote": {
+            "$ref": "../common.schema.json#/$defs/remote"
+          },
+          "head": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dirty": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "matched": {
+            "type": "boolean"
+          },
+          "has_harness": {
+            "type": "boolean"
+          },
+          "has_config": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "remote",
+          "head",
+          "dirty",
+          "matched",
+          "has_harness",
+          "has_config"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "engineering": {
+      "type": "object",
+      "properties": {
+        "configured": { "type": "boolean" },
+        "repository": { "type": "string" },
+        "ref": { "type": ["string", "null"] },
+        "commit": { "type": "string" },
+        "error": { "type": "string" }
+      },
+      "required": ["configured"],
+      "additionalProperties": false
+    },
+    "sdd": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "entry": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "name",
+          "entry",
+          "description",
+          "version"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "tasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "task_id": { "type": "string" },
+          "format": { "enum": ["nexum.task/1", "harness.legacy"] },
+          "home_root": { "type": "string" },
+          "title": { "type": ["string", "null"] },
+          "external_id": { "type": ["string", "null"] },
+          "runs": { "type": "integer" },
+          "last_run": { "type": ["string", "null"] },
+          "last_run_status": { "type": ["string", "null"] },
+          "has_output": { "type": "boolean" },
+          "read_only": { "type": "boolean" }
+        },
+        "required": ["task_id", "format", "home_root"],
+        "additionalProperties": false
+      }
+    },
+    "invalid": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "task_id": { "type": "string" },
+          "home_root": { "type": "string" },
+          "reason": { "type": "string" }
+        },
+        "required": ["task_id", "home_root", "reason"],
+        "additionalProperties": false
+      }
+    },
+    "not_repositories": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  },
+  "required": [
+    "repositories",
+    "engineering",
+    "sdd",
+    "tasks",
+    "invalid"
+  ],
+  "additionalProperties": false
+}

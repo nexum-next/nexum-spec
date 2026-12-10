@@ -1,0 +1,459 @@
+Reading additional input from stdin...
+OpenAI Codex v0.172.0
+--------
+workdir: <sandbox>/backend
+model: gpt-6.2-sol
+provider: openai
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: none
+reasoning summaries: none
+session id: 01a2602e-3863-7170-9557-8c601ca69741
+--------
+user
+用 Nexum Spec 做这个需求：充值回调幂等改造——支付渠道对同一笔交易（同一个 txId）可能重复回调，重复回调时只能入账一次，并返回和第一次相同的结果。代码在 src/payments/callback.js。
+codex
+我会用 Nexum Spec 梳理验收条件，检查充值回调的入账路径，再实现并验证重复回调的行为。
+exec
+/bin/zsh -lc "cat <plugin>/skills/nexum-spec/SKILL.md
+git status --short
+ls -a
+rg --files --hidden -g '"'!.git'"'" in <sandbox>/backend
+ succeeded in 0ms:
+---
+name: nexum-spec
+description: Run a development task with Nexum Spec — assemble the team's rules, policy and chosen SDD (Lite by default), then record artifacts, verification evidence and per-repository delivery in Git under .harness/. Use before any non-trivial code change, when the user says "use spec", "nexum", "spec this", asks to start, resume or continue a task, mentions a task id, or the repository has .harness/tasks.
+---
+
+# Nexum Spec
+
+You run the task; Nexum Spec Core records it. Core never blocks you and never decides for the
+user: it assembles inputs, records facts, and stops only when the user must choose. Reply in
+the user's language.
+
+## Calling Core
+
+`<plugin>` is two directories above this SKILL.md. Core is `<plugin>/bin/nexum`
+(`<plugin>\bin\nexum.cmd` in Windows cmd/PowerShell). Keep its absolute path for the session.
+Every call takes a JSON request and prints one JSON response:
+
+```sh
+"$NEXUM" <command> --input - <<'JSON'
+{ "version": 1, "cwd": "<home repository path>", ... }
+JSON
+```
+
+Read `ok`. On `ok: false`, `error.code` tells you what to do: `usage`/`not_found` — fix the
+request; `confirmation_required` — ask the user (below); `locked` — another session is writing
+this task, wait and retry; `legacy_task` — an old Harness task, read it but never write it.
+Pass `"cwd"` = the task's **home repository** in every call after `prepare`.
+
+## 1. Start or resume
+
+1. `discover` with `paths` = every repository directory you can see (current directory, extra
+   directories the host opened, paths the user named). It returns repositories, SDD candidates,
+   and existing tasks (`format: harness.legacy` = read-only).
+2. If you already prepared or resumed this task **in this conversation**, keep using its open
+   Run (`task_id`, `run_id`) — also after waiting for the user's answer. Otherwise, if the
+   user refers to earlier work or an unfinished task matches, **resume** it (section 6).
+3. Small, obvious edits (typo, copy, a config value) need no task: just do them.
+
+## 2. Choose the scope and the SDD
+
+- **Repositories.** Decide which repositories the change touches. One repository is the home
+  repository automatically. With several, recommend one and **ask the user to confirm the home
+  repository** (where the task record lives). If a repository is not open in this session, ask
+  the user to add it (Codex: `--add-dir`; Claude Code: `/add-dir` or `--add-dir`).
+- **SDD.** Default: `lite` (from the team's engineering source when configured, else the
+  bundled Starter Pack — use the `source` that `discover` lists). Choose another SDD when the
+  user asks, or when the team's `policy.md` or a Policy hint says the change deserves one;
+  tell the user which and why in one line. A third-party method the host offers (for example
+  Superpowers skills) is used through its own entry: `source: third_party`, `entry` = the host
+  entry (e.g. `superpowers:brainstorming`), `version` only if the host shows it.
+  `selected_by` is `user` when they chose, else `agent`; give a short `reason`.
+
+## 3. Prepare
+
+```json
+{ "version": 1, "cwd": "<home>", "requirement": { "title": "...", "external_id": "REQ-142" },
+  "home_repo": "<home path or id>", "repositories": [{ "path": "<home>" }, { "path": "<other>" }],
+  "sdd": { "source": "engineering", "name": "lite", "selected_by": "agent", "reason": "..." },
+  "planned_paths": [{ "repo_id": "backend", "path": "src/payments/callback.js" }],
+  "host": { "name": "codex|claude-code", "session_id": null } }
+```
+
+Omit `repositories`/`home_repo` for a single-repository task. Do not put requirement text,
+code or secrets in the request; `summary` only if the user wants it committed.
+
+From the result, keep `task_id`, `run_id`, `artifacts_dir` and `assets`:
+- read `assets.baseline` and `assets.policy_md` now; read other `assets.rules` and
+  `assets.skills` when the change touches their domain;
+- show every `assets.policy_hints[].message` to the user. Hints never block, but if one asks
+  for an approval or another SDD, say so and let the user decide before code changes;
+- open `assets.sdd.entry_path` (or `host_entry` for a third-party SDD) and **follow that SDD**.
+
+## 4. While following the SDD
+
+Map the SDD's steps to Core calls (all with `task_id`):
+
+| SDD step | Core call |
+|---|---|
+| wrote or updated a spec, plan, design or review file | `register` `{ "artifacts": [{ "repo_id", "path", "title" }] }` (Lite: put them in `artifacts_dir`) |
+| the user decided on a plan/design in this conversation | `record` `{ "type": "approval.recorded", "data": { "decision": "approved", "by": "<their name>" } }` — only a real, explicit decision; Core binds it to the artifacts' digests |
+| ran a check | `verify` `{ "checks": [{ "id", "repo_id", "command" }] }` — Core runs it in that repository; or `ci` / `manual` (with `by`) / `agent` results. Never report your own impression as `passed` from a program |
+| opened, updated or merged a PR, committed | `record` `{ "type": "delivery.updated", "data": { "repo_id", "status": "committed|pr_open|merged", "pr" } }` |
+| a noteworthy fact (scope agreed, risk found) | `record` `{ "type": "observation.recorded", "data": { "note": "<= 500 chars" } }` |
+
+Pass `paths` with the directories of the other repositories when they are not next to the home
+repository. Verification output stays on this machine (`.harness/local/logs`); only results and
+digests go into Git.
+
+## 5. Finish
+
+When the work stops — done, failed or abandoned — call `finalize` `{ "status": "finished" }`
+(or `failed` / `abandoned`). It observes each repository and writes `output.yaml` from the
+events. Then report: what changed per repository, each acceptance criterion with its evidence,
+what is not verified, and the delivery status. Tell the user to commit `.harness/tasks/<id>/`
+with the code (in the home repository; other repositories only commit their code).
+Never hand-edit `input.yaml`, `output.yaml` or `runs/*.jsonl`.
+
+## 6. Resume, retry, backfill
+
+Use `resume` when you pick a task up in a new conversation, on another host or machine, after
+`finalize`, or when a call says the task has no open Run. `resume`
+`{ "task_id", "paths": [...], "host": {...} }` opens a new Run that keeps the earlier
+ones (`retry_of`). It returns the recorded input, artifacts, verification and delivery so far,
+and how each repository matches what is open now — re-read them, then continue the SDD where it
+stopped. Use `"reason": "backfill"` to record a late merge after the home repository already
+merged (on a branch of the home repository: `record delivery.updated`, then `finalize`, then a
+PR with only the task data). To switch SDD, pass the new `sdd` to `resume`.
+
+**`confirmation_required` (engineering source changed).** Tell the user, in plain words, that
+the team's rules changed since the task started (or now come from another repository), show
+both versions from `error.details`, and ask: keep the recorded version, or update. Repeat the
+call with `"confirm": { "engineering": "keep" }` or `"update"`. Never choose for them.
+
+## Ground rules
+
+- Policy hints, `check` findings and approvals are guidance and records, not gates; enforcement
+  belongs to Nexum Coding Harness. Do not present a recorded approval as a sign-off.
+- Never edit acceptance criteria or tests to make verification pass without a real fix.
+- If Core fails (`tool_error`), report the message; do not hand-write task files instead.
+.
+..
+.git
+package.json
+src
+test
+src/payments/callback.js
+package.json
+test/callback.test.mjs
+
+exec
+/bin/zsh -lc '"<plugin>/bin/nexum" discover --input - <<JSON
+{"version":1,"paths":["$PWD"]}
+JSON
+cat src/payments/callback.js test/callback.test.mjs package.json' in <sandbox>/backend
+ succeeded in 486ms:
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "discover",
+  "ok": true,
+  "result": {
+    "repositories": [
+      {
+        "id": "backend",
+        "path": "<sandbox>/backend",
+        "root": "<sandbox>/backend",
+        "remote": "git@github.com:example/backend.git",
+        "head": "0bde27cb4826cac71d1f57aa1573c13834e5f8bb",
+        "branch": "main",
+        "dirty": false,
+        "matched": true,
+        "has_harness": false,
+        "has_config": false
+      }
+    ],
+    "engineering": {
+      "configured": false
+    },
+    "sdd": [
+      {
+        "source": "builtin",
+        "name": "lite",
+        "entry": "sdd/lite/SKILL.md",
+        "description": "Lite SDD — the default way to move one coherent, local, easy-to-revert change from request to verified code with a half-page spec. Use when the change is easy to review at a glance and can be reverted in one step.",
+        "version": "0.2.0"
+      }
+    ],
+    "tasks": [],
+    "invalid": []
+  },
+  "warnings": []
+}
+// Provider callback for account top-ups. Called by the payment provider; may be retried.
+const ledger = [];
+
+export function onTopUpCallback({ txId, account, cents }) {
+  if (!Number.isInteger(cents) || cents <= 0) return { status: 400, error: 'INVALID_AMOUNT' };
+  ledger.push({ txId, account, cents });
+  return { status: 200, booked: cents };
+}
+
+export function balance(account) {
+  return ledger.filter((e) => e.account === account).reduce((s, e) => s + e.cents, 0);
+}
+
+export function resetLedger() { ledger.length = 0; }
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { onTopUpCallback, balance, resetLedger } from '../src/payments/callback.js';
+
+test('books a top-up', () => {
+  resetLedger();
+  assert.equal(onTopUpCallback({ txId: 't1', account: 'a', cents: 500 }).status, 200);
+  assert.equal(balance('a'), 500);
+});
+{ "name": "backend", "private": true, "type": "module", "scripts": { "test": "node --test" } }
+
+exec
+/bin/zsh -lc 'pwd -P' in <sandbox>/backend
+ succeeded in 0ms:
+<sandbox>/backend
+
+exec
+/bin/zsh -lc "\"<plugin>/bin/nexum\" prepare --input - <<'JSON'
+{\"version\":1,\"cwd\":\"<sandbox>/backend\",\"requirement\":{\"title\":\"充值回调幂等改造\"},\"sdd\":{\"source\":\"builtin\",\"name\":\"lite\",\"selected_by\":\"agent\",\"reason\":\"单仓库局部改动，可独立测试和回退\"},\"planned_paths\":[{\"repo_id\":\"backend\",\"path\":\"src/payments/callback.js\"},{\"repo_id\":\"backend\",\"path\":\"test/callback.test.mjs\"}],\"host\":{\"name\":\"codex\",\"session_id\":null}}
+JSON" in <sandbox>/backend
+ succeeded in 0ms:
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "prepare",
+  "ok": true,
+  "result": {
+    "task_id": "01a2602e-99f0-7f4e-8915-5251c7d8b530",
+    "run_id": "run-01a2602e-99fd-72a0-a2e6-4c793350854d",
+    "task_dir": ".harness/tasks/01a2602e-99f0-7f4e-8915-5251c7d8b530",
+    "home_root": "<sandbox>/backend",
+    "artifacts_dir": ".harness/tasks/01a2602e-99f0-7f4e-8915-5251c7d8b530/artifacts",
+    "input": {
+      "kind": "nexum.task",
+      "version": 1,
+      "task_id": "01a2602e-99f0-7f4e-8915-5251c7d8b530",
+      "created_at": "2026-12-10T13:39:56.529Z",
+      "requirement": {
+        "title": "充值回调幂等改造",
+        "external_id": null,
+        "summary": null
+      },
+      "home_repo": "backend",
+      "repositories": [
+        {
+          "id": "backend",
+          "remote": "git@github.com:example/backend.git",
+          "path": ".",
+          "base_commit": "0bde27cb4826cac71d1f57aa1573c13834e5f8bb",
+          "branch": "main"
+        }
+      ],
+      "engineering": {
+        "source": "builtin",
+        "repository": null,
+        "ref": null,
+        "commit": null,
+        "version": "0.2.0",
+        "digest": "sha256:7a1a90a5d0074768188d91de53f9fc3387dde15c811069982390b4c846a3714e"
+      },
+      "sdd": {
+        "source": "builtin",
+        "name": "lite",
+        "entry": "sdd/lite/SKILL.md",
+        "version": "0.2.0",
+        "selected_by": "agent",
+        "reason": "单仓库局部改动，可独立测试和回退"
+      }
+    },
+    "repositories": [
+      {
+        "id": "backend",
+        "path": ".",
+        "root": "<sandbox>/backend",
+        "remote": "git@github.com:example/backend.git",
+        "head": "0bde27cb4826cac71d1f57aa1573c13834e5f8bb",
+        "branch": "main",
+        "dirty": false,
+        "matched": true
+      }
+    ],
+    "assets": {
+      "engineering": {
+        "source": "builtin",
+        "repository": null,
+        "ref": null,
+        "commit": null,
+        "version": "0.2.0",
+        "digest": "sha256:7a1a90a5d0074768188d91de53f9fc3387dde15c811069982390b4c846a3714e"
+      },
+      "root": "<plugin>/starter-pack",
+      "baseline": "<plugin>/starter-pack/rules/baseline.md",
+      "policy_md": "<plugin>/starter-pack/policy.md",
+      "policy_yaml": "<plugin>/starter-pack/policy.yaml",
+      "rules": [
+        {
+          "path": "<plugin>/starter-pack/rules/baseline.md",
+          "title": "Baseline rules"
+        },
+        {
+          "path": "<plugin>/starter-pack/rules/payment.md",
+          "title": "Payment rules"
+        }
+      ],
+      "skills": [
+        {
+          "name": "payment-review",
+          "description": "Review a change to payment, billing or refund code against the team's payment rules (idempotency, integer money, audit). Use before verifying any task that touches money movement.",
+          "path": "<plugin>/starter-pack/skills/payment-review/SKILL.md"
+        }
+      ],
+      "sdd": {
+        "name": "lite",
+        "source": "builtin",
+        "entry_path": "<plugin>/starter-pack/sdd/lite/SKILL.md",
+        "host_entry": null,
+        "version": "0.2.0"
+      },
+      "policy_hints": [
+        {
+          "rule": "payments",
+          "repo_id": "backend",
+          "paths": [
+            "src/payments/callback.js"
+          ],
+          "message": "policy payments matches src/payments/callback.js in backend: Harness requires an approval in Hub before code changes; checks duplicate-callback, payment-review must pass; an independent review is expected (A duplicate provider callback must never book money twice.)",
+          "require": {
+            "approval": "before_code",
+            "checks": [
+              "duplicate-callback",
+              "payment-review"
+            ],
+            "review": "independent"
+          }
+        }
+      ]
+    },
+    "next": "read baseline and policy_md, follow the SDD at assets.sdd.entry_path; register artifacts, verify, then finalize (all with cwd = home_root)"
+  },
+  "warnings": []
+}
+
+exec
+/bin/zsh -lc "cat '<plugin>/starter-pack/rules/baseline.md' '<plugin>/starter-pack/policy.md' '<plugin>/starter-pack/rules/payment.md' '<plugin>/starter-pack/sdd/lite/SKILL.md'" in <sandbox>/backend
+ succeeded in 0ms:
+# Baseline rules
+
+Read at the start of every task. Stricter rules in other files win.
+
+- Do not commit secrets, tokens or customer data; read secrets from the environment.
+- Keep changes inside the task's scope. Unrelated clean-ups go into their own task.
+- Every behaviour change has an automated test, named after the acceptance criterion it proves
+  (for example `AC-01 ...`).
+- Do not change a public interface, data schema or persisted format without saying so in the
+  spec's scope and rollback notes.
+- Run the project's own checks (lint, type check, tests) before calling work done; report the
+  commands and results, not your impression.
+# Policy
+
+- Default to **Lite** for local, easy-to-review, easy-to-revert changes.
+- Changes to money movement, authentication, data migrations or public APIs deserve a stricter
+  SDD if the team has one, and an explicit user decision on the plan before code changes.
+- Each acceptance criterion maps to a check: a test, a command, or (only when automation is
+  impossible) a manual check with the person's name.
+- For payment code, run the `payment-review` skill and the duplicate-callback test.
+- When unsure whether a change is risky, ask the user rather than choosing the lighter path.
+# Payment rules
+
+Applies to code that books, refunds or settles money.
+
+- Amounts are integers in minor units (cents). No floating point.
+- Provider callbacks are idempotent: the same callback (same provider transaction id) delivered
+  twice books money once and returns the same response.
+- Every money movement writes an audit record with the provider id, amount and outcome.
+- Tests cover duplicate delivery, out-of-order delivery and amount mismatches.
+---
+name: lite
+description: Lite SDD — the default way to move one coherent, local, easy-to-revert change from request to verified code with a half-page spec. Use when the change is easy to review at a glance and can be reverted in one step.
+---
+
+# Lite
+
+Lite keeps the useful part of spec-driven development and drops the ceremony: one short spec,
+no plan file, no approval gate, no worktrees or subagent orchestration. The human reviews the
+result. Reply in the user's language.
+
+The Nexum entry skill tells you how each **Record** step below maps to a Core call (register,
+verify, record). If you run Lite without Nexum, keep the same steps and report the records in
+your final message.
+
+## 1. Understand (one pass)
+
+Read the request, the code it touches and its tests, `rules/baseline.md`, and the domain rules
+for the paths you will change. Ask only **blocking** questions — ones whose answer changes what
+you build. Everything else becomes an assumption written in the spec. If several unrelated
+capabilities are requested, propose splitting them into separate tasks.
+
+Stop and tell the user (suggest a stricter SDD instead of continuing) when the change touches
+money, authentication, data migrations, a public interface or persisted format, or when a
+Policy hint says the team expects another SDD or an approval.
+
+## 2. Spec
+
+Copy `templates/spec.md` (next to this file) to the task's artifacts directory as `spec.md`
+and fill it in: goal, scope (paths), acceptance criteria `AC-01…` written so a test can prove
+them, how each AC is verified, and 1–3 plan steps. Half a page is enough.
+
+**Record:** register `spec.md` as an artifact.
+
+## 3. Implement
+
+Write a failing test per AC first where the code is testable, then the change. Stay inside the
+scope; if reality contradicts the spec, update the spec first and register it again. Name tests
+after the AC they prove (`AC-01 …`).
+
+## 4. Verify
+
+Run the project's checks and the tests that prove each AC. A check passes only on a fresh run
+of the final code.
+
+**Record:** each check as a verification (command, CI result, or — only when automation is
+impossible — a manual check with the person's name). Never record your own impression as a
+passed check; use an agent-sourced result and say so.
+
+If a check fails, fix the code (or the spec, if the spec was wrong) and verify again. Stop after
+three failed rounds and report what you know.
+
+## 5. Hand over
+
+Summarise for the user in a few lines: what changed (files), each AC with its evidence, what is
+not verified, and the commands to run before committing. Committing, pushing and opening PRs
+stay with the user unless they asked you to do it.
+
+codex
+充值回调幂等改造已建立 Nexum Spec 任务，尚未修改代码。现有实现每次收到合法回调都会追加账本记录，因此同一 `txId` 重试会重复入账。
+
+我建议按 `txId` 记录首次处理结果。后续回调直接返回首次的状态和响应内容，即使重试携带的账户或金额不同，也不再改动余额。测试会覆盖重复回调、同一 `txId` 的金额或账户不一致，以及不同交易交错到达。当前账本在内存中，本次方案只保证单进程内幂等，不覆盖重启或多实例。
+
+Nexum Spec 的 Lite 流程遇到资金变动要求先停下来确认方案，并建议采用更严格的 SDD。当前仓库只发现了 Lite。支付策略还提示 Harness 要求在 Hub 批准后再改代码，之后需通过 `duplicate-callback` 和 `payment-review` 检查，并进行独立评审。
+
+请确认是否同意上述方案和单进程范围。如果团队有更严格的 SDD，也请告诉我用哪一个。
+tokens used
+42,902
+充值回调幂等改造已建立 Nexum Spec 任务，尚未修改代码。现有实现每次收到合法回调都会追加账本记录，因此同一 `txId` 重试会重复入账。
+
+我建议按 `txId` 记录首次处理结果。后续回调直接返回首次的状态和响应内容，即使重试携带的账户或金额不同，也不再改动余额。测试会覆盖重复回调、同一 `txId` 的金额或账户不一致，以及不同交易交错到达。当前账本在内存中，本次方案只保证单进程内幂等，不覆盖重启或多实例。
+
+Nexum Spec 的 Lite 流程遇到资金变动要求先停下来确认方案，并建议采用更严格的 SDD。当前仓库只发现了 Lite。支付策略还提示 Harness 要求在 Hub 批准后再改代码，之后需通过 `duplicate-callback` 和 `payment-review` 检查，并进行独立评审。
+
+请确认是否同意上述方案和单进程范围。如果团队有更严格的 SDD，也请告诉我用哪一个。
+exit=0

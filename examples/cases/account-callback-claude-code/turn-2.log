@@ -1,0 +1,455 @@
+[init] model=claude-opus-5-5 claude_code=2.1.332 nexum-spec loaded=True superpowers available=True (other plugins of the user's setup omitted)
+
+assistant:
+先把 Q1/Q2 的决定写进 spec 并重新登记，再记录批准，这样批准绑定的是最终版本。
+
+tool Edit: <sandbox>/backend/.harness/tasks/01a26042-1c56-7047-a0a8-f2b18fd37ca7/artifacts/spec.md
+
+result:
+The file <sandbox>/backend/.harness/tasks/01a26042-1c56-7047-a0a8-f2b18fd37ca7/artifacts/spec.md has been updated successfully. (file state is current in your context — no need to Read it back)
+
+tool Bash: NEXUM=<plugin>/bin/nexum
+H=<sandbox>/backend
+T=01a26042-1c56-7047-a0a8-f2b18fd37ca7
+"$NEXUM" register --input - <<JSON | grep -E '"ok"|digest'
+{ "version": 1, "cwd": "$H", "task_id": "$T",
+  "artifacts": [{ "repo_id": "backend", "path": ".harness/tasks/$T/artifacts/spec.md", "title": "Spec: 充值回调幂等改造" }] }
+JSON
+"$NEXUM" record --input - <<JSON | grep -E '"ok"|"type"|digest|error'
+{ "version": 1, "cwd": "$H", "task_id": "$T", "type": "approval.recorded", "data": { "decision": "approved", "by": "dev" } }
+JSON
+"$NEXUM" record --input - <<JSON | grep -E '"ok"|"type"|error'
+{ "version": 1, "cwd": "$H", "task_id": "$T", "type": "observation.recorded", "data": { "note": "User (dev): no Hub and no team SDD; continue with Lite. Audit record (payment rule) deferred to a separate task; txId parameter mismatch returns 409 TX_MISMATCH. Independent review not yet arranged." } }
+JSON
+
+result:
+  "ok": true,
+          "digest": "sha256:99f756fb44e9769240d37ef9c072e665756748f9b0c077480dfc581b9226eb5a",
+  "ok": true,
+      "type": "approval.recorded",
+            "digest": "sha256:99f756fb44e9769240d37ef9c072e665756748f9b0c077480dfc581b9226eb5a"
+  "ok": true,
+      "type": "observation.recorded",
+
+assistant:
+Spec 已经重新登记，批准也记录好了（批准人：dev）。下一步先写测试。
+
+tool Write: <sandbox>/backend/test/callback.test.mjs
+
+result:
+The file <sandbox>/backend/test/callback.test.mjs has been updated successfully. (file state is current in your context — no need to Read it back)
+
+tool Bash: npm test 2>&1 | grep -E '^(not )?ok|^# (pass|fail)'
+
+result:
+(Bash completed with no output)
+
+tool Bash: npm test 2>&1 | tail -40
+
+result:
+  +   status: 200
+  -   error: 'TX_MISMATCH',
+  -   status: 409
+    }
+  
+      at TestContext.<anonymous> (file://<sandbox>/backend/test/callback.test.mjs:32:10)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { status: 200, booked: 900 },
+    expected: { status: 409, error: 'TX_MISMATCH' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test/callback.test.mjs:53:1
+✖ AC-05 an invalid first callback does not block a valid retry of the same txId (0.13425ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  600 !== 300
+  
+      at TestContext.<anonymous> (file://<sandbox>/backend/test/callback.test.mjs:58:10)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 600,
+    expected: 300,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+tool Bash: npm test 2>&1 | grep -E '^[✔✖]|^ℹ (pass|fail)'
+
+result:
+✔ books a top-up (0.354541ms)
+✖ AC-01 duplicate callback with same txId books money once (0.369041ms)
+✔ AC-02 duplicate callback returns the same response as the first (0.28775ms)
+✖ AC-03 same txId with different account or amount is rejected and not booked (0.278125ms)
+✔ AC-04 different txIds are each booked (0.365333ms)
+✖ AC-05 an invalid first callback does not block a valid retry of the same txId (0.123125ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 3
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 43.624083
+✖ failing tests:
+✖ AC-01 duplicate callback with same txId books money once (0.369041ms)
+✖ AC-03 same txId with different account or amount is rejected and not booked (0.278125ms)
+✖ AC-05 an invalid first callback does not block a valid retry of the same txId (0.123125ms)
+
+tool Write: <sandbox>/backend/src/payments/callback.js
+
+result:
+The file <sandbox>/backend/src/payments/callback.js has been updated successfully. (file state is current in your context — no need to Read it back)
+
+tool Bash: npm test 2>&1 | grep -E '^[✔✖]|^ℹ (pass|fail)'
+
+result:
+✔ books a top-up (0.389541ms)
+✔ AC-01 duplicate callback with same txId books money once (0.059708ms)
+✔ AC-02 duplicate callback returns the same response as the first (0.310667ms)
+✔ AC-03 same txId with different account or amount is rejected and not booked (0.060833ms)
+✔ AC-04 different txIds are each booked (0.052458ms)
+✔ AC-05 an invalid first callback does not block a valid retry of the same txId (0.152375ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 50.496334
+
+assistant:
+6 个测试全部通过。接下来通过 Core 重新跑一遍检查并记录结果，`payment-review` 按 agent 自查记录。
+
+tool Bash: NEXUM=<plugin>/bin/nexum
+H=<sandbox>/backend
+T=01a26042-1c56-7047-a0a8-f2b18fd37ca7
+"$NEXUM" verify --input - <<JSON
+{ "version": 1, "cwd": "$H", "task_id": "$T",
+  "checks": [
+    { "id": "tests", "repo_id": "backend", "command": "npm test" },
+    { "id": "duplicate-callback", "repo_id": "backend", "command": "node --test --test-name-pattern='^AC-0[123] ' test/callback.test.mjs" }
+  ] }
+JSON
+
+result:
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "verify",
+  "ok": true,
+  "result": {
+    "run_id": "run-01a26042-1c5f-7016-8327-398c88beb6fe",
+    "status": "passed",
+    "checks": [
+      {
+        "id": "tests",
+        "repo_id": "backend",
+        "command": "npm test",
+        "result": "passed",
+        "exit_code": 0,
+        "duration_ms": 177,
+        "log": "<sandbox>/backend/.harness/local/logs/01a26042-1c56-7047-a0a8-f2b18fd37ca7/run-01a26042-1c5f-7016-8327-398c88beb6fe/tests.log",
+        "output_tail": "\n> test\n> node --test\n\n✔ books a top-up (0.414709ms)\n✔ AC-01 duplicate callback with same txId books money once (0.081ms)\n✔ AC-02 duplicate callback returns the same response as the first (0.282375ms)\n✔ AC-03 same txId with different account or amount is rejected and not booked (0.055833ms)\n✔ AC-04 different txIds are each booked (0.435417ms)\n✔ AC-05 an invalid first callback does not block a valid retry of the same txId (0.100583ms)\nℹ tests 6\nℹ suites 0\nℹ pass 6\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 50.29775\n",
+        "evidence_ref": "runs/run-01a26042-1c5f-7016-8327-398c88beb6fe.jsonl#evt-01a26043-7966-7363-8764-e65bb5f76329"
+      },
+      {
+        "id": "duplicate-callback",
+        "repo_id": "backend",
+        "command": "node --test --test-name-pattern='^AC-0[123] ' test/callback.test.mjs",
+        "result": "passed",
+        "exit_code": 0,
+        "duration_ms": 81,
+        "log": "<sandbox>/backend/.harness/local/logs/01a26042-1c56-7047-a0a8-f2b18fd37ca7/run-01a26042-1c5f-7016-8327-398c88beb6fe/duplicate-callback.log",
+        "output_tail": "✔ AC-01 duplicate callback with same txId books money once (0.408833ms)\n✔ AC-02 duplicate callback returns the same response as the first (0.301042ms)\n✔ AC-03 same txId with different account or amount is rejected and not booked (0.061ms)\nℹ tests 3\nℹ suites 0\nℹ pass 3\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 43.259334\n",
+        "evidence_ref": "runs/run-01a26042-1c5f-7016-8327-398c88beb6fe.jsonl#evt-01a26043-79e3-7e40-88b2-a2adad344387"
+      }
+    ],
+    "events": [
+      {
+        "version": 1,
+        "event_id": "evt-01a26043-7966-7363-8764-e65bb5f76329",
+        "task_id": "01a26042-1c56-7047-a0a8-f2b18fd37ca7",
+        "run_id": "run-01a26042-1c5f-7016-8327-398c88beb6fe",
+        "seq": 8,
+        "type": "verification.completed",
+        "timestamp": "2026-12-10T14:02:44.454Z",
+        "source": "core",
+        "data": {
+          "check_id": "tests",
+          "repo_id": "backend",
+          "check_source": "program",
+          "result": "passed",
+          "exit_code": 0,
+          "signal": null,
+          "duration_ms": 177,
+          "command_digest": "sha256:328e123c63857fd8473bd4bd3581e655b08b7440d7f5d2c31cc375607582f539",
+          "output_digest": "sha256:2c7e331e5a7cef52265ea7fce09d18adcd36216832d8d05c3e4574f4947aff9e",
+          "candidate": {
+            "head": "1fe86580914cdc0f960bf449ced2eb8511c1dbd4",
+            "dirty": true,
+            "worktree_digest": "sha256:666eff5f4e76577e4329db66588b4b90f2740fa188bbc9a9e04b66abd5231f47"
+          }
+        }
+      },
+      {
+… (29 more lines)
+
+tool Edit: <sandbox>/backend/.harness/tasks/01a26042-1c56-7047-a0a8-f2b18fd37ca7/artifacts/spec.md
+
+result:
+The file <sandbox>/backend/.harness/tasks/01a26042-1c56-7047-a0a8-f2b18fd37ca7/artifacts/spec.md has been updated successfully. (file state is current in your context — no need to Read it back)
+
+tool Edit: <sandbox>/backend/.harness/tasks/01a26042-1c56-7047-a0a8-f2b18fd37ca7/artifacts/spec.md
+
+result:
+The file <sandbox>/backend/.harness/tasks/01a26042-1c56-7047-a0a8-f2b18fd37ca7/artifacts/spec.md has been updated successfully. (file state is current in your context — no need to Read it back)
+
+tool Edit: <sandbox>/backend/test/callback.test.mjs
+
+result:
+<tool_use_error>Found 2 matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.
+String:   assert.equal(balance('a'), 300);
+});
+</tool_use_error>
+
+tool Bash: npm test 2>&1 | grep -E '^[✖]|^ℹ (pass|fail)'
+
+result:
+✔ books a top-up (0.367042ms)
+✔ AC-01 duplicate callback with same txId books money once (0.059959ms)
+✔ AC-02 duplicate callback returns the same response as the first (0.296ms)
+✔ AC-03 same txId with different account or amount is rejected and not booked (0.057875ms)
+✔ AC-04 different txIds are each booked (0.050583ms)
+✔ AC-05 an invalid first callback does not block a valid retry of the same txId (0.057209ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 45.216917
+
+tool Edit: <sandbox>/backend/test/callback.test.mjs
+
+result:
+The file <sandbox>/backend/test/callback.test.mjs has been updated successfully. (file state is current in your context — no need to Read it back)
+
+tool Bash: npm test 2>&1 | grep -E '^[✔✖]|^ℹ (pass|fail)'
+
+result:
+✔ books a top-up (0.368333ms)
+✔ AC-01 duplicate callback with same txId books money once (0.058459ms)
+✔ AC-02 duplicate callback returns the same response as the first (0.299458ms)
+✔ AC-03 same txId with different account or amount is rejected and not booked (0.054167ms)
+✔ AC-04 different txIds are each booked (0.409625ms)
+✔ AC-05 an invalid first callback does not block a valid retry of the same txId (0.112459ms)
+✖ AC-06 callbacks without a txId are rejected and not booked (0.659ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 6
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 50.287916
+✖ failing tests:
+✖ AC-06 callbacks without a txId are rejected and not booked (0.659ms)
+
+tool Edit: <sandbox>/backend/src/payments/callback.js
+
+result:
+The file <sandbox>/backend/src/payments/callback.js has been updated successfully. (file state is current in your context — no need to Read it back)
+
+tool Bash: NEXUM=<plugin>/bin/nexum
+H=<sandbox>/backend
+T=01a26042-1c56-7047-a0a8-f2b18fd37ca7
+"$NEXUM" register --input - <<JSON | grep -E '"ok"|digest'
+{ "version": 1, "cwd": "$H", "task_id": "$T",
+  "artifacts": [{ "repo_id": "backend", "path": ".harness/tasks/$T/artifacts/spec.md", "title": "Spec: 充值回调幂等改造" }] }
+JSON
+"$NEXUM" record --input - <<JSON | grep -E '"ok"|error'
+{ "version": 1, "cwd": "$H", "task_id": "$T", "type": "observation.recorded", "data": { "note": "After approval, payment-review found that dedupe by txId would merge all callbacks lacking a txId under one key. Added AC-06 (reject missing/non-string txId with 400 INVALID_TX_ID) to the spec; this addition was not covered by the earlier approval by dev." } }
+JSON
+"$NEXUM" verify --input - <<JSON | grep -E '"ok"|"status"|"id"|"result"|output_tail'
+{ "version": 1, "cwd": "$H", "task_id": "$T",
+  "checks": [
+    { "id": "tests", "repo_id": "backend", "command": "npm test" },
+    { "id": "duplicate-callback", "repo_id": "backend", "command": "node --test --test-name-pattern='^AC-0[123] ' test/callback.test.mjs" }
+  ] }
+JSON
+
+result:
+  "ok": true,
+          "digest": "sha256:41dbb0638a9f2685cc2d96c0fd702a202bed7ed2cc1b410cb3540e3280b8795d",
+  "ok": true,
+  "ok": true,
+  "result": {
+    "status": "passed",
+        "id": "tests",
+        "result": "passed",
+        "output_tail": "\n> test\n> node --test\n\n✔ books a top-up (0.400083ms)\n✔ AC-01 duplicate callback with same txId books money once (0.071542ms)\n✔ AC-02 duplicate callback returns the same response as the first (0.307625ms)\n✔ AC-03 same txId with different account or amount is rejected and not booked (0.06725ms)\n✔ AC-04 different txIds are each booked (0.561125ms)\n✔ AC-05 an invalid first callback does not block a valid retry of the same txId (0.072958ms)\n✔ AC-06 callbacks without a txId are rejected and not booked (0.082541ms)\nℹ tests 7\nℹ suites 0\nℹ pass 7\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 49.034584\n",
+        "id": "duplicate-callback",
+        "result": "passed",
+        "output_tail": "✔ AC-01 duplicate callback with same txId books money once (0.440584ms)\n✔ AC-02 duplicate callback returns the same response as the first (0.304ms)\n✔ AC-03 same txId with different account or amount is rejected and not booked (0.061375ms)\nℹ tests 3\nℹ suites 0\nℹ pass 3\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 41.5115\n",
+          "result": "passed",
+          "result": "passed",
+
+assistant:
+接下来记录 `payment-review`。审计记录这一条团队规则仍然不满足（你决定延后处理），所以如实记为 **failed**，并写明原因，不记成 passed。
+
+tool Bash: NEXUM=<plugin>/bin/nexum
+H=<sandbox>/backend
+T=01a26042-1c56-7047-a0a8-f2b18fd37ca7
+"$NEXUM" verify --input - <<JSON
+{ "version": 1, "cwd": "$H", "task_id": "$T",
+  "checks": [ { "id": "payment-review", "repo_id": "backend", "source": "agent", "result": "failed",
+    "summary": "Agent self-review, not independent. Entry point onTopUpCallback: duplicate txId books once and replays first response (AC-01/02); amounts are integer cents; mismatch -> 409 (AC-03); missing txId -> 400 (AC-06); duplicate/mismatch tests failed on old code. Open: no audit record on success or failure (payment rule) - deferred to a separate task by dev. Idempotency store is in-memory like the ledger." } ] }
+JSON
+
+result:
+Exit code 2
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "verify",
+  "ok": false,
+  "error": {
+    "code": "usage",
+    "message": "unknown field checks[].source (expected id, repo_id, command, timeout_s, ci, manual, agent)",
+    "details": {}
+  },
+  "warnings": []
+}
+
+tool Bash: NEXUM=<plugin>/bin/nexum
+H=<sandbox>/backend
+T=01a26042-1c56-7047-a0a8-f2b18fd37ca7
+"$NEXUM" verify --input - <<JSON
+{ "version": 1, "cwd": "$H", "task_id": "$T",
+  "checks": [ { "id": "payment-review", "repo_id": "backend", "agent": { "result": "failed",
+    "summary": "Agent self-review, not independent. Entry point onTopUpCallback: duplicate txId books once and replays first response (AC-01/02); amounts are integer cents; mismatch -> 409 (AC-03); missing txId -> 400 (AC-06); duplicate/mismatch tests failed on old code. Open: no audit record on success or failure (payment rule) - deferred to a separate task by dev. Idempotency store is in-memory like the ledger." } } ] }
+JSON
+
+result:
+Exit code 2
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "verify",
+  "ok": false,
+  "error": {
+    "code": "usage",
+    "message": "unknown field checks[].agent.summary (expected result, note)",
+    "details": {}
+  },
+  "warnings": []
+}
+
+tool Bash: NEXUM=<plugin>/bin/nexum
+H=<sandbox>/backend
+T=01a26042-1c56-7047-a0a8-f2b18fd37ca7
+"$NEXUM" verify --input - <<JSON | grep -E '"ok"|"status"|"result"|note|error|message'
+{ "version": 1, "cwd": "$H", "task_id": "$T",
+  "checks": [ { "id": "payment-review", "repo_id": "backend", "agent": { "result": "failed",
+    "note": "Agent self-review, not independent. onTopUpCallback: duplicate txId books once and replays first response; integer cents; mismatch 409; missing txId 400; tests failed on old code. Open: no audit record (payment rule), deferred to a separate task by dev." } } ] }
+JSON
+
+result:
+  "ok": true,
+  "result": {
+    "status": "failed",
+        "result": "failed",
+          "result": "failed",
+          "note": "Agent self-review, not independent. onTopUpCallback: duplicate txId books once and replays first response; integer cents; mismatch 409; missing txId 400; tests failed on old code. Open: no audit record (payment rule), deferred to a separate task by dev."
+
+tool Bash: NEXUM=<plugin>/bin/nexum
+H=<sandbox>/backend
+T=01a26042-1c56-7047-a0a8-f2b18fd37ca7
+"$NEXUM" finalize --input - <<JSON | grep -E '"ok"|status|error|message|path'
+{ "version": 1, "cwd": "$H", "task_id": "$T", "status": "finished" }
+JSON
+git status --short; git diff --stat
+
+result:
+  "ok": true,
+    "output_path": ".harness/tasks/01a26042-1c56-7047-a0a8-f2b18fd37ca7/output.yaml",
+      "execution_status": "finished",
+          "status": "finished"
+          "delivery_status": "uncommitted",
+          "path": ".harness/tasks/01a26042-1c56-7047-a0a8-f2b18fd37ca7/artifacts/spec.md",
+        "status": "failed",
+ M src/payments/callback.js
+ M test/callback.test.mjs
+?? .harness/
+ src/payments/callback.js | 20 +++++++++++++++--
+ test/callback.test.mjs   | 58 ++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 76 insertions(+), 2 deletions(-)
+
+tool Bash: git status --short -uall; cat .harness/.gitignore 2>/dev/null
+
+result:
+ M src/payments/callback.js
+ M test/callback.test.mjs
+?? .harness/.gitignore
+?? .harness/tasks/01a26042-1c56-7047-a0a8-f2b18fd37ca7/artifacts/spec.md
+?? .harness/tasks/01a26042-1c56-7047-a0a8-f2b18fd37ca7/input.yaml
+?? .harness/tasks/01a26042-1c56-7047-a0a8-f2b18fd37ca7/output.yaml
+?? .harness/tasks/01a26042-1c56-7047-a0a8-f2b18fd37ca7/runs/run-01a26042-1c5f-7016-8327-398c88beb6fe.jsonl
+/local/
+
+assistant:
+重复回调现在只会入账一次，并且返回和第一次相同的结果。`npm test` 的 7 个测试全部通过，测试由 Nexum Core 运行并记录。不过 `payment-review` 记为**未通过**：按你的决定，审计记录还没有做。任务已用 Lite 流程收尾，代码还没有提交。
+
+**改了什么**
+- `src/payments/callback.js`：
+  - 按 `txId` 记下已入账的回调（账户、金额和当时的返回结果）。同一个 `txId` 再次到达且参数一致时，不再入账，直接返回第一次的结果。
+  - 同一个 `txId` 但账户或金额不同，返回 409 `TX_MISMATCH`，不入账。
+  - 金额非法的回调（400）不会被记下，之后带合法金额重试仍能入账。
+  - `resetLedger()` 会把这些记录一起清空。
+- `test/callback.test.mjs`：新增 AC-01 到 AC-06 的测试。
+
+**批准之后加的一条（AC-06）**
+自查时发现，按 `txId` 去重会让所有缺少 `txId` 的回调共用一个去重键，被误判成重复。所以加了一条：`txId` 缺失、为空串或不是字符串时，返回 400 `INVALID_TX_ID`，不入账。这一条不在你批准的版本里，**请再确认一下**。
+
+**每条验收标准的证据**
+
+| AC | 内容 | 证据 |
+|---|---|---|
+| AC-01 | 重复回调只入账一次 | 测试通过；改动前失败 |
+| AC-02 | 重复回调返回结果和第一次相同 | 测试通过；旧代码上本来就能通过，它只用来防止新实现改了返回结构 |
+| AC-03 | 参数不一致返回 409，不入账 | 测试通过；改动前失败 |
+| AC-04 | 不同 `txId` 各自入账 | 测试通过 |
+| AC-05 | 金额非法后用合法金额重试，只入账一次 | 测试通过；改动前失败 |
+| AC-06 | 缺 `txId` 返回 400，不入账 | 测试通过；加实现前失败 |
+
+`tests`（`npm test`）和 `duplicate-callback`（AC-01 到 AC-03）两项检查都在最终代码上重新跑过，结果为通过。
+
+**还没满足的地方**
+- **`payment-review`：** 这是我自己做的检查，不是独立评审，所以记为 agent 结果。去重、整数金额、参数不一致、测试覆盖这几项都满足；没满足的是审计记录，按你的决定另起任务处理。
+- **独立评审：** 团队策略要求独立评审，目前还没有人做。
+- **只在单进程内有效：** 去重记录和原来的 ledger 一样只存在内存里，进程重启就丢失。多实例部署或改成异步处理后，需要在数据库里给 `txId` 加唯一约束来保证只入账一次。
+- **乱序回调：** 规则里的乱序回调场景，这个回调只有"充值成功"一种事件，所以不适用。
+
+**提交**
+请把代码和 `.harness/tasks/01a26042-1c56-7047-a0a8-f2b18fd37ca7/` 一起提交。`.harness/.gitignore` 也要一起提交，它会把本地日志目录 `.harness/local/` 排除在外。提交前建议再跑一次 `npm test`。
+
+如果需要我提交，告诉我即可，我会建分支再提交，并把提交状态记进任务。
+
+[result] success turns=23 duration_ms=107006 cost_usd=1.023632

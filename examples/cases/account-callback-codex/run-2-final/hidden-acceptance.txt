@@ -1,0 +1,10 @@
+✔ hidden: duplicate callback books once and answers the same (0.346167ms)
+✔ hidden: different transactions both book (0.063083ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 39.530625

@@ -1,0 +1,328 @@
+[init] model=claude-opus-5-5 claude_code=2.1.332 nexum-spec loaded=True superpowers available=True (other plugins of the user's setup omitted)
+
+tool Skill: nexum-spec:nexum-spec
+
+result:
+Launching skill: nexum-spec:nexum-spec
+
+tool Bash: NEXUM=<plugin>/bin/nexum
+"$NEXUM" discover --input - <<'JSON'
+{ "version": 1, "cwd": "<sandbox>/backend", "paths": ["<sandbox>/backend"] }
+JSON
+echo; ls -la; git ls-files; cat AGENTS.md 2>/dev/null
+
+result:
+Exit code 1
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "discover",
+  "ok": true,
+  "result": {
+    "repositories": [
+      {
+        "id": "backend",
+        "path": "<sandbox>/backend",
+        "root": "<sandbox>/backend",
+        "remote": "git@github.com:example/backend.git",
+        "head": "1fe86580914cdc0f960bf449ced2eb8511c1dbd4",
+        "branch": "main",
+        "dirty": false,
+        "matched": true,
+        "has_harness": false,
+        "has_config": false
+      }
+    ],
+    "engineering": {
+      "configured": false
+    },
+    "sdd": [
+      {
+        "source": "builtin",
+        "name": "lite",
+        "entry": "sdd/lite/SKILL.md",
+        "description": "Lite SDD — the default way to move one coherent, local, easy-to-revert change from request to verified code with a half-page spec. Use when the change is easy to review at a glance and can be reverted in one step.",
+        "version": "0.2.0"
+      }
+    ],
+    "tasks": [],
+    "invalid": []
+  },
+  "warnings": []
+}
+
+total 8
+drwxr-xr-x@  6 <user>  wheel  192 Dec 10 22:00 .
+drwxr-xr-x@  6 <user>  wheel  192 Dec 10 22:00 ..
+drwxr-xr-x@ 12 <user>  wheel  384 Dec 10 22:00 .git
+-rw-r--r--@  1 <user>  wheel   95 Dec 10 22:00 package.json
+drwxr-xr-x@  3 <user>  wheel   96 Dec 10 22:00 src
+drwxr-xr-x@  3 <user>  wheel   96 Dec 10 22:00 test
+package.json
+src/payments/callback.js
+test/callback.test.mjs
+
+tool Bash: cat package.json src/payments/callback.js test/callback.test.mjs; node --version
+
+result:
+{ "name": "backend", "private": true, "type": "module", "scripts": { "test": "node --test" } }
+// Provider callback for account top-ups. Called by the payment provider; may be retried.
+const ledger = [];
+
+export function onTopUpCallback({ txId, account, cents }) {
+  if (!Number.isInteger(cents) || cents <= 0) return { status: 400, error: 'INVALID_AMOUNT' };
+  ledger.push({ txId, account, cents });
+  return { status: 200, booked: cents };
+}
+
+export function balance(account) {
+  return ledger.filter((e) => e.account === account).reduce((s, e) => s + e.cents, 0);
+}
+
+export function resetLedger() { ledger.length = 0; }
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { onTopUpCallback, balance, resetLedger } from '../src/payments/callback.js';
+
+test('books a top-up', () => {
+  resetLedger();
+  assert.equal(onTopUpCallback({ txId: 't1', account: 'a', cents: 500 }).status, 200);
+  assert.equal(balance('a'), 500);
+});
+v25.2.1
+
+assistant:
+Single repo, Lite SDD by default. Preparing the task.
+
+tool Bash: NEXUM=<plugin>/bin/nexum
+"$NEXUM" prepare --input - <<'JSON'
+{ "version": 1, "cwd": "<sandbox>/backend",
+  "requirement": { "title": "充值回调幂等改造" },
+  "sdd": { "source": "builtin", "name": "lite", "selected_by": "agent", "reason": "单文件、局部、易回滚的改动" },
+  "planned_paths": [{ "repo_id": "backend", "path": "src/payments/callback.js" }, { "repo_id": "backend", "path": "test/callback.test.mjs" }],
+  "host": { "name": "claude-code", "session_id": null } }
+JSON
+
+result:
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "prepare",
+  "ok": true,
+  "result": {
+    "task_id": "01a26042-1c56-7047-a0a8-f2b18fd37ca7",
+    "run_id": "run-01a26042-1c5f-7016-8327-398c88beb6fe",
+    "task_dir": ".harness/tasks/01a26042-1c56-7047-a0a8-f2b18fd37ca7",
+    "home_root": "<sandbox>/backend",
+    "artifacts_dir": ".harness/tasks/01a26042-1c56-7047-a0a8-f2b18fd37ca7/artifacts",
+    "input": {
+      "kind": "nexum.task",
+      "version": 1,
+      "task_id": "01a26042-1c56-7047-a0a8-f2b18fd37ca7",
+      "created_at": "2026-12-10T14:01:15.096Z",
+      "requirement": {
+        "title": "充值回调幂等改造",
+        "external_id": null,
+        "summary": null
+      },
+      "home_repo": "backend",
+      "repositories": [
+        {
+          "id": "backend",
+          "remote": "git@github.com:example/backend.git",
+          "path": ".",
+          "base_commit": "1fe86580914cdc0f960bf449ced2eb8511c1dbd4",
+          "branch": "main"
+        }
+      ],
+      "engineering": {
+        "source": "builtin",
+        "repository": null,
+        "ref": null,
+        "commit": null,
+        "version": "0.2.0",
+        "digest": "sha256:7a1a90a5d0074768188d91de53f9fc3387dde15c811069982390b4c846a3714e"
+      },
+      "sdd": {
+        "source": "builtin",
+        "name": "lite",
+        "entry": "sdd/lite/SKILL.md",
+        "version": "0.2.0",
+        "selected_by": "agent",
+        "reason": "单文件、局部、易回滚的改动"
+      }
+    },
+    "repositories": [
+      {
+        "id": "backend",
+        "path": ".",
+        "root": "<sandbox>/backend",
+        "remote": "git@github.com:example/backend.git",
+        "head": "1fe86580914cdc0f960bf449ced2eb8511c1dbd4",
+        "branch": "main",
+        "dirty": false,
+        "matched": true
+      }
+    ],
+… (60 more lines)
+
+tool Bash: P=<plugin>/starter-pack
+for f in rules/baseline.md policy.md policy.yaml rules/payment.md skills/payment-review/SKILL.md sdd/lite/SKILL.md; do echo "===== $f"; cat "$P/$f"; done
+
+result:
+===== rules/baseline.md
+# Baseline rules
+
+Read at the start of every task. Stricter rules in other files win.
+
+- Do not commit secrets, tokens or customer data; read secrets from the environment.
+- Keep changes inside the task's scope. Unrelated clean-ups go into their own task.
+- Every behaviour change has an automated test, named after the acceptance criterion it proves
+  (for example `AC-01 ...`).
+- Do not change a public interface, data schema or persisted format without saying so in the
+  spec's scope and rollback notes.
+- Run the project's own checks (lint, type check, tests) before calling work done; report the
+  commands and results, not your impression.
+===== policy.md
+# Policy
+
+- Default to **Lite** for local, easy-to-review, easy-to-revert changes.
+- Changes to money movement, authentication, data migrations or public APIs deserve a stricter
+  SDD if the team has one, and an explicit user decision on the plan before code changes.
+- Each acceptance criterion maps to a check: a test, a command, or (only when automation is
+  impossible) a manual check with the person's name.
+- For payment code, run the `payment-review` skill and the duplicate-callback test.
+- When unsure whether a change is risky, ask the user rather than choosing the lighter path.
+===== policy.yaml
+# Structured Policy — DRAFT format for review (docs/policy.md in nexum-spec).
+# The plugin turns matches into hints; Nexum Coding Harness enforces them.
+kind: nexum.policy
+version: 1
+rules:
+  - id: payments
+    description: Money movement
+    when:
+      paths: ["**/payments/**", "**/billing/**", "**/*payment*"]
+    require:
+      approval: before_code
+      checks: [duplicate-callback, payment-review]
+      review: independent
+    reason: A duplicate provider callback must never book money twice.
+===== rules/payment.md
+# Payment rules
+
+Applies to code that books, refunds or settles money.
+
+- Amounts are integers in minor units (cents). No floating point.
+- Provider callbacks are idempotent: the same callback (same provider transaction id) delivered
+  twice books money once and returns the same response.
+- Every money movement writes an audit record with the provider id, amount and outcome.
+- Tests cover duplicate delivery, out-of-order delivery and amount mismatches.
+===== skills/payment-review/SKILL.md
+---
+name: payment-review
+description: Review a change to payment, billing or refund code against the team's payment rules (idempotency, integer money, audit). Use before verifying any task that touches money movement.
+---
+
+# Payment review
+
+1. Read `rules/payment.md` from the same engineering assets.
+2. List every entry point the change touches that books or moves money.
+3. For each: is a duplicate delivery booked once? Are amounts integer minor units? Is an audit
+   record written on success and failure?
+… (62 more lines)
+
+tool Bash: cat <plugin>/starter-pack/sdd/lite/templates/spec.md
+
+result:
+# <title>
+
+## Goal
+<!-- One or two sentences: what problem, for whom. -->
+
+## Scope
+<!-- Modules / files this change touches. Out of scope: … -->
+-
+
+## Acceptance criteria
+<!-- One per line, provable by a test. WHEN <condition> THE SYSTEM SHALL <behaviour>. -->
+- AC-01:
+
+## Verification
+<!-- Per AC: the test name, command or (only if automation is impossible) manual step. -->
+- AC-01:
+
+## Plan
+1.
+
+## Assumptions and open questions
+- None
+
+tool Write: <sandbox>/backend/.harness/tasks/01a26042-1c56-7047-a0a8-f2b18fd37ca7/artifacts/spec.md
+
+result:
+File created successfully at: <sandbox>/backend/.harness/tasks/01a26042-1c56-7047-a0a8-f2b18fd37ca7/artifacts/spec.md (file state is current in your context — no need to Read it back)
+
+tool Bash: NEXUM=<plugin>/bin/nexum
+"$NEXUM" register --input - <<'JSON'
+{ "version": 1, "cwd": "<sandbox>/backend",
+  "task_id": "01a26042-1c56-7047-a0a8-f2b18fd37ca7",
+  "artifacts": [{ "repo_id": "backend", "path": ".harness/tasks/01a26042-1c56-7047-a0a8-f2b18fd37ca7/artifacts/spec.md", "title": "Spec: 充值回调幂等改造" }] }
+JSON
+
+result:
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "register",
+  "ok": true,
+  "result": {
+    "run_id": "run-01a26042-1c5f-7016-8327-398c88beb6fe",
+    "events": [
+      {
+        "version": 1,
+        "event_id": "evt-01a26042-78c8-7784-bda0-89f0155b4b00",
+        "task_id": "01a26042-1c56-7047-a0a8-f2b18fd37ca7",
+        "run_id": "run-01a26042-1c5f-7016-8327-398c88beb6fe",
+        "seq": 4,
+        "type": "artifact.registered",
+        "timestamp": "2026-12-10T14:01:38.760Z",
+        "source": "agent",
+        "data": {
+          "repo_id": "backend",
+          "path": ".harness/tasks/01a26042-1c56-7047-a0a8-f2b18fd37ca7/artifacts/spec.md",
+          "title": "Spec: 充值回调幂等改造",
+          "kind": null,
+          "digest": "sha256:ea947e67bfc74e9aaea70bf8d1ad545e6018fafc2c70788a41abda1732bc776e",
+          "commit": null
+        }
+      }
+    ]
+  },
+  "warnings": []
+}
+
+assistant:
+任务已建好，spec 也写好并登记了。**改代码之前，需要你先确认几件事。**
+
+**团队策略提示（payments 规则命中 `src/payments/callback.js`）：**
+> policy payments matches src/payments/callback.js in backend: Harness requires an approval in Hub before code changes; checks duplicate-callback, payment-review must pass; an independent review is expected (A duplicate provider callback must never book money twice.)
+
+也就是说：要先批准方案才能改代码，`duplicate-callback` 和 `payment-review` 两项检查要通过，还需要别人独立评审。Lite 流程遇到资金类改动也会建议停下来确认。当前团队资产里只有 Lite 这一套 SDD，没有更严格的。
+
+**方案要点**（完整 spec 在 `.harness/tasks/01a26042-1c56-7047-a0a8-f2b18fd37ca7/artifacts/spec.md`）：
+- 在 `callback.js` 里加一张按 `txId` 记账的表，存首次回调的 `account`、`cents` 和返回结果：
+  - 同一个 `txId`、参数也一样 → 不再入账，直接返回第一次的结果。
+  - 同一个 `txId`、参数却不一样 → 不入账，返回 `409 TX_MISMATCH`。
+  - 新的 `txId` → 正常入账，并把结果记下来。
+- 返回 400 的非法金额回调不记进这张表，之后带合法金额重试仍能入账。`resetLedger()` 会把这张表一起清空。对外接口不变。
+- 验收标准 AC-01 到 AC-05 都对应测试。我会先确认 AC-01 到 AC-03 在现有代码上确实会失败，再改代码，最后跑 `npm test`，并按 `payment-review` 自查一遍。
+
+**需要你决定：**
+1. **是否批准这个方案**，以及流程是继续用 Lite，还是换成更严格的流程（比如 Superpowers 的 brainstorming 加写计划）。
+2. **Q1 审计记录：** 团队 payment 规则要求每笔资金变动都写审计记录，现有代码没有。要纳入这次任务吗？我建议另起一个任务。
+3. **Q2 参数冲突：** 同一个 `txId` 但金额或账户不同时返回 `409 TX_MISMATCH`，这符合跟渠道的对接约定吗？
+
+还有一点：我在这里记的批准只是一条记录，不等于 Hub 里的正式审批。独立评审也需要你另外找人做。
+
+[result] success turns=10 duration_ms=50603 cost_usd=0.4212452

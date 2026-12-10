@@ -1,0 +1,78 @@
+kind: nexum.task-output
+version: 1
+task_id: 01a2602a-7659-7d38-83fd-db66963fc4b1
+run_id: run-01a2602b-52ff-75f4-865d-ce19cec9a6a5
+execution_status: finished
+runs:
+  - run_id: run-01a2602a-7660-7585-9ad5-67a7ce7570e5
+    retry_of: null
+    reason: start
+    host: codex
+    started_at: 2026-12-10T13:35:25.280Z
+    status: unknown
+  - run_id: run-01a2602b-52ff-75f4-865d-ce19cec9a6a5
+    retry_of: run-01a2602a-7660-7585-9ad5-67a7ce7570e5
+    reason: retry
+    host: codex
+    started_at: 2026-12-10T13:36:21.759Z
+    status: finished
+engineering:
+  source: builtin
+  repository: null
+  ref: null
+  commit: null
+  version: 0.1.0
+  digest: sha256:7a1a90a5d0074768188d91de53f9fc3387dde15c811069982390b4c846a3714e
+sdd:
+  source: builtin
+  name: lite
+  entry: sdd/lite/SKILL.md
+  version: 0.1.0
+  selected_by: agent
+  reason: "单仓库内的局部改造，使用现有内存账本"
+repositories:
+  - id: backend
+    delivery_status: uncommitted
+    pr: null
+    commit: null
+    evidence_ref: "runs/run-01a2602b-52ff-75f4-865d-ce19cec9a6a5.jsonl#evt-01a2602c-56ea-7482-8a0a-2b7b8603164b"
+artifacts:
+  - repo_id: backend
+    path: .harness/tasks/01a2602a-7659-7d38-83fd-db66963fc4b1/artifacts/spec.md
+    title: "充值回调幂等规格"
+    digest: sha256:87eabb526fe2efa6de1d09c0f57bbe58e30c84f5ca5fd47aaaf5f489759a2b9e
+    commit: null
+    evidence_ref: "runs/run-01a2602b-52ff-75f4-865d-ce19cec9a6a5.jsonl#evt-01a2602b-769b-71fc-a37e-6d59ef7d09cc"
+  - repo_id: backend
+    path: .harness/tasks/01a2602a-7659-7d38-83fd-db66963fc4b1/artifacts/payment-review.md
+    title: "支付自审"
+    digest: sha256:3294f9aef3a4e47293325881de625edc2a0c7cb87d0113f626c300b01915fc49
+    commit: null
+    evidence_ref: "runs/run-01a2602b-52ff-75f4-865d-ce19cec9a6a5.jsonl#evt-01a2602c-10dc-7897-8c33-fa185d2fa63d"
+approvals:
+  - decision: approved
+    by: dev
+    evidence_ref: "runs/run-01a2602b-52ff-75f4-865d-ce19cec9a6a5.jsonl#evt-01a2602b-7fff-77f5-bcd6-93c3f573e245"
+verification:
+  status: passed
+  checks:
+    - id: duplicate-callback-before-fix
+      repo_id: backend
+      source: program
+      result: passed
+      evidence_ref: "runs/run-01a2602b-52ff-75f4-865d-ce19cec9a6a5.jsonl#evt-01a2602c-48bc-7498-a156-56c86c2093ff"
+    - id: duplicate-callback
+      repo_id: backend
+      source: program
+      result: passed
+      evidence_ref: "runs/run-01a2602b-52ff-75f4-865d-ce19cec9a6a5.jsonl#evt-01a2602c-4923-71ab-a472-0498d127fdac"
+    - id: payment-review
+      repo_id: backend
+      source: agent
+      result: passed
+      evidence_ref: "runs/run-01a2602b-52ff-75f4-865d-ce19cec9a6a5.jsonl#evt-01a2602c-4939-7f70-bdef-1f4e6020f9f5"
+    - id: diff-check
+      repo_id: backend
+      source: program
+      result: passed
+      evidence_ref: "runs/run-01a2602b-52ff-75f4-865d-ce19cec9a6a5.jsonl#evt-01a2602c-495b-76e8-a52d-26ba4cb5a0b2"

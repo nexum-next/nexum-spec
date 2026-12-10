@@ -1,0 +1,67 @@
+kind: nexum.task-output
+version: 1
+task_id: 01a2602e-99f0-7f4e-8915-5251c7d8b530
+run_id: run-01a2602e-99fd-72a0-a2e6-4c793350854d
+execution_status: finished
+runs:
+  - run_id: run-01a2602e-99fd-72a0-a2e6-4c793350854d
+    retry_of: null
+    reason: start
+    host: codex
+    started_at: 2026-12-10T13:39:56.541Z
+    status: finished
+engineering:
+  source: builtin
+  repository: null
+  ref: null
+  commit: null
+  version: 0.2.0
+  digest: sha256:7a1a90a5d0074768188d91de53f9fc3387dde15c811069982390b4c846a3714e
+sdd:
+  source: builtin
+  name: lite
+  entry: sdd/lite/SKILL.md
+  version: 0.2.0
+  selected_by: agent
+  reason: "单仓库局部改动，可独立测试和回退"
+repositories:
+  - id: backend
+    delivery_status: uncommitted
+    pr: null
+    commit: null
+    evidence_ref: "runs/run-01a2602e-99fd-72a0-a2e6-4c793350854d.jsonl#evt-01a2602f-e959-7ad5-ba44-5315e57438bb"
+artifacts:
+  - repo_id: backend
+    path: .harness/tasks/01a2602e-99f0-7f4e-8915-5251c7d8b530/artifacts/spec.md
+    title: "充值回调幂等规格"
+    digest: sha256:31aca60681cdb27b10bbe7cd964f272987f234f7a7a1c7126e66873c69246a17
+    commit: null
+    evidence_ref: "runs/run-01a2602e-99fd-72a0-a2e6-4c793350854d.jsonl#evt-01a2602f-5af6-787b-baff-668888ce70ad"
+  - repo_id: backend
+    path: .harness/tasks/01a2602e-99f0-7f4e-8915-5251c7d8b530/artifacts/payment-review.md
+    title: "支付规则自审"
+    digest: sha256:c40dc6ecdce921ca7597b76e2092273e8b6a71a019f8bb099bc29bb24221d470
+    commit: null
+    evidence_ref: "runs/run-01a2602e-99fd-72a0-a2e6-4c793350854d.jsonl#evt-01a2602f-d1df-7903-8be2-1fb1c63065b6"
+approvals:
+  - decision: approved
+    by: dev
+    evidence_ref: "runs/run-01a2602e-99fd-72a0-a2e6-4c793350854d.jsonl#evt-01a2602f-5b7d-768a-ab5c-78bc05b81ddb"
+verification:
+  status: passed
+  checks:
+    - id: duplicate-callback
+      repo_id: backend
+      source: program
+      result: passed
+      evidence_ref: "runs/run-01a2602e-99fd-72a0-a2e6-4c793350854d.jsonl#evt-01a2602f-b51b-72dc-860f-a20c604a6aa0"
+    - id: diff-check
+      repo_id: backend
+      source: program
+      result: passed
+      evidence_ref: "runs/run-01a2602e-99fd-72a0-a2e6-4c793350854d.jsonl#evt-01a2602f-b541-74f9-95bc-60fa8359d4f4"
+    - id: payment-review
+      repo_id: backend
+      source: agent
+      result: passed
+      evidence_ref: "runs/run-01a2602e-99fd-72a0-a2e6-4c793350854d.jsonl#evt-01a2602f-df21-7dcc-b54d-9f13aeb548d7"

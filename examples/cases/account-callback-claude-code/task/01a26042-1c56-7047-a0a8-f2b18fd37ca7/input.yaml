@@ -1,0 +1,29 @@
+kind: nexum.task
+version: 1
+task_id: 01a26042-1c56-7047-a0a8-f2b18fd37ca7
+created_at: 2026-12-10T14:01:15.096Z
+requirement:
+  title: "充值回调幂等改造"
+  external_id: null
+  summary: null
+home_repo: backend
+repositories:
+  - id: backend
+    remote: git@github.com:example/backend.git
+    path: .
+    base_commit: 1fe86580914cdc0f960bf449ced2eb8511c1dbd4
+    branch: main
+engineering:
+  source: builtin
+  repository: null
+  ref: null
+  commit: null
+  version: 0.2.0
+  digest: sha256:7a1a90a5d0074768188d91de53f9fc3387dde15c811069982390b4c846a3714e
+sdd:
+  source: builtin
+  name: lite
+  entry: sdd/lite/SKILL.md
+  version: 0.2.0
+  selected_by: agent
+  reason: "单文件、局部、易回滚的改动"

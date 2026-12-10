@@ -1,0 +1,9 @@
+# Payment rules
+
+Applies to code that books, refunds or settles money.
+
+- Amounts are integers in minor units (cents). No floating point.
+- Provider callbacks are idempotent: the same callback (same provider transaction id) delivered
+  twice books money once and returns the same response.
+- Every money movement writes an audit record with the provider id, amount and outcome.
+- Tests cover duplicate delivery, out-of-order delivery and amount mismatches.

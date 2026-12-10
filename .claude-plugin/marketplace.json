@@ -1,16 +1,22 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
   "name": "nexum-spec",
-  "description": "Nexum Spec — risk-adaptive spec coding plugin.",
-  "owner": { "name": "Nexum" },
+  "description": "Nexum Spec — team engineering assets and SDDs for coding agents, recorded in Git.",
+  "owner": {
+    "name": "Nexum"
+  },
   "plugins": [
     {
       "name": "nexum-spec",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "source": "./",
-      "description": "Task routing, Lite/Strict profiles, team standards from git, and script-generated delivery evidence.",
+      "description": "Team rules and your chosen SDD per task, with artifacts and verification evidence recorded in Git.",
       "license": "MIT",
-      "keywords": ["sdd", "spec", "skills"]
+      "keywords": [
+        "sdd",
+        "spec",
+        "skills"
+      ]
     }
   ]
 }

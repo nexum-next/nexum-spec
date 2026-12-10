@@ -364,14 +364,14 @@ fn copy_symlink(src: &str, dest: &str) -> io::Result<()> {
 static PLUGIN_ROOT: OnceLock<std::result::Result<String, String>> = OnceLock::new();
 
 /// The plugin directory: the nearest ancestor of the executable that holds
-/// `profiles/knobs.yaml` and `templates/` (bin/nexum-<target> or cli/target/<profile>/nexum).
+/// `starter-pack/sdd` and `package.json` (bin/nexum-<target> or cli/target/<profile>/nexum).
 pub fn plugin_root() -> Result<String> {
     PLUGIN_ROOT
         .get_or_init(|| {
             let exe = std::env::current_exe().map_err(|e| format!("cannot locate the executable: {e}"))?;
             let exe = fs::canonicalize(&exe).unwrap_or(exe);
             for dir in exe.ancestors().skip(1) {
-                if dir.join("profiles").join("knobs.yaml").is_file() && dir.join("templates").is_dir() {
+                if dir.join("starter-pack").join("sdd").is_dir() && dir.join("package.json").is_file() {
                     let s = to_slash(&dir.to_string_lossy());
                     #[cfg(windows)]
                     let s = s.trim_start_matches("//?/").to_string();
@@ -379,7 +379,7 @@ pub fn plugin_root() -> Result<String> {
                 }
             }
             Err(format!(
-                "cannot find the nexum-spec plugin files (profiles/knobs.yaml, templates/) above {}",
+                "cannot find the nexum-spec plugin files (starter-pack/sdd, package.json) above {}",
                 exe.display()
             ))
         })
@@ -843,5 +843,18 @@ mod tests {
     fn slug() {
         assert_eq!(slugify("Filter todos by DONE!"), "filter-todos-by-done");
         assert_eq!(slugify("支付 Café"), "cafe");
+    }
+}
+
+#[cfg(test)]
+mod glob_vectors {
+    /// tests/vectors/glob.json: generated from the 0.1.0 JS glob semantics.
+    #[test]
+    fn glob_vectors() {
+        let v = crate::value::parse_json(include_str!("../../tests/vectors/glob.json")).unwrap();
+        for c in v.get("cases").as_arr().unwrap() {
+            let (g, p) = (c.get("glob").js_string(), c.get("path").js_string());
+            assert_eq!(super::glob_match(&g, &p), c.get("match").truthy(), "{g} ~ {p}");
+        }
     }
 }

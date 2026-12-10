@@ -1,22 +1,28 @@
 {
   "name": "nexum-spec",
-  "version": "0.1.0",
-  "description": "Risk-adaptive spec coding: task routing, Lite/Strict profiles, git-versioned team standards, and script-generated delivery evidence.",
-  "author": { "name": "Nexum" },
+  "version": "0.2.0",
+  "description": "Assemble your team's rules, policy and chosen SDD for each task in Codex or Claude Code, and record artifacts, verification evidence and per-repository delivery in Git. Guides and records; enforcement belongs to Nexum Coding Harness.",
+  "author": {
+    "name": "Nexum"
+  },
   "homepage": "https://github.com/nexum-next/nexum-spec",
   "repository": "https://github.com/nexum-next/nexum-spec",
   "license": "MIT",
   "skills": "./skills/",
   "interface": {
     "displayName": "Nexum Spec",
-    "shortDescription": "Spec coding that scales from a quick fix to a high-risk change.",
-    "longDescription": "Nexum Spec routes each task to the right level of rigor (Lite or Strict), injects your team's git-versioned standards, and records delivery evidence produced by real command runs.",
+    "shortDescription": "Team rules + your SDD per task, with evidence recorded in Git.",
+    "longDescription": "Nexum Spec assembles your team's engineering assets (rules, skills, SDDs, policy) at a recorded version for each task, lets the agent follow Lite or your own SDD, and records artifacts, verification results and per-repository delivery as events under .harness/ in Git.",
     "developerName": "Nexum",
     "category": "Developer Tools",
-    "capabilities": ["Interactive", "Read", "Write"],
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
     "defaultPrompt": [
-      "Use Nexum Spec to set up this repository",
-      "Use Nexum Spec for this change"
+      "Use Nexum Spec for this change",
+      "Connect Nexum Spec to our team engineering repository"
     ]
   }
 }

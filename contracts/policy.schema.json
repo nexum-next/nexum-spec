@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/policy.schema.json",
+  "title": "policy.yaml in the engineering assets (DRAFT for review)",
+  "description": "DRAFT — submitted for review (design section 00, open question 3). The structured part of the team Policy. The plugin only turns matches into hints (D3); Nexum Coding Harness enforces the same rules. Groups follow the Harness Task Contract (docs/harness-mapping.md): Task Scope (when), Development Profile (sdd), Verification Obligations (approval, checks, review).",
+  "type": "object",
+  "properties": {
+    "kind": { "const": "nexum.policy" },
+    "version": { "const": 1 },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$" },
+          "description": { "type": "string" },
+          "when": {
+            "type": "object",
+            "description": "Task Scope: the rule applies when any planned or changed path matches.",
+            "properties": {
+              "paths": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Globs (* within a segment, ** across segments, ? one character) on repository-relative paths." },
+              "repositories": { "type": "array", "items": { "type": "string" }, "description": "Limit to repositories whose remote or task repo id matches one of these globs." }
+            },
+            "required": ["paths"],
+            "additionalProperties": false
+          },
+          "require": {
+            "type": "object",
+            "properties": {
+              "approval": { "enum": ["none", "before_code", "before_merge"], "description": "Verification Obligation. Harness: an approval in Hub bound to the contract version and candidate commit." },
+              "sdd": { "type": "array", "items": { "type": "string" }, "description": "Development Profile: SDD names acceptable for matching tasks (hint: suggest one of these)." },
+              "checks": { "type": "array", "items": { "type": "string" }, "description": "Verification Obligation: check ids that must pass on the candidate." },
+              "review": { "enum": ["self", "independent"] }
+            },
+            "additionalProperties": false
+          },
+          "reason": { "type": "string" }
+        },
+        "required": ["id", "when", "require"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["kind", "version", "rules"],
+  "additionalProperties": false
+}

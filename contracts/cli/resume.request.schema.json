@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/cli/resume.request.schema.json",
+  "title": "resume request",
+  "description": "Read from --input FILE, --input - (stdin) or --json TEXT.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "cwd": {
+      "type": "string",
+      "description": "Directory the call is about; defaults to the process working directory."
+    },
+    "task_id": {
+      "$ref": "../common.schema.json#/$defs/task_id"
+    },
+    "paths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "host": {
+      "oneOf": [
+        {
+          "$ref": "../common.schema.json#/$defs/host"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "reason": {
+      "enum": [
+        "retry",
+        "continue",
+        "backfill"
+      ]
+    },
+    "confirm": {
+      "type": "object",
+      "properties": {
+        "engineering": {
+          "enum": [
+            "keep",
+            "update"
+          ]
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "sdd": {
+      "$ref": "prepare.request.schema.json#/properties/sdd",
+      "description": "Switch the SDD: the new Run starts with sdd.selected."
+    }
+  },
+  "required": [],
+  "additionalProperties": false
+}

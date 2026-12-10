@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/cli/record.request.schema.json",
+  "title": "record request",
+  "description": "Read from --input FILE, --input - (stdin) or --json TEXT.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "cwd": {
+      "type": "string",
+      "description": "Directory the call is about; defaults to the process working directory."
+    },
+    "task_id": {
+      "$ref": "../common.schema.json#/$defs/task_id"
+    },
+    "run_id": {
+      "$ref": "../common.schema.json#/$defs/run_id"
+    },
+    "type": {
+      "enum": [
+        "approval.recorded",
+        "delivery.updated",
+        "observation.recorded",
+        "session.linked"
+      ]
+    },
+    "data": {
+      "type": "object",
+      "description": "approval.recorded: {decision, by, note?, artifacts?: [{repo_id, path}]} (Core adds digests; default: all registered artifacts). delivery.updated: {repo_id, status, pr?, commit?, branch?}. observation.recorded: {note (<= 500 chars), kind?, repo_id?}. session.linked: {host}."
+    },
+    "source": {
+      "enum": [
+        "agent",
+        "user",
+        "host",
+        "ci"
+      ]
+    },
+    "paths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "task_id",
+    "type",
+    "data"
+  ],
+  "additionalProperties": false
+}

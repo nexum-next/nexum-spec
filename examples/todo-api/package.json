@@ -1,9 +1,0 @@
-{
-  "name": "todo-api-example",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "test": "node --test test/*.test.mjs",
-    "lint": "node --check src/server.mjs && node --check src/todos.mjs"
-  }
-}

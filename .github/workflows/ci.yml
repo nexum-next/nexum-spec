@@ -18,3 +18,43 @@ jobs:
       - run: npm test
         env: { NEXUM_SPEC_BIN: bin/nexum }
       - run: bash examples/try-it.sh
+
+  windows-smoke:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --manifest-path cli/Cargo.toml
+      - name: cmd launcher
+        shell: cmd
+        run: |
+          call bin\nexum.cmd version || exit /b 1
+          call bin\nexum.cmd bogus
+          if not errorlevel 2 exit /b 1
+          set "NEXUM_SPEC_CACHE=%RUNNER_TEMP%\nexum-cache-cmd"
+          set "R=%RUNNER_TEMP%\app-cmd"
+          mkdir "%R%"
+          git -C "%R%" init -q -b main && echo x > "%R%\a.txt" && git -C "%R%" add -A && git -C "%R%" -c user.name=t -c user.email=t@t commit -qm init || exit /b 1
+          call bin\nexum.cmd prepare --json "{\"version\":1,\"cwd\":\"%R:\=/%\",\"task_id\":\"win-cmd-1\",\"requirement\":{\"title\":\"win cmd\"},\"sdd\":{\"source\":\"builtin\",\"name\":\"lite\",\"selected_by\":\"agent\"}}" > "%RUNNER_TEMP%\prep.json" || exit /b 1
+          findstr /c:"\"ok\": true" "%RUNNER_TEMP%\prep.json" >nul || exit /b 1
+          call bin\nexum.cmd verify --json "{\"version\":1,\"cwd\":\"%R:\=/%\",\"task_id\":\"win-cmd-1\",\"checks\":[{\"id\":\"unit\",\"command\":\"exit 0\"}]}" > "%RUNNER_TEMP%\ver.json" || exit /b 1
+          findstr /c:"\"status\": \"passed\"" "%RUNNER_TEMP%\ver.json" >nul || exit /b 1
+          call bin\nexum.cmd finalize --json "{\"version\":1,\"cwd\":\"%R:\=/%\",\"task_id\":\"win-cmd-1\"}" > "%RUNNER_TEMP%\fin.json" || exit /b 1
+          findstr /c:"\"ok\": true" "%RUNNER_TEMP%\fin.json" >nul || exit /b 1
+          exit /b 0
+      - name: sh launcher and a task round trip (Git Bash)
+        shell: bash
+        run: |
+          set -euo pipefail
+          N="$PWD/bin/nexum"
+          "$N" version | grep -q '"ok": true'
+          export NEXUM_SPEC_CACHE="$RUNNER_TEMP/nexum-cache"
+          R="$RUNNER_TEMP/app"; mkdir -p "$R"; cd "$R"
+          git init -q -b main && echo x > a.txt && git add -A && git -c user.name=t -c user.email=t@t commit -qm init
+          out="$("$N" prepare --json '{"version":1,"requirement":{"title":"win"},"sdd":{"source":"builtin","name":"lite","selected_by":"agent"}}')"
+          echo "$out" | head -20
+          task="$(echo "$out" | sed -n 's/.*"task_id": "\([^"]*\)".*/\1/p' | head -1)"
+          "$N" verify --json "{\"version\":1,\"task_id\":\"$task\",\"checks\":[{\"id\":\"unit\",\"command\":\"exit 0\"}]}" | grep -q '"status": "passed"'
+          "$N" finalize --json "{\"version\":1,\"task_id\":\"$task\"}" | grep -q '"ok": true'
+          cat ".harness/tasks/$task/output.yaml"
+          "$N" check --json '{"version":1}' | grep -q '"errors": 0'

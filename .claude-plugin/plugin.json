@@ -1,11 +1,20 @@
 {
   "name": "nexum-spec",
-  "version": "0.1.0",
-  "description": "Risk-adaptive spec coding for Claude Code and Codex: task routing, Lite/Strict profiles, git-versioned team standards, and script-generated delivery evidence. Upgrades to Nexum Coding Harness without migration.",
-  "author": { "name": "Nexum" },
+  "version": "0.2.0",
+  "description": "Assemble your team's rules, policy and chosen SDD for each task in Codex or Claude Code, and record artifacts, verification evidence and per-repository delivery in Git. Guides and records; enforcement belongs to Nexum Coding Harness.",
+  "author": {
+    "name": "Nexum"
+  },
   "homepage": "https://github.com/nexum-next/nexum-spec",
   "repository": "https://github.com/nexum-next/nexum-spec",
   "license": "MIT",
-  "keywords": ["spec-driven-development", "sdd", "skills", "harness", "verification"],
+  "keywords": [
+    "spec-driven-development",
+    "sdd",
+    "skills",
+    "harness",
+    "verification",
+    "multi-repo"
+  ],
   "skills": "./skills"
 }

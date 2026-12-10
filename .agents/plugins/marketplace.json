@@ -1,13 +1,21 @@
 {
   "name": "nexum-spec",
-  "interface": { "displayName": "Nexum Spec" },
+  "interface": {
+    "displayName": "Nexum Spec"
+  },
   "plugins": [
     {
       "name": "nexum-spec",
-      "version": "0.1.0",
-      "description": "Risk-adaptive spec coding with git-versioned team standards and script-generated evidence.",
-      "source": { "source": "local", "path": "./" },
-      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "version": "0.2.0",
+      "description": "Team rules and your chosen SDD per task, with artifacts and verification evidence recorded in Git.",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
       "category": "Developer Tools"
     }
   ]

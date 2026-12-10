@@ -1,195 +1,123 @@
 #!/usr/bin/env bash
-# Scripted walkthrough of what the Nexum Spec skills do under the hood.
-# In real use you just talk to Claude Code / Codex; the agent runs these steps for you.
-#   bash examples/try-it.sh            # uses a temp directory
+# Scripted walkthrough of what the Nexum Spec skills do under the hood, on the account-callback
+# case: a team engineering repository, a backend and a frontend. In real use you talk to Codex or
+# Claude Code; the agent makes these Core calls for you.
+#   bash examples/try-it.sh            # temp sandbox
 #   KEEP=1 bash examples/try-it.sh     # keep the sandbox for inspection
 set -euo pipefail
 
 PLUGIN="$(cd "$(dirname "$0")/.." && pwd)"
-nexum() { "${NEXUM_SPEC_BIN:-$PLUGIN/bin/nexum}" "$@"; }
+NEXUM="${NEXUM_SPEC_BIN:-$PLUGIN/bin/nexum}"
 SANDBOX="$(mktemp -d)"
 [ -n "${KEEP:-}" ] || trap 'rm -rf "$SANDBOX"' EXIT
+export NEXUM_SPEC_CACHE="$SANDBOX/cache" GIT_CONFIG_GLOBAL=/dev/null
+export GIT_AUTHOR_NAME=demo GIT_AUTHOR_EMAIL=demo@example.invalid GIT_COMMITTER_NAME=demo GIT_COMMITTER_EMAIL=demo@example.invalid
 step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
-gitq() { git -c core.hooksPath=/dev/null -c user.name=demo -c user.email=demo@example.com "$@"; }
+gitq() { git -c core.hooksPath=/dev/null "$@"; }
+# call <command> <json>: run Core, print the response, fail unless ok
+call() {
+  local out; out="$("$NEXUM" "$1" --json "$2")" || true
+  printf '%s\n' "$out" | head -n "${LINES_SHOWN:-25}"
+  printf '%s' "$out" | grep -q '"ok": true' || { echo "!! $1 failed"; exit 1; }
+  LAST="$out"
+}
+field() { printf '%s' "$LAST" | sed -n "s/.*\"$1\": \"\([^\"]*\)\".*/\1/p" | head -1; }
 
-step "1. A team pack is just a git repo (tagged v1.0.0)"
-cp -R "$PLUGIN/examples/team-pack-acme" "$SANDBOX/team-pack-acme"
-( cd "$SANDBOX/team-pack-acme" && gitq init -q -b main && gitq add -A && gitq commit -qm "acme pack" && gitq tag v1.0.0 )
-echo "$SANDBOX/team-pack-acme"
+step "1. The team's engineering assets: the Starter Pack, tagged v1.0.0"
+cp -R "$PLUGIN/starter-pack" "$SANDBOX/team-engineering"
+( cd "$SANDBOX/team-engineering" && gitq init -q -b main && gitq add -A && gitq commit -qm "team engineering" && gitq tag v1.0.0 )
 
-step "2. An existing app repository"
-cp -R "$PLUGIN/examples/todo-api" "$SANDBOX/app"
-cd "$SANDBOX/app"
-gitq init -q -b main && gitq add -A && gitq commit -qm "initial app"
+step "2. Two business repositories"
+bash "$PLUGIN/examples/account-callback/make-backend.sh" "$SANDBOX/backend" >/dev/null
+mkdir -p "$SANDBOX/frontend" && ( cd "$SANDBOX/frontend" && echo '<template/>' > Pay.vue && gitq init -q -b main && gitq add -A && gitq commit -qm init && gitq remote add origin git@github.com:example/frontend.git )
+cd "$SANDBOX/backend"
 
-step "3. setup (dry run, then write) — what the nexum-setup skill does"
-nexum setup
-nexum setup --write >/dev/null
+step "3. setup: connect the team assets (dry run, then write)"
+LINES_SHOWN=12 call setup '{"version":1,"engineering":{"repository":"../team-engineering","ref":"v1.0.0"}}'
+LINES_SHOWN=5 call setup '{"version":1,"engineering":{"repository":"../team-engineering","ref":"v1.0.0"},"write":true}'
+gitq add -A && gitq commit -qm "connect team engineering"
+cat .harness/config.yaml
 
-step "4. connect the team pack and sync it (locked to a commit)"
-node -e '
-const fs=require("fs"); const p=".nexum/project.yaml";
-fs.writeFileSync(p, fs.readFileSync(p,"utf8").replace("packs: []",
-  "packs:\n  - id: acme\n    source: ../team-pack-acme\n    ref: v1.0.0"));'
-nexum packs sync
-nexum setup --write >/dev/null
-gitq add -A && gitq commit -qm "adopt nexum spec"
-nexum check
+step "4. discover: repositories and SDDs"
+LINES_SHOWN=40 call discover "{\"version\":1,\"paths\":[\"$SANDBOX/frontend\"]}"
 
-step "5. Route a small change: GET /todos?done=true filter"
-nexum resolve --paths src/server.mjs,src/todos.mjs,test/
-nexum new --title "Filter todos by done" --slug filter-done --paths src/server.mjs,src/todos.mjs,test/
-TASK=$(ls .nexum/tasks | grep filter-done)
-nexum standards list --paths src/server.mjs --query "error response"
-nexum standards inject "$TASK" acme:api/error-format acme:testing/ac-naming >/dev/null
+step "5. prepare: the user confirmed backend as the home repository; Lite by default"
+LINES_SHOWN=8 call prepare "{\"version\":1,\"requirement\":{\"title\":\"Top-up callback idempotency\",\"external_id\":\"REQ-142\"},
+  \"home_repo\":\"backend\",\"repositories\":[{\"path\":\".\"},{\"path\":\"$SANDBOX/frontend\"}],
+  \"sdd\":{\"source\":\"engineering\",\"name\":\"lite\",\"selected_by\":\"agent\",\"reason\":\"default\"},
+  \"planned_paths\":[{\"repo_id\":\"backend\",\"path\":\"src/payments/callback.js\"}],\"host\":{\"name\":\"codex\"}}"
+TASK="$(field task_id)"
+printf '%s' "$LAST" | grep -o '"message": "policy[^"]*"' || true
+echo "task: $TASK"
 
-step "6. The agent writes a brief spec (Lite)"
-cat > ".nexum/tasks/$TASK/spec.md" <<'MD'
-# Filter todos by done
-
-## 目标 (Goal)
-Clients can list only completed or only open todos.
-
-## 范围 (Scope)
-- src/todos.mjs, src/server.mjs, test/
-
-## 验收标准 (Acceptance Criteria)
-- AC-01: WHEN GET /todos?done=true THE SYSTEM SHALL return only completed todos
-- AC-02: WHEN done is not true/false THE SYSTEM SHALL respond 400 INVALID_INPUT
-
-## 验证方式 (Verification)
-- AC-01: cmd:test, test:AC-01
-- AC-02: cmd:test, test:AC-02
-
-## 计划 (Plan)
-1. listTodos(filter) + query parsing in handler
-2. tests per AC
-
-## 开放问题 (Open Questions)
-- 无
+step "6. The agent writes the Lite spec and a failing test, and registers the spec"
+ART=".harness/tasks/$TASK/artifacts"
+mkdir -p "$ART" && cat > "$ART/spec.md" <<'MD'
+# Top-up callback idempotency
+## Goal
+A provider callback retried with the same txId books money once.
+## Acceptance criteria
+- AC-01: WHEN the same txId arrives twice THE SYSTEM SHALL book it once and answer the same
+## Verification
+- AC-01: test "AC-01 duplicate callback books once"
 MD
-nexum status "$TASK" implementing
-
-step "7. Implement"
-cat > src/todos.mjs <<'JS'
-const todos = new Map();
-let nextId = 1;
-
-export function createTodo(title) {
-  const todo = { id: nextId++, title, done: false };
-  todos.set(todo.id, todo);
-  return todo;
-}
-
-export function completeTodo(id) {
-  const t = todos.get(id);
-  if (t) t.done = true;
-  return t;
-}
-
-export function listTodos(filter = {}) {
-  const all = [...todos.values()];
-  return filter.done === undefined ? all : all.filter((t) => t.done === filter.done);
-}
-JS
-node -e '
-const fs=require("fs"); const p="src/server.mjs"; let s=fs.readFileSync(p,"utf8");
-s=s.replace("if (req.method === \x27GET\x27 && req.url === \x27/todos\x27) return send(res, 200, listTodos());",
-`if (req.method === \x27GET\x27 && req.url.startsWith(\x27/todos\x27)) {
-    const done = new URL(req.url, \x27http://x\x27).searchParams.get(\x27done\x27);
-    if (done !== null && done !== \x27true\x27 && done !== \x27false\x27) {
-      return send(res, 400, { error: { code: \x27INVALID_INPUT\x27, message: \x27done must be true or false\x27 } });
-    }
-    return send(res, 200, listTodos(done === null ? {} : { done: done === \x27true\x27 }));
-  }`);
-fs.writeFileSync(p,s);'
-cat > test/filter.test.mjs <<'JS'
+cat > test/duplicate.test.mjs <<'JS'
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTodo, completeTodo, listTodos } from '../src/todos.mjs';
-import { handler } from '../src/server.mjs';
-
-function call(url) {
-  let status, body;
-  handler({ method: 'GET', url }, { setHeader() {}, set statusCode(s) { status = s; }, end(b) { body = JSON.parse(b); } }, {});
-  return { status, body };
-}
-
-test('AC-01 returns only completed todos for done=true', () => {
-  const a = createTodo('a'); createTodo('b'); completeTodo(a.id);
-  assert.deepEqual(listTodos({ done: true }).map((t) => t.id), [a.id]);
-  assert.ok(call('/todos?done=true').body.every((t) => t.done));
-});
-
-test('AC-02 rejects an invalid done value with INVALID_INPUT', () => {
-  const r = call('/todos?done=maybe');
-  assert.equal(r.status, 400);
-  assert.equal(r.body.error.code, 'INVALID_INPUT');
+import { onTopUpCallback, balance, resetLedger } from '../src/payments/callback.js';
+test('AC-01 duplicate callback books once', () => {
+  resetLedger();
+  const a = onTopUpCallback({ txId: 'dup', account: 'a', cents: 700 });
+  const b = onTopUpCallback({ txId: 'dup', account: 'a', cents: 700 });
+  assert.equal(balance('a'), 700);
+  assert.deepEqual(b, a);
 });
 JS
+LINES_SHOWN=4 call register "{\"version\":1,\"task_id\":\"$TASK\",\"artifacts\":[{\"repo_id\":\"backend\",\"path\":\"$ART/spec.md\",\"title\":\"Spec\"}]}"
 
-step "8. Verify — evidence comes from real command runs"
-nexum verify "$TASK"
-nexum status "$TASK" done
+step "7. verify fails before the fix (recorded, not hidden)"
+LINES_SHOWN=12 call verify "{\"version\":1,\"task_id\":\"$TASK\",\"checks\":[{\"id\":\"duplicate-callback\",\"repo_id\":\"backend\",\"command\":\"node --test test/duplicate.test.mjs\"}]}"
 
-step "9. A billing change is routed to Strict by the team policy"
-nexum resolve --paths src/billing/invoice.mjs
-nexum new --title "Apply discount codes" --slug discount --paths src/billing/invoice.mjs
-STRICT=$(ls .nexum/tasks | grep discount)
-# The agent clarifies deeply and writes the full spec and plan (abridged here).
-cat > ".nexum/tasks/$STRICT/spec.md" <<'MD'
-# Apply discount codes
+step "8. The Codex session ends; Claude Code resumes the task (a new Run, retry_of the first)"
+LINES_SHOWN=10 call resume "{\"version\":1,\"task_id\":\"$TASK\",\"paths\":[\"$SANDBOX/frontend\"],\"host\":{\"name\":\"claude-code\"}}"
+cat > src/payments/callback.js <<'JS'
+// Provider callback for account top-ups. Called by the payment provider; may be retried.
+const ledger = [];
+const results = new Map();
 
-## 目标 (Goal)
-Invoices can apply one percentage discount code without ever producing a negative total.
+export function onTopUpCallback({ txId, account, cents }) {
+  if (!Number.isInteger(cents) || cents <= 0) return { status: 400, error: 'INVALID_AMOUNT' };
+  if (results.has(txId)) return results.get(txId);
+  ledger.push({ txId, account, cents });
+  const result = { status: 200, booked: cents };
+  results.set(txId, result);
+  return result;
+}
 
-## 范围 (Scope)
-- src/billing/invoice.mjs, test/
+export function balance(account) {
+  return ledger.filter((e) => e.account === account).reduce((s, e) => s + e.cents, 0);
+}
 
-## 非目标 (Non-goals)
-- Stacking several codes; fixed-amount discounts; persisting codes.
+export function resetLedger() { ledger.length = 0; results.clear(); }
+JS
+echo '<template>paid</template>' > "$SANDBOX/frontend/Pay.vue"
+LINES_SHOWN=12 call verify "{\"version\":1,\"task_id\":\"$TASK\",\"checks\":[
+  {\"id\":\"duplicate-callback\",\"repo_id\":\"backend\",\"command\":\"node --test test/duplicate.test.mjs\"},
+  {\"id\":\"payment-review\",\"repo_id\":\"backend\",\"agent\":{\"result\":\"passed\",\"note\":\"payment-review skill: idempotent, integer cents\"}}]}"
 
-## 现状 (Current State)
-- src/billing/invoice.mjs:1 `invoiceTotal(lines)` sums `qty * unitCents` in integer cents.
+step "9. Deliveries: backend PR open, frontend not committed yet; finalize writes output.yaml"
+LINES_SHOWN=3 call record "{\"version\":1,\"task_id\":\"$TASK\",\"type\":\"delivery.updated\",\"data\":{\"repo_id\":\"backend\",\"status\":\"pr_open\",\"pr\":\"https://github.com/example/backend/pull/142\"}}"
+LINES_SHOWN=3 call finalize "{\"version\":1,\"task_id\":\"$TASK\",\"paths\":[\"$SANDBOX/frontend\"]}"
+cat ".harness/tasks/$TASK/output.yaml"
+ls ".harness/tasks/$TASK/runs"
 
-## 验收标准 (Acceptance Criteria)
-- AC-01: WHEN a valid code of N% is applied THE SYSTEM SHALL reduce the total by N%, rounded down to whole cents
-- AC-02: WHEN a code is unknown THE SYSTEM SHALL reject it with INVALID_DISCOUNT and leave the total unchanged
-- AC-03: WHEN any discount is applied THE SYSTEM SHALL never return a total below 0
+step "10. check: a report, never a gate"
+LINES_SHOWN=60 call check '{"version":1}'
 
-## 设计与决策 (Design & Decisions)
-| # | 决策 | 备选 | 理由 |
-|---|---|---|---|
-| D-1 | Integer cents, round down | Floating point | Money must not drift |
-
-## 风险与回退 (Risks & Rollback)
-- Wrong rounding over-discounts; covered by AC-01 tests. Rollback: revert the commit, no data migration.
-
-## 验证方式 (Verification)
-- AC-01: cmd:test, test:AC-01
-- AC-02: cmd:test, test:AC-02
-- AC-03: cmd:test, test:AC-03
-
-## 开放问题 (Open Questions)
-- 无
-MD
-cat > ".nexum/tasks/$STRICT/plan.md" <<'MD'
-# Plan · Apply discount codes
-
-## 步骤 (Steps)
-- [ ] S1 (AC-01, AC-03): failing tests first, then `applyDiscount(total, code)` with a floor at 0
-- [ ] S2 (AC-02): unknown codes raise INVALID_DISCOUNT
-
-## 回退点 (Rollback Points)
-- Each step is one commit.
-MD
-set +e
-nexum status "$STRICT" implementing
-echo "(refused until a human approves the full spec and plan — exit $?)"
-set -e
-
-step "10. State of the repository"
-nexum tasks --all
-nexum check
+step "11. output.yaml is rebuilt from the events, byte for byte"
+cp ".harness/tasks/$TASK/output.yaml" "$SANDBOX/output.before"
+rm ".harness/tasks/$TASK/output.yaml"
+LINES_SHOWN=2 call finalize "{\"version\":1,\"task_id\":\"$TASK\",\"rebuild\":true}"
+cmp "$SANDBOX/output.before" ".harness/tasks/$TASK/output.yaml" && echo "identical"
 echo
 if [ -n "${KEEP:-}" ]; then echo "Done. Sandbox kept at $SANDBOX"; else echo "Done (sandbox removed; KEEP=1 to keep it)."; fi

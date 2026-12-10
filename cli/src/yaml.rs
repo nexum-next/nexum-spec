@@ -534,3 +534,141 @@ pub fn parse_yaml(src: &str) -> R<Value> {
     }
     Ok(root)
 }
+
+// ---- emitting ----------------------------------------------------------------------------------
+
+fn plain_ok(s: &str) -> bool {
+    if s.is_empty() || s.starts_with('-') || s.ends_with(':') || s.contains(": ") {
+        return false;
+    }
+    if !s.chars().all(|c| c.is_ascii_alphanumeric() || "_./@+-:~".contains(c)) {
+        return false;
+    }
+    // must read back as the same string
+    matches!(parse_scalar(s, 0), Ok(Value::Str(ref x)) if x == s)
+}
+
+fn scalar(v: &Value) -> String {
+    match v {
+        Value::Undefined | Value::Null => "null".into(),
+        Value::Bool(b) => b.to_string(),
+        Value::Num(_) => crate::value::to_json(v),
+        Value::Str(s) => {
+            if plain_ok(s) {
+                s.clone()
+            } else {
+                crate::value::quote_json(s)
+            }
+        }
+        Value::WStr(_) => crate::value::to_json(v),
+        Value::Arr(a) if a.is_empty() => "[]".into(),
+        Value::Obj(_) if !is_block(v) => "{}".into(),
+        _ => unreachable!(),
+    }
+}
+
+fn is_block(v: &Value) -> bool {
+    matches!(v, Value::Arr(a) if !a.is_empty()) || matches!(v, Value::Obj(o) if o.iter().any(|(_, x)| !x.is_undefined()))
+}
+
+fn emit_obj(out: &mut String, o: &crate::value::Obj, indent: usize, first_inline: bool) {
+    let mut first = true;
+    for (k, v) in o.iter() {
+        if v.is_undefined() {
+            continue;
+        }
+        if !(first && first_inline) {
+            out.push_str(&" ".repeat(indent));
+        }
+        first = false;
+        out.push_str(&scalar(&Value::Str(k.clone())));
+        out.push(':');
+        if is_block(v) {
+            out.push('\n');
+            emit(out, v, indent + 2);
+        } else {
+            out.push(' ');
+            out.push_str(&scalar(v));
+            out.push('\n');
+        }
+    }
+}
+
+fn emit(out: &mut String, v: &Value, indent: usize) {
+    match v {
+        Value::Obj(o) => emit_obj(out, o, indent, false),
+        Value::Arr(a) => {
+            for item in a {
+                out.push_str(&" ".repeat(indent));
+                out.push_str("- ");
+                match item {
+                    Value::Obj(o) if is_block(item) => emit_obj(out, o, indent + 2, true),
+                    Value::Arr(_) if is_block(item) => {
+                        out.push('\n');
+                        emit(out, item, indent + 2);
+                    }
+                    _ => {
+                        out.push_str(&scalar(item));
+                        out.push('\n');
+                    }
+                }
+            }
+        }
+        _ => {
+            out.push_str(&" ".repeat(indent));
+            out.push_str(&scalar(v));
+            out.push('\n');
+        }
+    }
+}
+
+/// Block-style YAML that `parse_yaml` reads back to the same value.
+pub fn to_yaml(v: &Value) -> String {
+    let mut out = String::new();
+    emit(&mut out, v, 0);
+    out
+}
+
+#[cfg(test)]
+mod emit_tests {
+    use super::*;
+    use crate::value::{parse_json, to_json};
+
+    #[test]
+    fn round_trip() {
+        let v = parse_json(
+            r#"{"kind":"nexum.task","version":1,"title":"充值回调: 幂等 #1","n":null,"e":[],"o":{},"t":"true","num":"010",
+               "list":[{"id":"backend","remote":"git@github.com:x/y.git","nested":{"a":[1,2]}},"plain",["x","y"]],
+               "multi":"a\nb","dash":"-x","sp":" lead"}"#,
+        )
+        .unwrap();
+        let y = to_yaml(&v);
+        assert_eq!(to_json(&parse_yaml(&y).unwrap()), to_json(&v), "{y}");
+    }
+}
+
+#[cfg(test)]
+mod vector_tests {
+    use super::*;
+    use crate::value::{parse_json, to_json};
+
+    /// tests/vectors/yaml.json: generated from the 0.1.0 JS parser.
+    #[test]
+    fn yaml_vectors() {
+        let v = parse_json(include_str!("../../tests/vectors/yaml.json")).unwrap();
+        for c in v.get("cases").as_arr().unwrap() {
+            let name = c.get("name").js_string();
+            let got = parse_yaml(&c.get("yaml").js_string());
+            if c.get("error").is_undefined() {
+                assert_eq!(to_json(&got.unwrap_or_else(|e| panic!("{name}: {}", e.0))), to_json(c.get("value")), "{name}");
+            } else {
+                let msg = got.err().unwrap_or_else(|| panic!("{name}: expected an error")).0;
+                let want = match c.get("line") {
+                    Value::Num(n) => format!("{} (line {})", c.get("error").js_string(), n),
+                    _ => c.get("error").js_string(),
+                };
+                assert_eq!(msg, want, "{name}");
+            }
+        }
+    }
+}
