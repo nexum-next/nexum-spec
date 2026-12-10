@@ -7,7 +7,7 @@
     {
       "name": "nexum-spec",
       "version": "0.2.0",
-      "description": "Team rules and your chosen SDD per task, with artifacts and verification evidence recorded in Git.",
+      "description": "Extract reusable engineering rules, then use team assets to ship spec-driven changes with evidence in Git.",
       "source": {
         "source": "local",
         "path": "./"

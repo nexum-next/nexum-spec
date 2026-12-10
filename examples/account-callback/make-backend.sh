@@ -2,7 +2,13 @@
 # Account-callback practice repository: a tiny Node backend whose provider callback books money
 # on every delivery (the bug the task fixes).
 set -euo pipefail
-T="$1"; rm -rf "$T"; mkdir -p "$T"; cd "$T"
+if [ "$#" -ne 1 ]; then
+  printf 'Usage: %s <new repository directory>\n' "$0" >&2
+  exit 2
+fi
+T="$1"
+mkdir -- "$T"
+cd -- "$T"
 mkdir -p src/payments test
 cat > package.json <<'J'
 { "name": "backend", "private": true, "type": "module", "scripts": { "test": "node --test" } }

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 — 2026-12-10 (first public release)
+## 0.2.0 — Unreleased
 
 The Starter Kit: a new task model built on decisions D1–D8 of the technical design
 (`docs/design/starter-kit-technical-design.html`). Not compatible with 0.1.0 task files; use
@@ -27,9 +27,11 @@ The Starter Kit: a new task model built on decisions D1–D8 of the technical de
   artifact digests, `check` reports and exits 0. Enforcement belongs to Harness.
 - Resume keeps every Run (`retry_of`), including failed ones, across hosts and machines.
 - `policy.yaml` format: draft for review (`docs/policy.md`).
-- Skills: `nexum-spec` (entry) and `nexum-setup`; the 0.1.0 phase skills are removed.
+- Two entry Skills: `spec` runs tasks and handles setup and conversion. `grill-with-rule`
+  turns evidence and confirmed engineering decisions into team asset drafts.
+- Release downloads include one installable plugin ZIP and its SHA-256 checksum.
 
-## 0.1.0 — internal trial (not published)
+## 0.1.0 — internal trial
 
 Kept for reference; see `docs/internal/0.1.0/`.
 
