@@ -31,7 +31,9 @@ Pass `"cwd"` = the task's **home repository** in every call after `prepare`.
 1. `discover` with `paths` = every repository directory you can see (current directory, extra
    directories the host opened, paths the user named). It returns repositories, SDD candidates,
    and existing tasks (`format: harness.legacy` = read-only).
-2. If the user refers to earlier work, or an unfinished task matches, **resume** it (section 6).
+2. If you already prepared or resumed this task **in this conversation**, keep using its open
+   Run (`task_id`, `run_id`) — also after waiting for the user's answer. Otherwise, if the
+   user refers to earlier work or an unfinished task matches, **resume** it (section 6).
 3. Small, obvious edits (typo, copy, a config value) need no task: just do them.
 
 ## 2. Choose the scope and the SDD
@@ -95,7 +97,9 @@ Never hand-edit `input.yaml`, `output.yaml` or `runs/*.jsonl`.
 
 ## 6. Resume, retry, backfill
 
-`resume` `{ "task_id", "paths": [...], "host": {...} }` opens a new Run that keeps the earlier
+Use `resume` when you pick a task up in a new conversation, on another host or machine, after
+`finalize`, or when a call says the task has no open Run. `resume`
+`{ "task_id", "paths": [...], "host": {...} }` opens a new Run that keeps the earlier
 ones (`retry_of`). It returns the recorded input, artifacts, verification and delivery so far,
 and how each repository matches what is open now — re-read them, then continue the SDD where it
 stopped. Use `"reason": "backfill"` to record a late merge after the home repository already

@@ -1,0 +1,46 @@
+# 团队工程资产与 SDD
+
+团队工程资产是一个普通的 Git 仓库。Nexum Spec 从中读取四类内容，彼此独立：
+
+| 目录 / 文件 | 回答的问题 | 何时读取 |
+|---|---|---|
+| `rules/` | 代码必须满足什么（技术规约） | `rules/baseline.md` 每个任务开始时读；其余按改动涉及的领域读 |
+| `skills/<name>/SKILL.md` | 怎样完成一类专业工作（如支付评审） | 改动涉及该领域时；宿主能发现 Skill 时按原生方式调用 |
+| `sdd/<name>/SKILL.md` | 一次任务怎样推进（研发方法） | 任务选定的 SDD，从头到尾遵循 |
+| `policy.md` / `policy.yaml` | 什么改动用什么方法、要什么验证 | 任务开始时；`policy.yaml` 的匹配结果作为提示 |
+
+起点是插件自带的 [Engineering Starter Pack](../starter-pack/)：复制成团队自己的仓库，按 README 修改。
+
+## 版本
+
+项目的 `.harness/config.yaml` 写资产来源和 `ref`（分支、标签或 commit）。每个任务在开始时解析一次 `ref`，把得到的 commit 写进 `input.yaml`，之后一直沿用（D5）。不设项目级锁定：需要所有任务用同一版本时，把 `ref` 写成标签。
+
+任务继续时，若来源地址变了，或 `ref` 现在指向另一个 commit，Core 会停下来，由用户选择沿用还是更新（D8）。资产按 commit 缓存在用户目录（`$NEXUM_SPEC_CACHE`，默认 `~/.cache/nexum-spec`），只读使用。
+
+## 写一个自定义 SDD
+
+`sdd/<name>/SKILL.md` 是一个自包含的研发方法：
+
+```markdown
+---
+name: careful
+description: 风险较高的改动：spec 与 plan 先给用户确认，测试先行，独立评审后再验证。
+---
+
+# Careful
+1. 在任务的 artifacts 目录写 spec.md 和 plan.md，登记为产物。
+2. 把方案给用户看；用户明确同意后记录确认（approval.recorded），再改代码。
+3. 测试先行实现；运行 payment-review；逐条验证验收标准。
+```
+
+模板和辅助文件放在同一目录。SDD 不需要了解 Core：入口 Skill 负责把"写了产物""用户做了决定""运行了检查"映射成登记调用。好的 SDD 写清楚：何时停下来问用户、产物放哪里、每条验收标准如何验证。
+
+`policy.md` 里写清楚何时推荐它，Agent 会据此建议；`sdd.selected` 事件记录是谁选的、为什么。
+
+## 第三方 SDD（例如 Superpowers）
+
+宿主里已安装的第三方方案通过它的明确入口使用：`source: third_party`，`entry` 为宿主入口（如 `superpowers:brainstorming`），`version` 仅在宿主能显示时填写，否则记为 `unknown`。产物保留在第三方方案的原生位置，登记时写仓库相对路径即可。插件不会改写第三方方案的行为。
+
+## Policy
+
+见 [Policy 文档](policy.md)。`policy.yaml` 目前是**草案格式**，等待评审。插件只据此提示，强制执行属于 Nexum Coding Harness。
