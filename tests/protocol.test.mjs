@@ -162,3 +162,132 @@ test('third-party and project SDDs are recorded with a verifiable version or unk
   assert.equal(out.sdd.name, 'lite');
   assert.deepEqual(events(dir, tp.task_id).filter((e) => e.type === 'sdd.selected').map((e) => e.data.name), ['superpowers', 'lite']);
 });
+
+test('hardening: symlink escape, option injection, policy validation, planned_paths repo check, clean errors', () => {
+  const root = tmpdir();
+  const outside = path.join(root, 'secret.txt');
+  fs.writeFileSync(outside, 'TOP_SECRET\n');
+  const dir = makeRepo(path.join(root, 'app'));
+  fs.symlinkSync(outside, path.join(dir, 'escape.md'));
+  const p = ok(dir, 'prepare', { requirement: { title: 'sec' }, sdd: LITE });
+  // symlink outside repo is rejected
+  const reg = nexum(dir, 'register', { task_id: p.task_id, artifacts: [{ repo_id: 'app', path: 'escape.md', title: 'Escape' }] });
+  assert.equal(reg.code, 2);
+  assert.match(reg.error.message, /outside the repository/);
+
+  // git option injection in repository URL is rejected
+  const inj = nexum(dir, 'setup', { engineering: { repository: '--upload-pack=evil' } });
+  assert.equal(inj.code, 2);
+  assert.equal(inj.error.code, 'usage');
+
+  // unknown planned_paths repo_id fails before creating a task directory
+  const badPlan = nexum(dir, 'prepare', {
+    task_id: 'should-not-exist',
+    requirement: { title: 'bad plan' },
+    sdd: LITE,
+    planned_paths: [{ repo_id: 'typo-repo', path: 'src/a.js' }],
+  });
+  assert.equal(badPlan.code, 2);
+  assert.equal(badPlan.error.code, 'not_found');
+  assert.ok(!fs.existsSync(path.join(dir, '.harness/tasks/should-not-exist')), 'no half-created task dir');
+
+  // missing version / kind in input.yaml produces clean error messages (no "undefined")
+  write(dir, '.harness/tasks/bad-no-ver/input.yaml', 'kind: nexum.task\n');
+  write(dir, '.harness/tasks/bad-no-kind/input.yaml', 'version: 1\n');
+  const chk = ok(dir, 'check');
+  for (const inv of chk.invalid) {
+    assert.ok(!inv.reason.includes('undefined'), `unexpected undefined in: ${inv.reason}`);
+  }
+
+  // malformed policy.yaml is rejected rather than silently returning 0 hints
+  const badEng = path.join(root, 'bad-eng');
+  fs.cpSync(path.join(PLUGIN, 'starter-pack'), badEng, { recursive: true });
+  write(badEng, 'policy.yaml', 'kind: nexum.policy\nversion: 1\nrules:\n  - id: typo\n    when:\n      path: ["src/**"]\n    require:\n      approval: before_code\n');
+  gitq(badEng, 'init', '-q', '-b', 'main'); gitq(badEng, 'add', '-A'); gitq(badEng, 'commit', '-qm', 'bad policy');
+  ok(dir, 'setup', { engineering: { repository: '../bad-eng' }, write: true });
+  const bp = nexum(dir, 'prepare', { requirement: { title: 'x' }, sdd: { source: 'engineering', name: 'lite', selected_by: 'agent' } });
+  assert.equal(bp.code, 2);
+  assert.equal(bp.error.code, 'invalid_task');
+  assert.match(bp.error.message, /policy\.yaml/);
+});
+
+test('hardening: check multi-repo policy, rejected approval, orphan run, verify logs, ci.commit and timeout', () => {
+  const root = tmpdir();
+  const backend = makeRepo(path.join(root, 'backend'), { files: { 'src/payments/pay.js': 'a\n' }, remote: 'git@github.com:example/backend.git' });
+  const frontend = makeRepo(path.join(root, 'frontend'), { files: { 'src/app.js': 'a\n' }, remote: 'git@github.com:example/frontend.git' });
+  const p = ok(backend, 'prepare', {
+    requirement: { title: 'multi-check' },
+    home_repo: 'backend',
+    repositories: [{ path: backend }, { path: frontend }],
+    sdd: LITE,
+  });
+  write(backend, 'src/payments/pay.js', 'b\n');
+  // passing duplicate-callback in frontend must NOT satisfy backend's policy requirement
+  // and a rejected approval must NOT clear policy.approval_missing
+  ok(backend, 'record', { task_id: p.task_id, type: 'approval.recorded', data: { decision: 'rejected', by: 'alice' } });
+  const v1 = ok(backend, 'verify', {
+    task_id: p.task_id,
+    checks: [
+      { id: 'duplicate-callback', repo_id: 'frontend', command: 'echo run1; exit 0' },
+      { id: 'ci-check', repo_id: 'backend', ci: { result: 'passed', url: 'https://ci.example/9', commit: 'a'.repeat(40) } },
+    ],
+  });
+  // second run of same check id writes a separate log file
+  const v2 = ok(backend, 'verify', {
+    task_id: p.task_id,
+    checks: [{ id: 'duplicate-callback', repo_id: 'frontend', command: 'echo run2; exit 0' }],
+  });
+  assert.notEqual(v1.checks[0].log, v2.checks[0].log, 'separate log per verification event');
+  assert.ok(fs.readFileSync(v1.checks[0].log, 'utf8').includes('run1'));
+  assert.ok(fs.readFileSync(v2.checks[0].log, 'utf8').includes('run2'));
+  const ciEv = events(backend, p.task_id).find((e) => e.type === 'verification.completed' && e.data.check_id === 'ci-check');
+  assert.equal(ciEv.data.commit, 'a'.repeat(40), 'ci.commit preserved');
+
+  // timeout terminates a command that spawns a background child process without hanging
+  const t0 = Date.now();
+  const vt = ok(backend, 'verify', {
+    task_id: p.task_id,
+    checks: [{ id: 'hang', repo_id: 'backend', command: 'sleep 30 & wait', timeout_s: 1 }],
+  });
+  assert.equal(vt.status, 'failed');
+  assert.ok(Date.now() - t0 < 8000, 'timeout killed process group promptly');
+
+  // orphan run file without run.started is caught by check
+  write(backend, `.harness/tasks/${p.task_id}/runs/run-orphan.jsonl`, '{"version":1,"event_id":"evt-0193e7c4-22a0-7c19-83b2-cc37f6ed7111","task_id":"' + p.task_id + '","run_id":"run-orphan","seq":1,"type":"observation.recorded","timestamp":"2026-12-10T00:00:00Z","source":"agent","data":{"note":"orphan"}}\n');
+  const c = ok(backend, 'check', { task_id: p.task_id, paths: [frontend] });
+  const codes = c.tasks[0].findings.map((f) => f.code);
+  assert.ok(codes.includes('policy.check_missing'), 'frontend pass does not satisfy backend policy');
+  assert.ok(codes.includes('policy.approval_missing'), 'rejected approval does not satisfy approval requirement');
+  assert.ok(codes.includes('events.start'), 'orphan run without run.started is reported');
+});
+
+test('hardening: multi-repo discover finds config in non-first repo and no-remote repo can rebind', () => {
+  const root = tmpdir();
+  const eng = path.join(root, 'eng');
+  fs.cpSync(path.join(PLUGIN, 'starter-pack'), eng, { recursive: true });
+  write(eng, 'sdd/custom/SKILL.md', '---\nname: custom\ndescription: Custom SDD for test\n---\n# Custom\n');
+  gitq(eng, 'init', '-q', '-b', 'main'); gitq(eng, 'add', '-A'); gitq(eng, 'commit', '-qm', 'v1');
+
+  const backend = makeRepo(path.join(root, 'backend'));
+  const frontend = makeRepo(path.join(root, 'frontend'));
+  ok(backend, 'setup', { engineering: { repository: '../eng' }, write: true });
+
+  // discover from frontend (no config) with backend in paths finds backend's config & custom SDD
+  const d = ok(frontend, 'discover', { paths: [backend] });
+  assert.equal(d.engineering.configured, true);
+  assert.ok(d.sdd.some((s) => s.name === 'custom'));
+
+  // no-remote participating repo moved to a new path can be rebound via resume paths
+  const p = ok(backend, 'prepare', {
+    requirement: { title: 'rebind' },
+    home_repo: 'backend',
+    repositories: [{ path: backend }, { path: frontend }],
+    sdd: { source: 'engineering', name: 'lite', selected_by: 'agent' },
+  });
+  const relocated = path.join(root, 'frontend-moved');
+  fs.renameSync(frontend, relocated);
+  const r = ok(backend, 'resume', { task_id: p.task_id, paths: [relocated] });
+  const fe = r.repositories.find((x) => x.id === 'frontend');
+  assert.equal(fe.matched, true, 'no-remote repo rebound via explicit path');
+  assert.equal(fe.root, relocated);
+});

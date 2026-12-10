@@ -2,7 +2,7 @@
 
 Real Codex runs on `examples/todo-api` with the reference team pack `examples/team-pack-acme`.
 Each case compares **native Codex** with **Nexum Spec** under the same model, prompt, code
-baseline and hidden acceptance tests. Summary, numbers and caveats: [CASE-STUDIES.md](../../CASE-STUDIES.md).
+baseline and hidden acceptance tests. Summary, numbers and caveats: [CASE-STUDIES.md](../CASE-STUDIES.md).
 
 | Case | What it shows |
 |---|---|

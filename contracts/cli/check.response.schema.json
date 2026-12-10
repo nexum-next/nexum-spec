@@ -4,6 +4,9 @@
   "title": "check response result (the envelope's result when ok)",
   "type": "object",
   "properties": {
+    "home_root": {
+      "type": "string"
+    },
     "tasks": {
       "type": "array",
       "items": {
@@ -48,14 +51,33 @@
           "format",
           "findings"
         ],
-        "additionalProperties": true
+        "additionalProperties": false
       }
     },
     "legacy": {
-      "type": "array"
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "task_id": { "type": "string" },
+          "format": { "const": "harness.legacy" },
+          "read_only": { "const": true }
+        },
+        "required": ["task_id", "format", "read_only"],
+        "additionalProperties": false
+      }
     },
     "invalid": {
-      "type": "array"
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "task_id": { "type": "string" },
+          "reason": { "type": "string" }
+        },
+        "required": ["task_id", "reason"],
+        "additionalProperties": false
+      }
     },
     "summary": {
       "type": "object",
@@ -76,48 +98,18 @@
         "tasks"
       ],
       "additionalProperties": false
+    },
+    "note": {
+      "type": "string"
     }
   },
   "required": [
+    "home_root",
     "tasks",
     "legacy",
     "invalid",
-    "summary"
+    "summary",
+    "note"
   ],
-  "additionalProperties": true,
-  "$defs": {
-    "hint": {
-      "type": "object",
-      "properties": {
-        "rule": {
-          "type": "string"
-        },
-        "repo_id": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "paths": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "message": {
-          "type": "string"
-        },
-        "require": {
-          "type": "object"
-        }
-      },
-      "required": [
-        "rule",
-        "paths",
-        "message",
-        "require"
-      ],
-      "additionalProperties": true
-    }
-  }
+  "additionalProperties": false
 }

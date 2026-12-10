@@ -2,7 +2,7 @@
 
 团队包是一个普通的 git 仓库，用来存放团队的规则、规范、Skill 和风险策略。项目引用它的某个版本，Nexum Spec 负责把内容交给 Agent，团队包本身不需要写代码。
 
-读这篇之前，请先在一个项目里走完 [快速开始](quick-start.md)。
+读这篇之前，请先在一个项目里走完 [快速开始](../../quick-start.md)。
 
 ## 1. 团队包里放什么
 
@@ -21,7 +21,7 @@ skills/<名称>/SKILL.md   # 团队自己的 Skill，同时提供给 Claude Code
 | skills | 作为 Skill 安装进项目，Agent 按需调用 | 团队特有的操作步骤，例如“新增接口的检查清单” |
 | policy | 创建任务和验证时自动检查 | 哪些路径至少要用 Strict，例如支付、迁移目录 |
 
-完整示例见 [`examples/team-pack-acme`](../examples/team-pack-acme)，空模板在 [`templates/pack`](../templates/pack)。
+0.1.0 原示例 `examples/team-pack-acme` 与空模板 `templates/pack` 已在 0.2.0 替换为 [`starter-pack/`](../../../starter-pack/)。
 
 ## 2. 五分钟建一个最小团队包
 
@@ -121,4 +121,4 @@ CI 里先同步团队包，再检查。工具位于插件的发布标签中（`b
 
 这项检查只校验记录是否完整一致，不会重新运行验证命令，也不是安全门禁。需要可信审批和受保护的 CI 重新验证时，请使用 Nexum Coding Harness。
 
-参考：[配置说明](configuration.md) · [常见问题](troubleshooting.md)
+参考：[配置说明](configuration.md) · [常见问题](../../troubleshooting.md)

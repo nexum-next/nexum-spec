@@ -47,6 +47,12 @@
           },
           "matched": {
             "type": "boolean"
+          },
+          "has_harness": {
+            "type": "boolean"
+          },
+          "has_config": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -55,13 +61,24 @@
           "remote",
           "head",
           "dirty",
-          "matched"
+          "matched",
+          "has_harness",
+          "has_config"
         ],
-        "additionalProperties": true
+        "additionalProperties": false
       }
     },
     "engineering": {
-      "type": "object"
+      "type": "object",
+      "properties": {
+        "configured": { "type": "boolean" },
+        "repository": { "type": "string" },
+        "ref": { "type": ["string", "null"] },
+        "commit": { "type": "string" },
+        "error": { "type": "string" }
+      },
+      "required": ["configured"],
+      "additionalProperties": false
     },
     "sdd": {
       "type": "array",
@@ -95,10 +112,41 @@
       }
     },
     "tasks": {
-      "type": "array"
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "task_id": { "type": "string" },
+          "format": { "enum": ["nexum.task/1", "harness.legacy"] },
+          "home_root": { "type": "string" },
+          "title": { "type": ["string", "null"] },
+          "external_id": { "type": ["string", "null"] },
+          "runs": { "type": "integer" },
+          "last_run": { "type": ["string", "null"] },
+          "last_run_status": { "type": ["string", "null"] },
+          "has_output": { "type": "boolean" },
+          "read_only": { "type": "boolean" }
+        },
+        "required": ["task_id", "format", "home_root"],
+        "additionalProperties": false
+      }
     },
     "invalid": {
-      "type": "array"
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "task_id": { "type": "string" },
+          "home_root": { "type": "string" },
+          "reason": { "type": "string" }
+        },
+        "required": ["task_id", "home_root", "reason"],
+        "additionalProperties": false
+      }
+    },
+    "not_repositories": {
+      "type": "array",
+      "items": { "type": "string" }
     }
   },
   "required": [
@@ -108,40 +156,5 @@
     "tasks",
     "invalid"
   ],
-  "additionalProperties": true,
-  "$defs": {
-    "hint": {
-      "type": "object",
-      "properties": {
-        "rule": {
-          "type": "string"
-        },
-        "repo_id": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "paths": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "message": {
-          "type": "string"
-        },
-        "require": {
-          "type": "object"
-        }
-      },
-      "required": [
-        "rule",
-        "paths",
-        "message",
-        "require"
-      ],
-      "additionalProperties": true
-    }
-  }
+  "additionalProperties": false
 }

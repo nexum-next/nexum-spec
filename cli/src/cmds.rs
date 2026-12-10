@@ -93,14 +93,27 @@ pub fn locate(task: &Task, paths: &[String]) -> Result<Vec<Located>> {
         }
         Ok(())
     };
+    let mut explicit_roots: Vec<String> = Vec::new();
     add(&task.home, &mut candidates)?;
     for p in paths {
-        add(&resolve(&[p]), &mut candidates)?;
+        if let Some(s) = repo::observe(&resolve(&[p]))? {
+            if !explicit_roots.contains(&s.root) {
+                explicit_roots.push(s.root.clone());
+            }
+            if !candidates.iter().any(|x| x.root == s.root) {
+                candidates.push(s);
+            }
+        }
     }
     let recorded = task.input.get("repositories").as_arr().cloned().unwrap_or_default();
+    let mut known_hints: Vec<String> = vec![task.home.clone()];
     for r in &recorded {
         if let Some(h) = r.get("path").as_str() {
-            add(&resolve(&[&task.home, h]), &mut candidates)?;
+            let resolved = resolve(&[&task.home, h]);
+            if !known_hints.contains(&resolved) {
+                known_hints.push(resolved.clone());
+            }
+            add(&resolved, &mut candidates)?;
         }
     }
     let mut out = Vec::new();
@@ -131,9 +144,28 @@ pub fn locate(task: &Task, paths: &[String]) -> Result<Vec<Located>> {
             }
             None => {
                 let hint = r.get("path").as_str().map(|h| resolve(&[&task.home, h]));
-                let s = hint.and_then(|h| candidates.iter().find(|c| c.root == h && c.remote.is_none()).cloned());
-                let m = s.is_some();
-                (s, m, if m { None } else { Some("repository has no remote; pass its path to bind it again".into()) })
+                let by_hint = hint.and_then(|h| candidates.iter().find(|c| c.root == h && c.remote.is_none()).cloned());
+                if let Some(s) = by_hint {
+                    (Some(s), true, None)
+                } else {
+                    // Allow rebinding via explicitly passed no-remote paths not already tied to another recorded repo.
+                    let rebind: Vec<&RepoState> = candidates
+                        .iter()
+                        .filter(|c| c.remote.is_none() && explicit_roots.contains(&c.root) && !known_hints.contains(&c.root))
+                        .collect();
+                    match rebind.len() {
+                        1 => (Some(rebind[0].clone()), true, None),
+                        0 => (None, false, Some("repository has no remote; pass its path to bind it again".into())),
+                        _ => (
+                            None,
+                            false,
+                            Some(format!(
+                                "several open directories have no remote: {}; pass only the one for {id} in paths",
+                                rebind.iter().map(|h| h.root.as_str()).collect::<Vec<_>>().join(", ")
+                            )),
+                        ),
+                    }
+                }
             }
         };
         out.push(Located { id, remote, state, matched, note });
@@ -357,16 +389,16 @@ pub fn discover(req: &Request) -> Result<Out> {
         tasks.extend(t);
         invalid.extend(i);
     }
-    // SDD candidates from the first repository's configuration (the likely home repository).
+    // SDD candidates from the first repository with .harness/config.yaml (preferring cwd's repo).
     let mut engineering = Value::Obj(Obj::new().with("configured", false));
     let mut sdd = Vec::new();
-    if let Some(first) = repos.first() {
-        match assets::read_config(&first.root) {
+    if let Some(cfg_repo) = repos.iter().find(|r| exists(&join(&[&r.root, HARNESS_DIR, "config.yaml"]))).or_else(|| repos.first()) {
+        match assets::read_config(&cfg_repo.root) {
             Ok(Some(cfg)) if !cfg.get("engineering").is_nullish() => {
                 let e = cfg.get("engineering");
                 let repository = e.get("repository").js_string();
                 let rf = e.get("ref").as_str().map(String::from);
-                match assets::resolve_source(&repository, rf.as_deref(), &first.root) {
+                match assets::resolve_source(&repository, rf.as_deref(), &cfg_repo.root) {
                     Ok(r) => {
                         if r.offline {
                             warnings.push(format!("could not reach {repository}; using the cached copy"));
@@ -602,16 +634,30 @@ pub fn prepare(req: &Request) -> Result<Out> {
     }
     let sdd = normalize_sdd(sdd_req, &assets, &home, home_state.head.as_deref())?;
     let host = host_value(req)?;
+    let planned = planned_paths(req, &states, &home_id)?;
+    let policy_hints = if let Some(t) = &assets.tree {
+        assets::policy_hints(&assets::read_policy(t)?, &planned)
+    } else {
+        Vec::new()
+    };
     // input.yaml
     let repos: Vec<Value> = states
         .iter()
         .map(|(id, s)| {
             let rel = relative(&home, &s.root);
+            let is_abs_rel = rel.starts_with('/') || (rel.len() >= 2 && rel.as_bytes()[1] == b':');
+            let path_val = if rel.is_empty() {
+                Value::from(".")
+            } else if is_abs_rel {
+                Value::Null
+            } else {
+                Value::from(rel)
+            };
             Value::Obj(
                 Obj::new()
                     .with("id", id.as_str())
                     .with("remote", Value::from(s.remote.clone()))
-                    .with("path", if rel.is_empty() { ".".to_string() } else { rel })
+                    .with("path", path_val)
                     .with("base_commit", Value::from(s.head.clone()))
                     .with("branch", Value::from(s.branch.clone())),
             )
@@ -664,14 +710,15 @@ pub fn prepare(req: &Request) -> Result<Out> {
         ),
     )?;
     store::append_event(&mut task, &run_id, "assets.resolved", "core", assets_event(&assets.engineering, assets.tree.as_deref())?)?;
-    store::append_event(&mut task, &run_id, "sdd.selected", if sdd.get("selected_by").is_str("user") { "user" } else { "agent" }, sdd.clone())?;
+    let sdd_source = match sdd.get("selected_by").as_str() {
+        Some("user") => "user",
+        Some("harness") => "core",
+        _ => "agent",
+    };
+    store::append_event(&mut task, &run_id, "sdd.selected", sdd_source, sdd.clone())?;
     // index + hints
     let mut idx = assets::index(&assets.engineering, assets.tree.as_deref(), &sdd, &home)?;
-    let planned = planned_paths(req, &states, &home_id)?;
-    if let Some(t) = &assets.tree {
-        let hints = assets::policy_hints(&assets::read_policy(t)?, &planned);
-        idx.set("policy_hints", Value::Arr(hints))?;
-    }
+    idx.set("policy_hints", Value::Arr(policy_hints))?;
     let loc_values: Vec<Value> = states
         .iter()
         .map(|(id, s)| {
@@ -706,8 +753,11 @@ fn planned_paths(req: &Request, states: &[(String, RepoState)], home_id: &str) -
             for p in a {
                 allow_keys(p, "planned_paths[]", &["repo_id", "path"])?;
                 let rid = p.get("repo_id").as_str().unwrap_or(home_id).to_string();
-                let remote = states.iter().find(|(id, _)| *id == rid).and_then(|(_, s)| s.remote.clone());
-                out.push((rid, remote, p.get("path").js_string()));
+                let st = states
+                    .iter()
+                    .find(|(id, _)| *id == rid)
+                    .ok_or_else(|| Error::NotFound(format!("planned_paths: repository {rid} is not part of this task")))?;
+                out.push((rid, st.1.remote.clone(), p.get("path").js_string()));
             }
         }
         _ => return usage("planned_paths must be a list of {repo_id, path}"),
@@ -735,6 +785,11 @@ fn file_artifact(loc: &[Located], repo_id: &str, path: &str) -> Result<(String, 
     let abs = join(&[&root, &rel]);
     if !exists(&abs) {
         return Ok((rel, None, None));
+    }
+    if let (Ok(c_root), Ok(c_abs)) = (std::fs::canonicalize(&root), std::fs::canonicalize(&abs)) {
+        if !c_abs.starts_with(&c_root) {
+            return usage(format!("artifact path {path:?} points outside the repository root"));
+        }
     }
     let digest = sha256(&read_bytes(&abs)?);
     let commit = if repo::committed_unchanged(&root, &rel)? { repo::head(&root)? } else { None };
@@ -851,6 +906,9 @@ pub fn record(req: &Request) -> Result<Out> {
             allow_keys(d, "data", &["host"])?;
             let h = d.get("host");
             allow_keys(h, "data.host", &["name", "version", "session_id"])?;
+            if !h.get("name").as_str().is_some_and(|s| !s.is_empty()) {
+                return usage("data.host.name is required");
+            }
             Value::Obj(Obj::new().with("host", h.clone()))
         }
         other => {
@@ -890,13 +948,35 @@ struct RunOutput {
 }
 
 fn run_shell(run: &str, dir: &str, timeout: Duration) -> RunOutput {
-    let shell = match std::env::var("SHELL") {
-        Ok(s) if !s.is_empty() && !s.ends_with("fish") => s,
-        _ => "sh".into(),
+    let mut cmd = match std::env::var("SHELL") {
+        Ok(s) if !s.is_empty() && !s.ends_with("fish") => {
+            let mut c = Command::new(s);
+            c.arg("-c").arg(run);
+            c
+        }
+        _ if cfg!(windows) => {
+            let mut c = Command::new("cmd");
+            c.arg("/C").arg(run);
+            c
+        }
+        _ => {
+            let mut c = Command::new("sh");
+            c.arg("-c").arg(run);
+            c
+        }
     };
-    let mut cmd = Command::new(&shell);
-    cmd.arg("-c").arg(run).current_dir(dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.current_dir(dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     cmd.env("CI", std::env::var("CI").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| "1".into())).env("FORCE_COLOR", "0");
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::setpgid(0, 0);
+                Ok(())
+            });
+        }
+    }
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(_) => return RunOutput { code: None, signal: None, output: Vec::new(), spawned: false },
@@ -914,18 +994,29 @@ fn run_shell(run: &str, dir: &str, timeout: Duration) -> RunOutput {
         b
     });
     let started = Instant::now();
-    let mut killed = false;
+    let mut killed_at: Option<Instant> = None;
+    let mut hard_killed = false;
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break Some(s),
             Ok(None) => {}
             Err(_) => break None,
         }
-        if !killed && started.elapsed() >= timeout {
-            killed = true;
+        if killed_at.is_none() && started.elapsed() >= timeout {
+            killed_at = Some(Instant::now());
             #[cfg(unix)]
             unsafe {
-                libc::kill(child.id() as i32, libc::SIGTERM);
+                libc::kill(-(child.id() as i32), libc::SIGTERM);
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = child.kill();
+            }
+        } else if !hard_killed && killed_at.is_some_and(|t| t.elapsed() >= Duration::from_secs(2)) {
+            hard_killed = true;
+            #[cfg(unix)]
+            unsafe {
+                libc::kill(-(child.id() as i32), libc::SIGKILL);
             }
             #[cfg(not(unix))]
             {
@@ -945,7 +1036,7 @@ fn run_shell(run: &str, dir: &str, timeout: Duration) -> RunOutput {
             }
             #[cfg(not(unix))]
             {
-                if killed {
+                if killed_at.is_some() {
                     (None, Some("SIGTERM".to_string()))
                 } else {
                     (s.code(), None)
@@ -1005,7 +1096,8 @@ pub fn verify(req: &Request) -> Result<Out> {
             let result = if !r.spawned { "error" } else if r.code == Some(0) { "passed" } else { "failed" };
             mkdir_p(&logs).map_err(|e| io_err(e, "mkdir", &logs))?;
             let safe: String = cid.chars().map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' { ch } else { '_' }).collect();
-            let log_path = join(&[&logs, &format!("{safe}.log")]);
+            let next_seq = task.events.iter().filter(|e| e.get("run_id").is_str(&run_id)).count() + 1;
+            let log_path = join(&[&logs, &format!("{next_seq:04}-{safe}.log")]);
             std::fs::write(&log_path, &r.output).map_err(|e| io_err(e, "write", &log_path))?;
             let cand = repo::candidate(&root)?;
             data.set("check_source", Value::from("program"));
@@ -1046,6 +1138,7 @@ pub fn verify(req: &Request) -> Result<Out> {
             data.set("candidate", cand);
             if kind == "ci" {
                 data.set("evidence_url", v.get("url").or(Value::Null));
+                data.set("commit", v.get("commit").or(Value::Null));
             }
             if kind == "manual" {
                 data.set("by", v.get("by").clone());
@@ -1138,24 +1231,22 @@ pub fn resume(req: &Request) -> Result<Out> {
         let cfg = assets::read_config(&home)?;
         let cfg_eng = cfg.as_ref().map(|c| c.get("engineering").clone()).unwrap_or(Value::Undefined);
         let rec_repo = recorded.get("repository").js_string();
+        let rec_ref = recorded.get("ref").as_str().map(String::from);
         let rec_commit = recorded.get("commit").js_string();
         let cfg_repo = cfg_eng.get("repository").as_str().map(String::from);
         let (now_repo, now_ref) = match &cfg_repo {
             Some(r) => (r.clone(), cfg_eng.get("ref").as_str().map(String::from)),
-            None => (rec_repo.clone(), recorded.get("ref").as_str().map(String::from)),
+            None => (rec_repo.clone(), rec_ref.clone()),
         };
         let repo_changed = cfg_repo.as_deref().is_some_and(|r| r != rec_repo);
-        let resolved = if repo_changed {
-            assets::resolve_source(&now_repo, now_ref.as_deref(), &home)
-        } else {
-            assets::resolve_source(&rec_repo, recorded.get("ref").as_str(), &home)
-        };
+        let ref_changed = cfg_repo.is_some() && now_ref != rec_ref;
+        let resolved = assets::resolve_source(&now_repo, now_ref.as_deref(), &home);
         match resolved {
             Ok(r) => {
                 if r.offline {
                     warnings.push(format!("could not reach {now_repo}; compared with the cached copy"));
                 }
-                if repo_changed || r.commit != rec_commit {
+                if repo_changed || ref_changed || r.commit != rec_commit {
                     let details = Value::Obj(
                         Obj::new()
                             .with("recorded", recorded.clone())
@@ -1164,23 +1255,33 @@ pub fn resume(req: &Request) -> Result<Out> {
                                 Value::Obj(Obj::new().with("repository", now_repo.as_str()).with("ref", Value::from(now_ref.clone())).with("commit", r.commit.as_str())),
                             )
                             .with("repository_changed", repo_changed)
+                            .with("ref_changed", ref_changed)
                             .with("options", Value::from(vec!["keep".to_string(), "update".to_string()])),
                     );
                     match decision.as_deref() {
                         None => {
+                            let mut changes = Vec::new();
+                            if repo_changed {
+                                changes.push(format!("repository {rec_repo} -> {now_repo}"));
+                            }
+                            if ref_changed {
+                                changes.push(format!(
+                                    "ref {} -> {}",
+                                    rec_ref.as_deref().unwrap_or("(default)"),
+                                    now_ref.as_deref().unwrap_or("(default)")
+                                ));
+                            }
+                            if r.commit != rec_commit {
+                                changes.push(format!("commit {} -> {}", &rec_commit[..rec_commit.len().min(12)], &r.commit[..r.commit.len().min(12)]));
+                            }
                             return Err(Error::Confirm(
                                 format!(
-                                    "the engineering source changed since this task recorded it ({}{}); ask the user: keep the recorded version, or update to {}",
-                                    if repo_changed { format!("repository {rec_repo} -> {now_repo}") } else { String::new() },
-                                    if r.commit != rec_commit {
-                                        format!("{}commit {} -> {}", if repo_changed { ", " } else { "" }, &rec_commit[..rec_commit.len().min(12)], &r.commit[..12])
-                                    } else {
-                                        String::new()
-                                    },
-                                    &r.commit[..12]
+                                    "the engineering source changed since this task recorded it ({}); ask the user: keep the recorded version, or update to {}",
+                                    changes.join(", "),
+                                    &r.commit[..r.commit.len().min(12)]
                                 ),
                                 details,
-                            ))
+                            ));
                         }
                         Some("update") => {
                             engineering = Value::Obj(
@@ -1196,7 +1297,7 @@ pub fn resume(req: &Request) -> Result<Out> {
             }
             Err(e) => {
                 // Unreachable source: continue on the recorded commit if it is cached.
-                if assets::cached_tree(&rec_repo, &rec_commit, &home)?.is_some() && !repo_changed {
+                if assets::cached_tree(&rec_repo, &rec_commit, &home)?.is_some() && !repo_changed && !ref_changed {
                     warnings.push(format!("cannot check the engineering source ({}); continuing with the recorded commit from the cache", e.message()));
                 } else {
                     return Err(e);
@@ -1212,6 +1313,14 @@ pub fn resume(req: &Request) -> Result<Out> {
         let a = Assets { engineering: engineering.clone(), tree: tree.clone(), offline: false };
         let home_head = repo::head(&home)?;
         sdd = normalize_sdd(req.get("sdd"), &a, &home, home_head.as_deref())?;
+    } else if sdd.get("source").is_str("engineering") && engineering.get("commit").js_string() != recorded.get("commit").js_string() {
+        let entry = sdd.get("entry").js_string();
+        let t = tree.as_deref().unwrap_or("");
+        if entry.contains("..") || !exists(&join(&[t, &entry])) {
+            return not_found(format!(
+                "SDD entry {entry} does not exist in the updated engineering assets; pass a new sdd in resume"
+            ));
+        }
     }
     let loc = locate(&task, &req.strings("paths")?)?;
     for l in &loc {
@@ -1260,7 +1369,12 @@ pub fn resume(req: &Request) -> Result<Out> {
         store::append_event(&mut task, &run_id, "assets.resolved", "core", assets_event(&engineering, tree.as_deref())?)?;
     }
     if switch {
-        store::append_event(&mut task, &run_id, "sdd.selected", if sdd.get("selected_by").is_str("user") { "user" } else { "agent" }, sdd.clone())?;
+        let sdd_source = match sdd.get("selected_by").as_str() {
+        Some("user") => "user",
+        Some("harness") => "core",
+        _ => "agent",
+    };
+    store::append_event(&mut task, &run_id, "sdd.selected", sdd_source, sdd.clone())?;
     }
     let mut idx = assets::index(&engineering, tree.as_deref(), &sdd, &home)?;
     if let Some(t) = &tree {
@@ -1513,6 +1627,27 @@ fn check_task(task: &Task, paths: &[String]) -> Result<Vec<Value>> {
             f.push(finding("error", "events.task_id", format!("event {} belongs to task {}", e.get("event_id").js_string(), e.get("task_id").js_string())));
         }
     }
+    // detect orphan events/files whose run_id has no run.started
+    let known_runs: Vec<&str> = runs.iter().map(|r| r.run_id.as_str()).collect();
+    let mut orphan_runs: Vec<String> = Vec::new();
+    for e in &task.events {
+        let rid = e.get("run_id").js_string();
+        if !known_runs.contains(&rid.as_str()) && !orphan_runs.contains(&rid) {
+            orphan_runs.push(rid.clone());
+            f.push(finding("error", "events.start", format!("run {rid} does not start with run.started")));
+        }
+    }
+    let runs_dir = join(&[&task.dir, "runs"]);
+    if exists(&runs_dir) {
+        if let Ok(entries) = crate::util::read_dir(&runs_dir) {
+            for e in entries.into_iter().filter(|e| !e.is_dir && e.name.ends_with(".jsonl")) {
+                let stem = e.name.trim_end_matches(".jsonl");
+                if !known_runs.contains(&stem) && !orphan_runs.iter().any(|r| r == stem) {
+                    f.push(finding("error", "events.start", format!("runs/{} has no run.started event", e.name)));
+                }
+            }
+        }
+    }
     for r in &runs[..runs.len().saturating_sub(1)] {
         if r.finished.is_none() {
             f.push(finding("info", "runs.unfinished", format!("run {} ended without run.finished (status unknown); a later Run continued", r.run_id)));
@@ -1524,7 +1659,8 @@ fn check_task(task: &Task, paths: &[String]) -> Result<Vec<Value>> {
     }
     // output.yaml
     let out_path = join(&[&task.dir, "output.yaml"]);
-    let expected = crate::yaml::to_yaml(&build_output(task)?);
+    let output = build_output(task)?;
+    let expected = crate::yaml::to_yaml(&output);
     if !exists(&out_path) {
         if last.finished.is_some() {
             f.push(finding("warning", "output.missing", "output.yaml is missing; run finalize with rebuild: true".into()));
@@ -1534,7 +1670,6 @@ fn check_task(task: &Task, paths: &[String]) -> Result<Vec<Value>> {
     }
     // artifacts that disappeared or changed
     let loc = locate(task, paths)?;
-    let output = build_output(task)?;
     for a in output.get("artifacts").as_arr().cloned().unwrap_or_default() {
         let rid = a.get("repo_id").js_string();
         if let Ok(root) = located_root(&loc, &rid) {
@@ -1548,30 +1683,43 @@ fn check_task(task: &Task, paths: &[String]) -> Result<Vec<Value>> {
     }
     // policy obligations (hints only, D3)
     let eng = task.engineering();
-    if let Ok(Some(tree)) = assets::tree_for_record(&eng, &task.home) {
-        let policy = assets::read_policy(&tree)?;
-        let mut changed = Vec::new();
-        for l in &loc {
-            if let Some(s) = &l.state {
-                let base = inp.get("repositories").as_arr().and_then(|a| a.iter().find(|r| r.get("id").is_str(&l.id)).map(|r| r.get("base_commit").as_str().map(String::from))).flatten();
-                for file in repo::changed_files(&s.root, base.as_deref())? {
-                    changed.push((l.id.clone(), l.remote.clone(), file));
+    match assets::tree_for_record(&eng, &task.home) {
+        Ok(Some(tree)) => {
+            let policy = assets::read_policy(&tree)?;
+            let mut changed = Vec::new();
+            for l in &loc {
+                if let Some(s) = &l.state {
+                    let base = inp.get("repositories").as_arr().and_then(|a| a.iter().find(|r| r.get("id").is_str(&l.id)).map(|r| r.get("base_commit").as_str().map(String::from))).flatten();
+                    for file in repo::changed_files(&s.root, base.as_deref())? {
+                        changed.push((l.id.clone(), l.remote.clone(), file));
+                    }
+                }
+            }
+            for h in assets::policy_hints(&policy, &changed) {
+                f.push(finding("info", "policy.hint", h.get("message").js_string()));
+                let hint_repo = h.get("repo_id").js_string();
+                let req = h.get("require");
+                for c in req.get("checks").as_arr().cloned().unwrap_or_default() {
+                    let cid = c.js_string();
+                    let passed = output.get("verification").get("checks").as_arr().is_some_and(|a| {
+                        a.iter().any(|x| x.get("id").is_str(&cid) && x.get("repo_id").is_str(&hint_repo) && x.get("result").is_str("passed"))
+                    });
+                    if !passed {
+                        f.push(finding("warning", "policy.check_missing", format!("policy {} expects check {cid} in {hint_repo} to pass; no passing verification is recorded", h.get("rule").js_string())));
+                    }
+                }
+                let has_approved = output
+                    .get("approvals")
+                    .as_arr()
+                    .is_some_and(|a| a.iter().any(|x| x.get("decision").is_str("approved")));
+                if matches!(req.get("approval").as_str(), Some("before_code") | Some("before_merge")) && !has_approved {
+                    f.push(finding("warning", "policy.approval_missing", format!("policy {} expects an approval; none is recorded (Harness enforces it in Hub)", h.get("rule").js_string())));
                 }
             }
         }
-        for h in assets::policy_hints(&policy, &changed) {
-            f.push(finding("info", "policy.hint", h.get("message").js_string()));
-            let req = h.get("require");
-            for c in req.get("checks").as_arr().cloned().unwrap_or_default() {
-                let cid = c.js_string();
-                let passed = output.get("verification").get("checks").as_arr().is_some_and(|a| a.iter().any(|x| x.get("id").is_str(&cid) && x.get("result").is_str("passed")));
-                if !passed {
-                    f.push(finding("warning", "policy.check_missing", format!("policy {} expects check {cid} to pass; no passing verification is recorded", h.get("rule").js_string())));
-                }
-            }
-            if matches!(req.get("approval").as_str(), Some("before_code") | Some("before_merge")) && output.get("approvals").as_arr().map(|a| a.is_empty()).unwrap_or(true) {
-                f.push(finding("warning", "policy.approval_missing", format!("policy {} expects an approval; none is recorded (Harness enforces it in Hub)", h.get("rule").js_string())));
-            }
+        Ok(None) => {}
+        Err(e) => {
+            f.push(finding("info", "policy.source_unavailable", format!("could not load engineering assets to evaluate policy.yaml: {}", e.message())));
         }
     }
     let ver = output.get("verification").get("status").js_string();

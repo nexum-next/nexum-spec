@@ -10,7 +10,7 @@
 - 怎么写好；
 - 怎么接入、更新和验证。
 
-接入步骤见 [团队资产接入](team-pack-quick-start.md)，可复制的模板在 [`templates/pack`](../templates/pack)，完整示例在 [`examples/team-pack-acme`](../examples/team-pack-acme)。
+接入步骤见 [团队资产接入](team-pack-quick-start.md)，0.1.0 原模板 `templates/pack` 与示例 `examples/team-pack-acme` 已在 0.2.0 替换为 [`starter-pack/`](../../../starter-pack/)。
 
 建资产不是每个研发任务的必经步骤。没有资产，Nexum Spec 照样可以使用；资产越准，Agent 的产出越贴近团队要求。
 
@@ -118,7 +118,7 @@ Agent 会按模板写出草稿，登记索引，并检查格式。它**不会提
 
 ## 8. 参考案例：标准方案的复用
 
-[`examples/team-pack-acme`](../examples/team-pack-acme) 是完整的参考包：
+`examples/team-pack-acme`（0.1.0 参考包，已在 0.2.0 替换为 [`starter-pack/`](../../../starter-pack/)）包含：
 
 | 资产 | 内容 |
 |---|---|
@@ -128,4 +128,4 @@ Agent 会按模板写出草稿，登记索引，并检查格式。它**不会提
 | Policy | `billing-strict`：`src/billing/**` 至少 Strict |
 | Command | `no-console`：禁止在 `src/` 里留下 `console.log` |
 
-真实运行的案例见 [`examples/cases/case-03-team-pack-discount`](../examples/cases/case-03-team-pack-discount/README.md)（与原生 Codex 对照，并演示团队包升级到 1.1.0 后的变化）和更早的 [`examples/cases/discount-code`](../examples/cases/discount-code)。在只说了一句“账单支持 10% 折扣码”的情况下，Agent 注入了 `acme:billing/money`，在方案中写明了舍入规则，并按标准实现：整数分、basis points、只舍入一次、折扣不超过小计、未知折扣码返回 `INVALID_DISCOUNT`。验证记录见 [TEAM-PACK-VALIDATION.md](../TEAM-PACK-VALIDATION.md)。
+真实运行的案例见 [`cases/case-03-team-pack-discount`](cases/case-03-team-pack-discount/README.md)（与原生 Codex 对照，并演示团队包升级到 1.1.0 后的变化）和更早的 [`cases/discount-code`](cases/discount-code)。在只说了一句“账单支持 10% 折扣码”的情况下，Agent 注入了 `acme:billing/money`，在方案中写明了舍入规则，并按标准实现：整数分、basis points、只舍入一次、折扣不超过小计、未知折扣码返回 `INVALID_DISCOUNT`。验证记录见 [TEAM-PACK-VALIDATION.md](TEAM-PACK-VALIDATION.md)。

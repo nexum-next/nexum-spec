@@ -40,16 +40,34 @@ fn is_local_path(s: &str) -> bool {
 }
 
 /// Where git should fetch from: local paths are resolved against the home repository.
-pub fn fetch_location(repository: &str, home: &str) -> String {
-    if !is_local_path(repository) {
-        return repository.to_string();
+pub fn fetch_location(repository: &str, home: &str) -> Result<String> {
+    let repository = js_trim(repository);
+    if repository.is_empty() || repository.starts_with('-') {
+        return Err(Error::Usage(format!("invalid engineering repository {repository:?}")));
     }
-    let p = repository.strip_prefix("file:").unwrap_or(repository);
+    if !is_local_path(repository) {
+        return Ok(repository.to_string());
+    }
+    let p = if let Some(rest) = repository.strip_prefix("file://") {
+        // file:///C:/... on Windows -> C:/..., file:///path on Unix -> /path
+        if cfg!(windows) && rest.starts_with('/') && rest.len() > 3 && rest.as_bytes()[2] == b':' {
+            &rest[1..]
+        } else {
+            rest
+        }
+    } else {
+        repository.strip_prefix("file:").unwrap_or(repository)
+    };
     let p = match p.strip_prefix("~/") {
         Some(rest) => format!("{}/{rest}", std::env::var("HOME").unwrap_or_default()),
         None => p.to_string(),
     };
-    resolve(&[home, &p])
+    Ok(resolve(&[home, &p]))
+}
+
+fn cache_lock(key: &str) -> Result<crate::store::Lock> {
+    let lock_path = join(&[&cache_dir(), "locks", &format!("{key}.lock")]);
+    crate::store::acquire_lock(&lock_path, &format!("engineering cache {key}"))
 }
 
 fn git_in(dir: &str, args: &[&str], envs: &[(&str, &str)]) -> std::io::Result<std::process::Output> {
@@ -70,8 +88,9 @@ pub struct Resolved {
 /// Resolve `ref` (branch, tag or commit; default branch when None) of a trusted source to a full
 /// commit and make sure its tree is in the cache.
 pub fn resolve_source(repository: &str, rf: Option<&str>, home: &str) -> Result<Resolved> {
-    let location = fetch_location(repository, home);
+    let location = fetch_location(repository, home)?;
     let key = &sha256(remote_key(&location).as_bytes())["sha256:".len()..][..16];
+    let _lock = cache_lock(key)?;
     let base = cache_dir();
     let repos = join(&[&base, "repos"]);
     mkdir_p(&repos).map_err(|e| io_err(e, "mkdir", &repos))?;
@@ -79,7 +98,7 @@ pub fn resolve_source(repository: &str, rf: Option<&str>, home: &str) -> Result<
     let mut offline = false;
     if !exists(&join(&[&bare, "HEAD"])) {
         let _ = rm_rf(&bare);
-        let o = git_in(&repos, &["clone", "--bare", "--quiet", &location, &bare], &[])
+        let o = git_in(&repos, &["clone", "--bare", "--quiet", "--", &location, &bare], &[])
             .map_err(|e| Error::Other(format!("cannot run git: {e}")))?;
         if !o.status.success() {
             return Err(Error::Other(format!(
@@ -96,12 +115,14 @@ pub fn resolve_source(repository: &str, rf: Option<&str>, home: &str) -> Result<
         if !matches!(&o, Ok(x) if x.status.success()) {
             offline = true;
         }
-        // keep HEAD pointing at the source's default branch
-        if let Ok(o) = git_in(&bare, &["ls-remote", "--symref", &location, "HEAD"], &[]) {
-            let text = String::from_utf8_lossy(&o.stdout);
-            if let Some(line) = text.lines().find(|l| l.starts_with("ref: ")) {
-                if let Some(r) = line[5..].split_whitespace().next() {
-                    let _ = git_in(&bare, &["symbolic-ref", "HEAD", r], &[]);
+        // keep HEAD pointing at the source's default branch (skip when offline)
+        if !offline {
+            if let Ok(o) = git_in(&bare, &["ls-remote", "--symref", "--", &location, "HEAD"], &[]) {
+                let text = String::from_utf8_lossy(&o.stdout);
+                if let Some(line) = text.lines().find(|l| l.starts_with("ref: ")) {
+                    if let Some(r) = line[5..].split_whitespace().next() {
+                        let _ = git_in(&bare, &["symbolic-ref", "HEAD", r], &[]);
+                    }
                 }
             }
         }
@@ -124,9 +145,13 @@ pub fn resolve_source(repository: &str, rf: Option<&str>, home: &str) -> Result<
 
 /// The cached tree of a commit already fetched (no network). None when not cached.
 pub fn cached_tree(repository: &str, commit: &str, home: &str) -> Result<Option<String>> {
-    let location = fetch_location(repository, home);
+    let location = fetch_location(repository, home)?;
     let key = &sha256(remote_key(&location).as_bytes())["sha256:".len()..][..16];
     let dir = join(&[&cache_dir(), "trees", key, commit]);
+    if exists(&join(&[&dir, ".nexum-complete"])) {
+        return Ok(Some(dir));
+    }
+    let _lock = cache_lock(key)?;
     if exists(&join(&[&dir, ".nexum-complete"])) {
         return Ok(Some(dir));
     }
@@ -324,7 +349,77 @@ pub fn read_policy(tree: &str) -> Result<Value> {
         return Ok(Value::Null);
     }
     let v = parse_yaml(&read_text(&p)?).map_err(|e| Error::InvalidTask(format!("policy.yaml: {}", e.0)))?;
+    validate_policy(&v)?;
     Ok(v)
+}
+
+fn validate_policy(v: &Value) -> Result<()> {
+    let o = v.as_obj().ok_or_else(|| Error::InvalidTask("policy.yaml must be a YAML mapping".into()))?;
+    for k in o.keys() {
+        if !["kind", "version", "rules"].contains(&k.as_str()) {
+            return Err(Error::InvalidTask(format!("policy.yaml: unknown field {k:?}")));
+        }
+    }
+    if !v.get("kind").is_str("nexum.policy") {
+        return Err(Error::InvalidTask("policy.yaml: kind must be \"nexum.policy\"".into()));
+    }
+    if !matches!(v.get("version"), Value::Num(n) if *n == 1.0) {
+        return Err(Error::InvalidTask("policy.yaml: version must be 1".into()));
+    }
+    let rules = v.get("rules").as_arr().ok_or_else(|| Error::InvalidTask("policy.yaml: rules must be a list".into()))?;
+    for (i, r) in rules.iter().enumerate() {
+        let ro = r.as_obj().ok_or_else(|| Error::InvalidTask(format!("policy.yaml: rules[{i}] must be a mapping")))?;
+        for k in ro.keys() {
+            if !["id", "description", "when", "require", "reason"].contains(&k.as_str()) {
+                return Err(Error::InvalidTask(format!("policy.yaml: rules[{i}]: unknown field {k:?}")));
+            }
+        }
+        if !r.get("id").as_str().is_some_and(|s| !s.is_empty()) {
+            return Err(Error::InvalidTask(format!("policy.yaml: rules[{i}].id is required")));
+        }
+        let when = r.get("when").as_obj().ok_or_else(|| Error::InvalidTask(format!("policy.yaml: rules[{i}].when is required")))?;
+        for k in when.keys() {
+            if !["paths", "repositories"].contains(&k.as_str()) {
+                return Err(Error::InvalidTask(format!("policy.yaml: rules[{i}].when: unknown field {k:?}")));
+            }
+        }
+        let paths = r.get("when").get("paths").as_arr().filter(|a| !a.is_empty() && a.iter().all(|x| x.as_str().is_some()));
+        if paths.is_none() {
+            return Err(Error::InvalidTask(format!("policy.yaml: rules[{i}].when.paths must be a non-empty list of strings")));
+        }
+        if !r.get("when").get("repositories").is_nullish()
+            && !r.get("when").get("repositories").as_arr().is_some_and(|a| a.iter().all(|x| x.as_str().is_some()))
+        {
+            return Err(Error::InvalidTask(format!("policy.yaml: rules[{i}].when.repositories must be a list of strings")));
+        }
+        let req = r.get("require").as_obj().ok_or_else(|| Error::InvalidTask(format!("policy.yaml: rules[{i}].require is required")))?;
+        for k in req.keys() {
+            if !["approval", "sdd", "checks", "review"].contains(&k.as_str()) {
+                return Err(Error::InvalidTask(format!("policy.yaml: rules[{i}].require: unknown field {k:?}")));
+            }
+        }
+        if let Some(ap) = r.get("require").get("approval").as_str() {
+            if !["none", "before_code", "before_merge"].contains(&ap) {
+                return Err(Error::InvalidTask(format!("policy.yaml: rules[{i}].require.approval must be none, before_code or before_merge")));
+            }
+        } else if !r.get("require").get("approval").is_nullish() {
+            return Err(Error::InvalidTask(format!("policy.yaml: rules[{i}].require.approval must be a string")));
+        }
+        if let Some(rv) = r.get("require").get("review").as_str() {
+            if !["self", "independent"].contains(&rv) {
+                return Err(Error::InvalidTask(format!("policy.yaml: rules[{i}].require.review must be self or independent")));
+            }
+        } else if !r.get("require").get("review").is_nullish() {
+            return Err(Error::InvalidTask(format!("policy.yaml: rules[{i}].require.review must be a string")));
+        }
+        for list_key in ["sdd", "checks"] {
+            let lv = r.get("require").get(list_key);
+            if !lv.is_nullish() && !lv.as_arr().is_some_and(|a| a.iter().all(|x| x.as_str().is_some())) {
+                return Err(Error::InvalidTask(format!("policy.yaml: rules[{i}].require.{list_key} must be a list of strings")));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The asset index returned to the agent: what exists, where to read it (absolute paths in the

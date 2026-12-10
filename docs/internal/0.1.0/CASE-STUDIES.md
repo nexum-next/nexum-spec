@@ -1,6 +1,6 @@
 # Nexum Spec 工程实战案例
 
-2026-12-08，Codex CLI 0.172.0，nexum-spec 0.1.0。三个案例共 7 次真实 Agent 运行，覆盖 Lite、Strict、Team Pack，每个案例都和原生 Codex 做了对照。原始材料在 [`examples/cases/`](examples/cases/README.md)。本文只报告实际观测到的结果，没有预设 Nexum Spec 更优。
+2026-12-08，Codex CLI 0.172.0，nexum-spec 0.1.0。三个案例共 7 次真实 Agent 运行，覆盖 Lite、Strict、Team Pack，每个案例都和原生 Codex 做了对照。原始材料在 [`cases/`](cases/README.md)。本文只报告实际观测到的结果，没有预设 Nexum Spec 更优。
 
 ## 一句话结论
 
@@ -67,7 +67,7 @@
 
 ## 企业视角的可复现性检查
 
-按 [`examples/cases/README.md`](examples/cases/README.md) 的第一种方式，对 7 个组逐一操作：用练习工程脚本重建基线 → 应用归档的 `code.diff` → 运行隐藏测试和工程自带测试。结果与归档完全一致（5/5、5/5、6/6、6/6、5/5、5/5、6/6），自带测试全部通过。整个过程只需要本仓库和 Node.js，不需要 Agent，也不需要任何账号。
+按 [`cases/README.md`](cases/README.md) 的第一种方式，对 7 个组逐一操作：用练习工程脚本重建基线 → 应用归档的 `code.diff` → 运行隐藏测试和工程自带测试。结果与归档完全一致（5/5、5/5、6/6、6/6、5/5、5/5、6/6），自带测试全部通过。整个过程只需要本仓库和 Node.js，不需要 Agent，也不需要任何账号。
 
 第二种方式（重跑 Agent）需要你自己的 Codex 登录，约 30 分钟；输出文字会和归档不同。
 

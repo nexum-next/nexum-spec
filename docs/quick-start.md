@@ -7,7 +7,7 @@
 | 需要 | 说明 |
 |---|---|
 | Coding Agent | Codex CLI（支持 `codex plugin`，实测 0.172.0），或 Claude Code |
-| 运行环境 | `git`。插件自带预编译的 Core，不需要 Node.js 或其他运行时。验证命令通过 POSIX shell 执行（Windows 上用 Git Bash 或 WSL） |
+| 运行环境 | `git`。插件自带预编译的 Core，不需要 Node.js 或其他运行时。验证命令在 Unix 上通过 `$SHELL`/`sh` 执行，Windows 原生环境通过 `cmd /C`（或 Git Bash/WSL）执行 |
 | 插件 | nexum-spec 的发布标签（`bin/` 下带有 macOS、Linux、Windows 的程序），下文用 `/path/to/nexum-spec` 表示。用未发布的 main 分支时先运行 `cargo build --release --manifest-path cli/Cargo.toml` |
 | 业务仓库 | 任意 git 仓库，最好已有可运行的测试命令 |
 

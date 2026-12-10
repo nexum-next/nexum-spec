@@ -44,7 +44,7 @@ Request and result shapes: `contracts/cli/<command>.request.schema.json` and
 | `discover` | Git root, credential-free remote, HEAD, branch and dirty state of the current directory and every path the host/agent knows; SDD candidates; existing tasks (new format, legacy Harness, invalid). | nothing |
 | `prepare` | Create a task in the home repository: resolve the engineering ref to a commit (D5), write `input.yaml` once, open the first Run (`run.started`, `assets.resolved`, `sdd.selected`), return the asset index and Policy hints. | task dir, run file |
 | `register` | Record artifacts (`artifact.registered`) with content digest and commit. | run file |
-| `record` | Append `approval.recorded` (Core adds artifact digests), `delivery.updated`, `observation.recorded`, `session.linked`, or `sdd.selected` (switch). | run file |
+| `record` | Append `approval.recorded` (Core adds artifact digests), `delivery.updated`, `observation.recorded`, or `session.linked` (SDD switches go through `resume`). | run file |
 | `verify` | Run check commands in their repository, or accept CI / manual / agent results (`verification.completed`), each bound to the repository's candidate fingerprint. | run file, `local/logs` |
 | `resume` | Re-read the task, match its repositories to open paths, check the engineering source (D8), and open a new Run with `retry_of`. | run file |
 | `finalize` | Observe each repository (`repo.observed`), append `run.finished`, then regenerate `output.yaml` from all Run events. `rebuild: true` only regenerates. | run file, output.yaml |

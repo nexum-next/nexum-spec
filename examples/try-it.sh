@@ -86,10 +86,10 @@ const ledger = [];
 const results = new Map();
 
 export function onTopUpCallback({ txId, account, cents }) {
+  if (!Number.isInteger(cents) || cents <= 0) return { status: 400, error: 'INVALID_AMOUNT' };
   if (results.has(txId)) return results.get(txId);
-  const result = !Number.isInteger(cents) || cents <= 0
-    ? { status: 400, error: 'INVALID_AMOUNT' }
-    : (ledger.push({ txId, account, cents }), { status: 200, booked: cents });
+  ledger.push({ txId, account, cents });
+  const result = { status: 200, booked: cents };
   results.set(txId, result);
   return result;
 }

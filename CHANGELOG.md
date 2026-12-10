@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 — unreleased (first public release)
+## 0.2.0 — 2026-12-10 (first public release)
 
 The Starter Kit: a new task model built on decisions D1–D8 of the technical design
 (`docs/design/starter-kit-technical-design.html`). Not compatible with 0.1.0 task files; use

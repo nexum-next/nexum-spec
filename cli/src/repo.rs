@@ -135,7 +135,13 @@ pub fn changed_files(root: &str, base: Option<&str>) -> Result<Vec<String>> {
         Some(b) if git(root, &["cat-file", "-e", &format!("{b}^{{commit}}")], true)?.is_some() => {
             git_out(root, &["diff", "--name-only", "-z", b, "--", ".", &ex])?
         }
-        _ => git(root, &["diff", "--name-only", "-z", "HEAD", "--", ".", &ex], true)?.unwrap_or_default(),
+        _ => {
+            if head(root)?.is_some() {
+                git(root, &["diff", "--name-only", "-z", "HEAD", "--", ".", &ex], true)?.unwrap_or_default()
+            } else {
+                git(root, &["diff", "--cached", "--name-only", "-z", "--", ".", &ex], true)?.unwrap_or_default()
+            }
+        }
     };
     for f in tracked.split('\0').filter(|s| !s.is_empty()).map(String::from).chain(untracked(root)?) {
         if !all.contains(&f) {

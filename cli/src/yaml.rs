@@ -562,7 +562,7 @@ fn scalar(v: &Value) -> String {
         }
         Value::WStr(_) => crate::value::to_json(v),
         Value::Arr(a) if a.is_empty() => "[]".into(),
-        Value::Obj(o) if o.is_empty() => "{}".into(),
+        Value::Obj(_) if !is_block(v) => "{}".into(),
         _ => unreachable!(),
     }
 }

@@ -19,5 +19,5 @@ Core 是 `<plugin>/bin/nexum`（Windows：`bin\nexum.cmd`）。每次调用输�
 | `cannot fetch engineering assets` | 网络或权限问题（Codex 的 `workspace-write` 沙箱默认不能联网）。在普通终端里 `git ls-remote <来源>` 确认可读；已缓存的版本离线也能继续 |
 | `output.yaml does not match the Run events` | 有人手工改了 `output.yaml`，或合并时两边都改了。运行 `finalize`（`rebuild: true`），以事件为准 |
 | `check` 报 Policy 提示但没有阻断 | 设计如此（D3）。门禁请使用 Nexum Coding Harness |
-| Windows | 未在 Windows 上实测。验证命令需要 POSIX shell（Git Bash 或 WSL） |
+| Windows | 通过 `bin\nexum.cmd`（cmd/PowerShell）或 `bin/nexum`（Git Bash/WSL）运行；未设置 `SHELL` 时验证命令默认使用 `cmd /C` |
 | 仓库里还有 `.nexum/` | 0.1.0 内部试用格式。说"用 Nexum Spec 转换旧任务"，确认后转换；`.nexum/` 由你自行删除 |

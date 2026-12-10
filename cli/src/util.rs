@@ -364,7 +364,7 @@ fn copy_symlink(src: &str, dest: &str) -> io::Result<()> {
 static PLUGIN_ROOT: OnceLock<std::result::Result<String, String>> = OnceLock::new();
 
 /// The plugin directory: the nearest ancestor of the executable that holds
-/// `profiles/knobs.yaml` and `templates/` (bin/nexum-<target> or cli/target/<profile>/nexum).
+/// `starter-pack/sdd` and `package.json` (bin/nexum-<target> or cli/target/<profile>/nexum).
 pub fn plugin_root() -> Result<String> {
     PLUGIN_ROOT
         .get_or_init(|| {

@@ -243,6 +243,24 @@ test('D8: a changed source address or resolved commit stops resume until the use
   r = nexum(backend, 'resume', { task_id: p.task_id });
   assert.equal(r.error.code, 'confirmation_required');
   assert.equal(r.error.details.repository_changed, true);
+
+  // same repository, ref changed (v1 -> v2) also stops with ref_changed: true
+  gitq(eng, 'tag', 'v2');
+  write(backend, '.harness/config.yaml', 'version: 1\nengineering:\n  repository: ../team-engineering\n  ref: v1\n');
+  const p2 = ok(backend, 'prepare', { requirement: { title: 'pinned-ref' }, sdd: { source: 'engineering', name: 'lite', selected_by: 'agent' } });
+  assert.deepEqual(validateWith('input.schema.json', p2.input), []);
+  assert.equal(p2.input.engineering.ref, 'v1');
+  assert.equal(p2.input.engineering.commit, c1);
+  write(backend, '.harness/config.yaml', 'version: 1\nengineering:\n  repository: ../team-engineering\n  ref: v2\n');
+  r = nexum(backend, 'resume', { task_id: p2.task_id });
+  assert.equal(r.code, 3);
+  assert.equal(r.error.code, 'confirmation_required');
+  assert.equal(r.error.details.ref_changed, true);
+  assert.equal(r.error.details.current.ref, 'v2');
+  assert.equal(r.error.details.current.commit, c2);
+  const upd2 = ok(backend, 'resume', { task_id: p2.task_id, confirm: { engineering: 'update' } });
+  assert.equal(upd2.assets.engineering.ref, 'v2');
+  assert.equal(upd2.assets.engineering.commit, c2);
 });
 
 test('output.yaml is generated only by finalize and can be rebuilt from the events', () => {

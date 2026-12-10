@@ -11,15 +11,24 @@
       "type": "string"
     },
     "config": {
-      "type": [
-        "object",
-        "null"
+      "oneOf": [
+        { "$ref": "../config.schema.json" },
+        { "type": "null" }
       ]
     },
     "resolved": {
-      "type": [
-        "object",
-        "null"
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "commit": { "type": "string" },
+            "sdd": { "type": "array", "items": { "type": "string" } },
+            "has_policy_yaml": { "type": "boolean" }
+          },
+          "required": ["commit", "sdd", "has_policy_yaml"],
+          "additionalProperties": false
+        },
+        { "type": "null" }
       ]
     },
     "changes": {
@@ -46,50 +55,19 @@
     },
     "starter_pack": {
       "type": "string"
+    },
+    "next": {
+      "type": "string"
     }
   },
   "required": [
     "root",
     "config_path",
     "config",
+    "resolved",
     "changes",
     "written",
     "starter_pack"
   ],
-  "additionalProperties": true,
-  "$defs": {
-    "hint": {
-      "type": "object",
-      "properties": {
-        "rule": {
-          "type": "string"
-        },
-        "repo_id": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "paths": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "message": {
-          "type": "string"
-        },
-        "require": {
-          "type": "object"
-        }
-      },
-      "required": [
-        "rule",
-        "paths",
-        "message",
-        "require"
-      ],
-      "additionalProperties": true
-    }
-  }
+  "additionalProperties": false
 }

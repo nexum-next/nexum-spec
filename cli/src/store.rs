@@ -60,8 +60,10 @@ pub fn detect(dir: &str) -> Format {
     match read_text(&input).ok().and_then(|t| parse_yaml(&t).ok()) {
         Some(v) if v.get("kind").is_str(TASK_KIND) => match v.get("version") {
             Value::Num(n) if *n >= 1.0 && n.fract() == 0.0 => Format::Nexum(*n as i64),
+            Value::Undefined | Value::Null => Format::Invalid("input.yaml is missing version".into()),
             other => Format::Invalid(format!("input.yaml has an unsupported version {}", other.js_string())),
         },
+        Some(v) if v.get("kind").is_nullish() => Format::Invalid(format!("input.yaml is missing kind (expected {TASK_KIND})")),
         Some(v) => Format::Invalid(format!("input.yaml kind is {}, not {TASK_KIND}", v.get("kind").js_string())),
         None => Format::Invalid("input.yaml cannot be parsed".into()),
     }
@@ -273,34 +275,72 @@ fn process_alive(pid: u32) -> bool {
     }
 }
 
-/// Exclusive per-task write lock in `.harness/local/locks/`. A lock left by a process that no
-/// longer exists (or older than 10 minutes where liveness cannot be checked) is taken over.
+/// Exclusive file lock published atomically via a temporary file + hard_link so another process
+/// never observes a 0-byte lock file while PID is being written. A lock left by a process that
+/// no longer exists (or older than 10 minutes where liveness cannot be checked) is taken over.
+pub fn acquire_lock(path: &str, label: &str) -> Result<Lock> {
+    let dir = crate::util::dirname(path);
+    mkdir_p(&dir).map_err(|e| io_err(e, "mkdir", &dir))?;
+    let tmp = join(&[&dir, &format!(".{}.tmp-{}-{}", crate::util::basename(path), std::process::id(), crate::ids::uuid7())]);
+    {
+        let mut f = fs::File::create(&tmp).map_err(|e| io_err(e, "open", &tmp))?;
+        let _ = writeln!(f, "{} {}", std::process::id(), now_iso());
+        let _ = f.sync_all();
+    }
+    for _ in 0..2 {
+        match fs::hard_link(&tmp, path) {
+            Ok(()) => {
+                let _ = fs::remove_file(&tmp);
+                return Ok(Lock { path: path.to_string() });
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let text = fs::read_to_string(path).unwrap_or_default();
+                let pid: u32 = text.split_whitespace().next().and_then(|p| p.parse().ok()).unwrap_or(0);
+                let age = fs::metadata(path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).map(|d| d.as_secs()).unwrap_or(0);
+                let stale = (pid == 0 && age >= 5) || (pid > 0 && cfg!(unix) && !process_alive(pid)) || (!cfg!(unix) && age > 600);
+                if stale {
+                    let _ = fs::remove_file(path);
+                    continue;
+                }
+                let _ = fs::remove_file(&tmp);
+                return Err(Error::Locked(format!("{label} is being written by process {pid}; try again when it finishes")));
+            }
+            Err(_) => {
+                // Fallback for filesystems without hard_link support.
+                let _ = fs::remove_file(&tmp);
+                match OpenOptions::new().write(true).create_new(true).open(path) {
+                    Ok(mut f) => {
+                        let _ = writeln!(f, "{} {}", std::process::id(), now_iso());
+                        let _ = f.sync_all();
+                        return Ok(Lock { path: path.to_string() });
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                        let text = fs::read_to_string(path).unwrap_or_default();
+                        let pid: u32 = text.split_whitespace().next().and_then(|p| p.parse().ok()).unwrap_or(0);
+                        let age = fs::metadata(path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).map(|d| d.as_secs()).unwrap_or(0);
+                        let stale = (pid == 0 && age >= 5) || (pid > 0 && cfg!(unix) && !process_alive(pid)) || (!cfg!(unix) && age > 600);
+                        if stale {
+                            let _ = fs::remove_file(path);
+                            continue;
+                        }
+                        return Err(Error::Locked(format!("{label} is being written by process {pid}; try again when it finishes")));
+                    }
+                    Err(e) => return Err(io_err(e, "open", path)),
+                }
+            }
+        }
+    }
+    let _ = fs::remove_file(&tmp);
+    Err(Error::Locked(format!("{label}: could not take the lock {path}")))
+}
+
+/// Exclusive per-task write lock in `.harness/local/locks/`.
 pub fn lock_task(home: &str, id: &str) -> Result<Lock> {
     let dir = join(&[&local_dir(home), "locks"]);
     mkdir_p(&dir).map_err(|e| io_err(e, "mkdir", &dir))?;
     ensure_gitignore(home)?;
     let path = join(&[&dir, &format!("{id}.lock")]);
-    for _ in 0..2 {
-        match OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(mut f) => {
-                let _ = writeln!(f, "{} {}", std::process::id(), now_iso());
-                return Ok(Lock { path });
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                let text = fs::read_to_string(&path).unwrap_or_default();
-                let pid: u32 = text.split_whitespace().next().and_then(|p| p.parse().ok()).unwrap_or(0);
-                let age = fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).map(|d| d.as_secs()).unwrap_or(0);
-                let stale = pid == 0 || (cfg!(unix) && !process_alive(pid)) || (!cfg!(unix) && age > 600);
-                if stale {
-                    let _ = fs::remove_file(&path);
-                    continue;
-                }
-                return Err(Error::Locked(format!("task {id} is being written by process {pid}; try again when it finishes")));
-            }
-            Err(e) => return Err(io_err(e, "open", &path)),
-        }
-    }
-    Err(Error::Locked(format!("task {id}: could not take the lock {path}")))
+    acquire_lock(&path, &format!("task {id}"))
 }
 
 // ---- events ------------------------------------------------------------------------------------

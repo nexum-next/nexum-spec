@@ -24,10 +24,16 @@
   "allOf": [
     { "if": { "properties": { "type": { "const": "run.started" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/run_started" } } } },
     { "if": { "properties": { "type": { "const": "run.finished" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/run_finished" } } } },
+    { "if": { "properties": { "type": { "const": "assets.resolved" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/assets_resolved" } } } },
     { "if": { "properties": { "type": { "const": "artifact.registered" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/artifact" } } } },
     { "if": { "properties": { "type": { "const": "approval.recorded" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/approval" } } } },
     { "if": { "properties": { "type": { "const": "verification.completed" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/verification" } } } },
     { "if": { "properties": { "type": { "const": "delivery.updated" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/delivery" } } } },
+    { "if": { "properties": { "type": { "const": "repo.observed" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/repo_observed" } } } },
+    { "if": { "properties": { "type": { "const": "observation.recorded" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/observation" } } } },
+    { "if": { "properties": { "type": { "const": "session.linked" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/session_linked" } } } },
+    { "if": { "properties": { "type": { "const": "source.confirmed" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/source_confirmed" } } } },
+    { "if": { "properties": { "type": { "const": "task.converted" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/task_converted" } } } },
     { "if": { "properties": { "type": { "const": "sdd.selected" } } }, "then": { "properties": { "data": { "$ref": "common.schema.json#/$defs/sdd" } } } }
   ],
   "$defs": {
@@ -117,6 +123,7 @@
         "output_digest": { "type": ["string", "null"], "description": "Digest of stdout+stderr. The output stays in .harness/local/logs (not committed)." },
         "candidate": { "oneOf": [{ "$ref": "common.schema.json#/$defs/candidate" }, { "type": "null" }] },
         "evidence_url": { "type": ["string", "null"] },
+        "commit": { "type": ["string", "null"] },
         "by": { "type": ["string", "null"] },
         "note": { "type": ["string", "null"] }
       },
@@ -133,6 +140,69 @@
         "branch": { "type": ["string", "null"] }
       },
       "required": ["repo_id", "status"],
+      "additionalProperties": false
+    },
+    "assets_resolved": {
+      "type": "object",
+      "properties": {
+        "engineering": { "$ref": "common.schema.json#/$defs/engineering_ref" },
+        "rules": { "type": "array", "items": { "type": "string" } },
+        "skills": { "type": "array", "items": { "type": "string" } },
+        "policy_digest": { "type": ["string", "null"] }
+      },
+      "required": ["engineering", "rules", "skills", "policy_digest"],
+      "additionalProperties": false
+    },
+    "repo_observed": {
+      "type": "object",
+      "properties": {
+        "repo_id": { "$ref": "common.schema.json#/$defs/repo_id" },
+        "head": { "type": ["string", "null"] },
+        "branch": { "type": ["string", "null"] },
+        "dirty": { "type": "boolean" },
+        "worktree_digest": { "$ref": "common.schema.json#/$defs/digest" }
+      },
+      "required": ["repo_id", "head", "branch", "dirty", "worktree_digest"],
+      "additionalProperties": false
+    },
+    "observation": {
+      "type": "object",
+      "properties": {
+        "kind": { "type": ["string", "null"] },
+        "repo_id": { "type": ["string", "null"] },
+        "note": { "type": "string", "minLength": 1, "maxLength": 500 }
+      },
+      "required": ["note"],
+      "additionalProperties": false
+    },
+    "session_linked": {
+      "type": "object",
+      "properties": {
+        "host": { "$ref": "common.schema.json#/$defs/host" }
+      },
+      "required": ["host"],
+      "additionalProperties": false
+    },
+    "source_confirmed": {
+      "type": "object",
+      "properties": {
+        "decision": { "enum": ["keep", "update"] },
+        "from": { "$ref": "common.schema.json#/$defs/engineering_ref" },
+        "to": { "$ref": "common.schema.json#/$defs/engineering_ref" }
+      },
+      "required": ["decision", "from", "to"],
+      "additionalProperties": false
+    },
+    "task_converted": {
+      "type": "object",
+      "properties": {
+        "from": { "type": "string" },
+        "status": { "type": ["string", "null"] },
+        "profile": { "type": "string" },
+        "knobs": { "type": ["object", "null"] },
+        "contract_digest": { "$ref": "common.schema.json#/$defs/digest" }
+      },
+      "required": ["from", "profile", "contract_digest"],
       "additionalProperties": false
     }
   }
