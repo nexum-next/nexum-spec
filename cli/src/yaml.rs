@@ -538,10 +538,10 @@ pub fn parse_yaml(src: &str) -> R<Value> {
 // ---- emitting ----------------------------------------------------------------------------------
 
 fn plain_ok(s: &str) -> bool {
-    if s.is_empty() || s.starts_with('-') || s.starts_with('.') {
+    if s.is_empty() || s.starts_with('-') || s.ends_with(':') || s.contains(": ") {
         return false;
     }
-    if !s.chars().all(|c| c.is_ascii_alphanumeric() || "_./@+-".contains(c)) {
+    if !s.chars().all(|c| c.is_ascii_alphanumeric() || "_./@+-:~".contains(c)) {
         return false;
     }
     // must read back as the same string
@@ -644,5 +644,31 @@ mod emit_tests {
         .unwrap();
         let y = to_yaml(&v);
         assert_eq!(to_json(&parse_yaml(&y).unwrap()), to_json(&v), "{y}");
+    }
+}
+
+#[cfg(test)]
+mod vector_tests {
+    use super::*;
+    use crate::value::{parse_json, to_json};
+
+    /// tests/vectors/yaml.json: generated from the 0.1.0 JS parser.
+    #[test]
+    fn yaml_vectors() {
+        let v = parse_json(include_str!("../../tests/vectors/yaml.json")).unwrap();
+        for c in v.get("cases").as_arr().unwrap() {
+            let name = c.get("name").js_string();
+            let got = parse_yaml(&c.get("yaml").js_string());
+            if c.get("error").is_undefined() {
+                assert_eq!(to_json(&got.unwrap_or_else(|e| panic!("{name}: {}", e.0))), to_json(c.get("value")), "{name}");
+            } else {
+                let msg = got.err().unwrap_or_else(|| panic!("{name}: expected an error")).0;
+                let want = match c.get("line") {
+                    Value::Num(n) => format!("{} (line {})", c.get("error").js_string(), n),
+                    _ => c.get("error").js_string(),
+                };
+                assert_eq!(msg, want, "{name}");
+            }
+        }
     }
 }

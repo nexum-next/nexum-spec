@@ -845,3 +845,16 @@ mod tests {
         assert_eq!(slugify("支付 Café"), "cafe");
     }
 }
+
+#[cfg(test)]
+mod glob_vectors {
+    /// tests/vectors/glob.json: generated from the 0.1.0 JS glob semantics.
+    #[test]
+    fn glob_vectors() {
+        let v = crate::value::parse_json(include_str!("../../tests/vectors/glob.json")).unwrap();
+        for c in v.get("cases").as_arr().unwrap() {
+            let (g, p) = (c.get("glob").js_string(), c.get("path").js_string());
+            assert_eq!(super::glob_match(&g, &p), c.get("match").truthy(), "{g} ~ {p}");
+        }
+    }
+}

@@ -1,22 +1,18 @@
 # Golden vectors
 
-Inputs and expected outputs of the internal tool's deterministic functions, generated from the
-original JavaScript implementation (`scripts/nexum.mjs`, nexum-spec 0.1.0). They are part of the
-compatibility contract: an implementation of the tool, or of the Nexum task protocol (Nexum
-Coding Harness, `packages/workflow-schema/src/nexumSpec/`), must reproduce them exactly.
-Changing an expected value is a breaking change.
+Inputs and expected outputs generated from the original JavaScript implementation of the
+0.1.0 tool. They pin behaviour that must not drift:
 
-| File | What | Consumers |
+| File | What | Checked by |
 |---|---|---|
-| `digests.json` | `spec_digest` of `spec.md` and `plan_digest` of `plan.md`, as stored in `approval.records[]` and `evidence.runs[].spec_digest` | this repo, Harness |
-| `policy.json` | profile + policy-floor resolution (`resolve --json`, without the `profiles` listing) | this repo, Harness |
-| `glob.json` | glob semantics of `policy[].when.paths` and standards `applies_to` | this repo, Harness |
-| `yaml.json` | the YAML subset accepted in `.nexum/project.yaml`, packs and indexes | this repo |
-| `tree.json` | digest of a local (non-git) pack checkout, stored as `local:<digest>` in `packs.lock.json` | this repo |
+| `digests.json` | 0.1.0 `spec_digest` (contract sections of `spec.md`) and `plan_digest` | `tests/vectors.test.mjs` through `nexum digest` (also what `convert` relies on, and what Nexum Coding Harness re-computes for imported 0.1.0 approvals) |
+| `glob.json` | glob semantics of `policy.yaml` `when.paths` | `cargo test` (`util::glob_vectors`) |
+| `yaml.json` | the YAML subset Core reads (`config.yaml`, `input.yaml`, `policy.yaml`, SKILL frontmatter) | `cargo test` (`yaml::vector_tests`) |
 
-Strings are the exact file contents (UTF-8). Digests are `sha256:` + lowercase hex.
+Artifact digests of the v1 protocol are plain `sha256:` + hex of the file bytes
+(`tests/vectors.test.mjs`). Changing an expected value is a breaking change.
 
-## Digest definitions (summary)
+## Digest definitions (0.1.0)
 
 - `spec_digest`: split `spec.md` (CR/CRLF → LF) into `## ` sections outside code fences; a
   section's key is the text in the trailing parentheses of its heading, else the heading,
@@ -28,15 +24,3 @@ Strings are the exact file contents (UTF-8). Digests are `sha256:` + lowercase h
 - `plan_digest`: replace `[x]`/`[X]` by `[ ]` in checkbox items (line start, optional
   whitespace, `-` or `*`, optional whitespace, then the box), then normalize as above (no CR
   normalization) and hash.
-
-## Running
-
-```bash
-node --test tests/vectors.test.mjs                                    # default implementation
-NEXUM_SPEC_BIN=cli/target/release/nexum node --test tests/vectors.test.mjs
-node tests/vectors/generate.mjs --check                               # recompute and diff
-```
-
-`tests/vectors/cli.mjs` observes every function through the CLI only (for example a YAML
-document is embedded, indented, as a policy `reason` and read back from `resolve --json`), so
-the same code checks any implementation.

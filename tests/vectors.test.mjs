@@ -1,39 +1,25 @@
-// Golden vectors (tests/vectors/*.json, generated from the original JS implementation) replayed
-// through the CLI of whichever implementation NEXUM_SPEC_BIN selects. These replace the former
-// YAML/glob unit tests, which imported JS modules directly.
+// Golden digest vectors (tests/vectors/digests.json, generated from the 0.1.0 JS implementation)
+// through the digest command, plus artifact digests.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadVectors, specDigester, planDigester, yamlParser, globMatcher, resolver, treeDigester } from './vectors/cli.mjs';
+import crypto from 'node:crypto';
+import { tmpdir, write, ok } from './helpers.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
 
-test('vectors: spec digests (approval binding)', () => {
-  const digest = specDigester();
-  for (const c of loadVectors('digests.json').spec) assert.equal(digest(c.md), c.spec_digest, c.name);
+const V = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'vectors', 'digests.json'), 'utf8'));
+
+test('vectors: 0.1.0 spec contract and plan digests', () => {
+  const dir = tmpdir();
+  for (const c of V.spec) assert.equal(ok(dir, 'digest', { kind: 'spec_contract', text: c.md }).digest, c.spec_digest, c.name);
+  for (const c of V.plan) assert.equal(ok(dir, 'digest', { kind: 'plan', text: c.md }).digest, c.plan_digest, c.name);
 });
 
-test('vectors: plan digests', () => {
-  const digest = planDigester();
-  for (const c of loadVectors('digests.json').plan) assert.equal(digest(c.md).plan_digest, c.plan_digest, c.name);
-});
-
-test('vectors: YAML subset', () => {
-  const parse = yamlParser();
-  for (const c of loadVectors('yaml.json').cases) {
-    const { name, yaml, ...expected } = c;
-    assert.deepEqual(parse(yaml), expected, name);
-  }
-});
-
-test('vectors: glob matching', () => {
-  const match = globMatcher();
-  for (const c of loadVectors('glob.json').cases) assert.equal(match(c.glob, c.path), c.match, `${c.glob} ~ ${c.path}`);
-});
-
-test('vectors: profile and policy resolution', () => {
-  const resolve = resolver();
-  for (const c of loadVectors('policy.json').cases) assert.deepEqual(resolve(c.config, c.request), c.expected, c.name);
-});
-
-test('vectors: local pack tree digest', () => {
-  const digest = treeDigester();
-  for (const c of loadVectors('tree.json').cases) assert.equal(digest(c.files), c.digest, c.name);
+test('artifact digests are sha256 of the file bytes', () => {
+  const dir = tmpdir();
+  const bytes = Buffer.from('﻿# 方案\r\n\x00binary\xff', 'binary');
+  fs.writeFileSync(path.join(dir, 'a.bin'), bytes);
+  assert.equal(ok(dir, 'digest', { kind: 'file', path: 'a.bin' }).digest, 'sha256:' + crypto.createHash('sha256').update(bytes).digest('hex'));
+  assert.equal(ok(dir, 'digest', { kind: 'file', path: 'missing' }).digest, null);
+  write(dir, 'x', '');
 });
