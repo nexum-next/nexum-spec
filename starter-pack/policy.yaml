@@ -1,0 +1,14 @@
+# Structured Policy — DRAFT format for review (docs/policy.md in nexum-spec).
+# The plugin turns matches into hints; Nexum Coding Harness enforces them.
+kind: nexum.policy
+version: 1
+rules:
+  - id: payments
+    description: Money movement
+    when:
+      paths: ["**/payments/**", "**/billing/**", "**/*payment*"]
+    require:
+      approval: before_code
+      checks: [duplicate-callback, payment-review]
+      review: independent
+    reason: A duplicate provider callback must never book money twice.
