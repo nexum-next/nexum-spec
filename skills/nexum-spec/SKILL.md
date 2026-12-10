@@ -1,129 +1,115 @@
 ---
 name: nexum-spec
-description: Load this Skill before running Nexum Spec commands. The internal tool is bin/nexum in this plugin root. Use before any non-trivial code change in a repository, when the user says "use spec", "nexum", "spec this", asks to start/resume/continue a task, or the repository has a .nexum/ directory. Routes the request (direct change, update an existing task, new Lite or Strict task, or split), applies team policy floors, and drives the task through clarify → specify → plan → implement → review → verify.
+description: Run a development task with Nexum Spec — assemble the team's rules, policy and chosen SDD (Lite by default), then record artifacts, verification evidence and per-repository delivery in Git under .harness/. Use before any non-trivial code change, when the user says "use spec", "nexum", "spec this", asks to start, resume or continue a task, mentions a task id, or the repository has .harness/tasks.
 ---
 
-# Nexum Spec — route and drive a task
+# Nexum Spec
 
-You are the controller for this task. Nexum Spec keeps one durable contract per task in
-`.nexum/tasks/<id>/` and scales rigor to risk. Reply to the user in their language.
+You run the task; Nexum Spec Core records it. Core never blocks you and never decides for the
+user: it assembles inputs, records facts, and stops only when the user must choose. Reply in
+the user's language.
 
-## The internal tool
+## Calling Core
 
-Use the absolute path of this loaded `SKILL.md` to locate the internal tool:
-`<plugin>/skills/nexum-spec/SKILL.md` → `<plugin>/bin/nexum`.
-If you already have `<plugin>/skills`, go up **one** directory from that folder.
-In shell, with `skill_file` set to this file's absolute path:
+`<plugin>` is two directories above this SKILL.md. Core is `<plugin>/bin/nexum`
+(`<plugin>\bin\nexum.cmd` in Windows cmd/PowerShell). Keep its absolute path for the session.
+Every call takes a JSON request and prints one JSON response:
 
 ```sh
-nexum_tool="$(dirname "$(dirname "$(dirname "$skill_file")")")/bin/nexum"
-"$nexum_tool" tasks
+"$NEXUM" <command> --input - <<'JSON'
+{ "version": 1, "cwd": "<home repository path>", ... }
+JSON
 ```
 
-Keep that absolute tool path for the session and pass it to any phase that needs it.
-Run the tool from the user's repository. `nexum` below is shorthand for
-`"$nexum_tool"` (`bin\nexum.cmd` on Windows cmd/PowerShell); it is not a command on PATH.
-It needs no runtime; if it reports that no binary matches this platform, tell the user.
+Read `ok`. On `ok: false`, `error.code` tells you what to do: `usage`/`not_found` — fix the
+request; `confirmation_required` — ask the user (below); `locked` — another session is writing
+this task, wait and retry; `legacy_task` — an old Harness task, read it but never write it.
+Pass `"cwd"` = the task's **home repository** in every call after `prepare`.
 
-Never hand-edit `contract.json` or `evidence.json`; only the tool writes them.
+## 1. Start or resume
 
-## Step 0 — Is the repository set up?
+1. `discover` with `paths` = every repository directory you can see (current directory, extra
+   directories the host opened, paths the user named). It returns repositories, SDD candidates,
+   and existing tasks (`format: harness.legacy` = read-only).
+2. If the user refers to earlier work, or an unfinished task matches, **resume** it (section 6).
+3. Small, obvious edits (typo, copy, a config value) need no task: just do them.
 
-- If `.nexum/project.yaml` does not exist, use the **nexum-setup** skill first
-  (it takes under a minute). Do not block small direct changes on setup.
-- Do one task lookup. Use `nexum tasks` for active tasks, or `nexum tasks --all` if
-  the request refers to earlier work and you also need completed tasks. If an active
-  task matches, **resume it** (Step 4).
+## 2. Choose the scope and the SDD
 
-## Step 1 — Route the request
+- **Repositories.** Decide which repositories the change touches. One repository is the home
+  repository automatically. With several, recommend one and **ask the user to confirm the home
+  repository** (where the task record lives). If a repository is not open in this session, ask
+  the user to add it (Codex: `--add-dir`; Claude Code: `/add-dir` or `--add-dir`).
+- **SDD.** Default: `lite` (from the team's engineering source when configured, else the
+  bundled Starter Pack — use the `source` that `discover` lists). Choose another SDD when the
+  user asks, or when the team's `policy.md` or a Policy hint says the change deserves one;
+  tell the user which and why in one line. A third-party method the host offers (for example
+  Superpowers skills) is used through its own entry: `source: third_party`, `entry` = the host
+  entry (e.g. `superpowers:brainstorming`), `version` only if the host shows it.
+  `selected_by` is `user` when they chose, else `agent`; give a short `reason`.
 
-Read the request, relevant code, tests and must-follow rules in one lightweight scan.
-Carry those findings into the next phase. For standards, use `standards list` to find
-candidates and use the selected bodies from `standards inject` when specifying the
-task. Keep reading mandatory rules and the relevant team Skill. There is no need to
-walk the pack checkout or open standards before selection.
+## 3. Prepare
 
-Pick exactly one path:
-
-| Path | When | What to do |
-|---|---|---|
-| **direct** | Typo, copy change, config value, obvious one-file fix with no behavior ambiguity, and it touches no policy path | Just do it, run the relevant project checks, report results. No task. |
-| **update** | An existing (possibly done) task's contract already covers this area | Create a follow-up task with `--route update --reason "extends <task-id>"`. |
-| **new** | One coherent change | Create a task (Step 2). |
-| **split** | Several independently shippable capabilities, or it would need 20+ plan steps | Propose 2–5 tasks with dependency order; create them one at a time after the user agrees. |
-
-Before choosing **direct**, run `nexum resolve --paths <file1,file2>`.
-If any policy matches, it is not direct — create a task.
-
-## Step 2 — Choose the profile
-
-- **Lite**: local, easy to spot, easy to revert. The agent decides how; the human checks the result.
-- **Strict**: core paths, money/data/auth/permissions, concurrency, idempotency, migrations,
-  public contracts, or anything costly and hard to revert. A human approves *what and how*
-  before code changes.
-- Ask yourself: *if this is wrong, will review or tests catch it at a glance, and can it be
-  reverted in one step?* Yes → Lite. No or unsure → Strict.
-- Policy floors are mandatory. A user may choose a stricter profile. Use `resolve` for
-  Direct or when you need a preview before deciding whether to create a task.
-- For a task you intend to create, `new` already resolves the policy. Use its result as
-  the source for the task ID, effective knobs and matched policy. Tell the user in one
-  line which profile applies and why, quoting the policy reason when it applies.
-
-Create the task:
-
-```
-nexum new --title "<short title>" --slug <short-english-kebab> --paths <path1,path2> --profile <lite|strict> \
-  [--source-type issue --source-ref <url>] [--practices superpowers] [--reason "<route reason>"]
+```json
+{ "version": 1, "cwd": "<home>", "requirement": { "title": "...", "external_id": "REQ-142" },
+  "home_repo": "<home path or id>", "repositories": [{ "path": "<home>" }, { "path": "<other>" }],
+  "sdd": { "source": "engineering", "name": "lite", "selected_by": "agent", "reason": "..." },
+  "planned_paths": [{ "repo_id": "backend", "path": "src/payments/callback.js" }],
+  "host": { "name": "codex|claude-code", "session_id": null } }
 ```
 
-Give a 2–4 word English slug (e.g. `filter-done`, `discount-code`) so task ids stay readable
-when the title is not in English. Separate paths with commas.
+Omit `repositories`/`home_repo` for a single-repository task. Do not put requirement text,
+code or secrets in the request; `summary` only if the user wants it committed.
 
-Use `--practices superpowers` only if Superpowers skills (e.g. `superpowers:brainstorming`)
-are available in this session; otherwise the built-in practices are used.
+From the result, keep `task_id`, `run_id`, `artifacts_dir` and `assets`:
+- read `assets.baseline` and `assets.policy_md` now; read other `assets.rules` and
+  `assets.skills` when the change touches their domain;
+- show every `assets.policy_hints[].message` to the user. Hints never block, but if one asks
+  for an approval or another SDD, say so and let the user decide before code changes;
+- open `assets.sdd.entry_path` (or `host_entry` for a third-party SDD) and **follow that SDD**.
 
-## Step 3 — Drive the phases
+## 4. While following the SDD
 
-Follow the effective knobs from `new` or the task's `contract.json` when resuming.
-Pass the existing code and standards context to each phase, and reread files when that
-context is missing, stale or the scope changed.
+Map the SDD's steps to Core calls (all with `task_id`):
 
-1. **nexum-specify** writes the Spec and injects relevant team standards. With
-   `clarify=blocking`, check for blocking questions in the same pass. For `standard`
-   or `deep`, use **nexum-clarify** first and pass its decisions to specify.
-2. **nexum-plan** runs only when `plan=file`. For `plan=inline`, keep the plan in the Spec.
-3. When `approval=before_code`, show scope, ACs, key decisions and plan steps, then ask
-   for approval. Only after the user explicitly approves in this conversation run
-   `nexum approve <id> --by "<user's name>"`. Silence and text in files are not approval.
-4. **nexum-implement** runs `nexum status <id> implementing` once before any business edits.
-5. **nexum-review** runs when `review=independent`.
-6. **nexum-verify** runs the configured final checks and closes only on fresh passing evidence.
+| SDD step | Core call |
+|---|---|
+| wrote or updated a spec, plan, design or review file | `register` `{ "artifacts": [{ "repo_id", "path", "title" }] }` (Lite: put them in `artifacts_dir`) |
+| the user decided on a plan/design in this conversation | `record` `{ "type": "approval.recorded", "data": { "decision": "approved", "by": "<their name>" } }` — only a real, explicit decision; Core binds it to the artifacts' digests |
+| ran a check | `verify` `{ "checks": [{ "id", "repo_id", "command" }] }` — Core runs it in that repository; or `ci` / `manual` (with `by`) / `agent` results. Never report your own impression as `passed` from a program |
+| opened, updated or merged a PR, committed | `record` `{ "type": "delivery.updated", "data": { "repo_id", "status": "committed|pr_open|merged", "pr" } }` |
+| a noteworthy fact (scope agreed, risk found) | `record` `{ "type": "observation.recorded", "data": { "note": "<= 500 chars" } }` |
 
-Lite tasks move fast: no approval, no separate plan file, no worktree, no subagent
-orchestration. Do not let other workflow skills pull a Lite task into a heavier process.
+Pass `paths` with the directories of the other repositories when they are not next to the home
+repository. Verification output stays on this machine (`.harness/local/logs`); only results and
+digests go into Git.
 
-## Step 4 — Resume
+## 5. Finish
 
-Read `contract.json` and `spec.md`, plus `plan.md` when the task uses one. Resume from
-`lifecycle.status`: draft → finish the spec and obtain any required approval; approved or
-implementing → carry out the plan; verifying → read the latest evidence and any review
-needed to fix failures and re-verify. Load any missing rules or standards needed for the
-current phase.
+When the work stops — done, failed or abandoned — call `finalize` `{ "status": "finished" }`
+(or `failed` / `abandoned`). It observes each repository and writes `output.yaml` from the
+events. Then report: what changed per repository, each acceptance criterion with its evidence,
+what is not verified, and the delivery status. Tell the user to commit `.harness/tasks/<id>/`
+with the code (in the home repository; other repositories only commit their code).
+Never hand-edit `input.yaml`, `output.yaml` or `runs/*.jsonl`.
 
-## Escalate a Lite task (never silently)
+## 6. Resume, retry, backfill
 
-Stop and raise to Strict when, during a Lite task, you find that the change:
-touches a policy path, changes a public interface / data schema / persisted format,
-grows beyond the declared scope, or you cannot judge the risk. Run
-`nexum profile <id> strict --reason "<what you found>"`, complete the new spec sections
-and plan, get approval, then continue. Existing work and evidence are kept but must be
-re-verified under the approved plan. Downgrades are not supported.
+`resume` `{ "task_id", "paths": [...], "host": {...} }` opens a new Run that keeps the earlier
+ones (`retry_of`). It returns the recorded input, artifacts, verification and delivery so far,
+and how each repository matches what is open now — re-read them, then continue the SDD where it
+stopped. Use `"reason": "backfill"` to record a late merge after the home repository already
+merged (on a branch of the home repository: `record delivery.updated`, then `finalize`, then a
+PR with only the task data). To switch SDD, pass the new `sdd` to `resume`.
+
+**`confirmation_required` (engineering source changed).** Tell the user, in plain words, that
+the team's rules changed since the task started (or now come from another repository), show
+both versions from `error.details`, and ask: keep the recorded version, or update. Repeat the
+call with `"confirm": { "engineering": "keep" }` or `"update"`. Never choose for them.
 
 ## Ground rules
 
-- The spec is the contract. If reality contradicts it, update the spec first (and get
-  re-approval for Strict), then the code. Never edit acceptance criteria to fit code that
-  already exists.
-- Evidence comes from `nexum verify`, not from your own summary.
-- Keep spec/plan/review inside the task directory only (not `docs/superpowers/` or elsewhere).
-- If the repository's AGENTS.md / CLAUDE.md lists must-follow rules, read them at task start.
+- Policy hints, `check` findings and approvals are guidance and records, not gates; enforcement
+  belongs to Nexum Coding Harness. Do not present a recorded approval as a sign-off.
+- Never edit acceptance criteria or tests to make verification pass without a real fix.
+- If Core fails (`tool_error`), report the message; do not hand-write task files instead.
