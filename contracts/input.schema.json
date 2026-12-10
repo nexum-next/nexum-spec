@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/input.schema.json",
+  "title": ".harness/tasks/<task_id>/input.yaml",
+  "description": "Initial task input, written once by prepare (or convert) and never rewritten. Later changes (SDD switch, asset update, scope change) are recorded as events in a new Run.",
+  "type": "object",
+  "properties": {
+    "kind": { "const": "nexum.task" },
+    "version": { "const": 1 },
+    "task_id": { "$ref": "common.schema.json#/$defs/task_id" },
+    "created_at": { "$ref": "common.schema.json#/$defs/timestamp" },
+    "requirement": {
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1 },
+        "external_id": { "type": ["string", "null"] },
+        "summary": { "type": ["string", "null"], "description": "Optional short summary the user agreed to commit. Requirement text stays in its own system." }
+      },
+      "required": ["title"],
+      "additionalProperties": false
+    },
+    "home_repo": { "$ref": "common.schema.json#/$defs/repo_id" },
+    "repositories": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "common.schema.json#/$defs/repo_id" },
+          "remote": { "$ref": "common.schema.json#/$defs/remote" },
+          "path": { "type": ["string", "null"], "description": "Path relative to the home repository root as seen at prepare (a hint for matching, never trusted across machines); \".\" for the home repo." },
+          "base_commit": { "type": ["string", "null"] },
+          "branch": { "type": ["string", "null"] }
+        },
+        "required": ["id", "remote", "path", "base_commit"],
+        "additionalProperties": false
+      }
+    },
+    "engineering": { "$ref": "common.schema.json#/$defs/engineering_ref" },
+    "sdd": { "$ref": "common.schema.json#/$defs/sdd" },
+    "converted_from": {
+      "type": ["object", "null"],
+      "description": "Set only by convert: the 0.1.0 .nexum task this task was converted from.",
+      "properties": {
+        "format": { "const": "nexum.task/v1 (.nexum, 0.1.0)" },
+        "id": { "type": "string" },
+        "path": { "type": "string" }
+      },
+      "required": ["format", "id", "path"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["kind", "version", "task_id", "created_at", "requirement", "home_repo", "repositories", "engineering", "sdd"],
+  "additionalProperties": false
+}

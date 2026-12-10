@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/cli/discover.response.schema.json",
+  "title": "discover response result (the envelope's result when ok)",
+  "type": "object",
+  "properties": {
+    "repositories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "../common.schema.json#/$defs/repo_id"
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "root": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "remote": {
+            "$ref": "../common.schema.json#/$defs/remote"
+          },
+          "head": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dirty": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "matched": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "remote",
+          "head",
+          "dirty",
+          "matched"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "engineering": {
+      "type": "object"
+    },
+    "sdd": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "entry": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "name",
+          "entry",
+          "description",
+          "version"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "tasks": {
+      "type": "array"
+    },
+    "invalid": {
+      "type": "array"
+    }
+  },
+  "required": [
+    "repositories",
+    "engineering",
+    "sdd",
+    "tasks",
+    "invalid"
+  ],
+  "additionalProperties": true,
+  "$defs": {
+    "hint": {
+      "type": "object",
+      "properties": {
+        "rule": {
+          "type": "string"
+        },
+        "repo_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "message": {
+          "type": "string"
+        },
+        "require": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "rule",
+        "paths",
+        "message",
+        "require"
+      ],
+      "additionalProperties": true
+    }
+  }
+}

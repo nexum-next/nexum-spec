@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/cli/digest.response.schema.json",
+  "title": "digest response result (the envelope's result when ok)",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string"
+    },
+    "digest": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "kind",
+    "digest"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "hint": {
+      "type": "object",
+      "properties": {
+        "rule": {
+          "type": "string"
+        },
+        "repo_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "message": {
+          "type": "string"
+        },
+        "require": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "rule",
+        "paths",
+        "message",
+        "require"
+      ],
+      "additionalProperties": true
+    }
+  }
+}

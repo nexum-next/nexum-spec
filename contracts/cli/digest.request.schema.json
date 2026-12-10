@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/cli/digest.request.schema.json",
+  "title": "digest request",
+  "description": "Read from --input FILE, --input - (stdin) or --json TEXT.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "cwd": {
+      "type": "string",
+      "description": "Directory the call is about; defaults to the process working directory."
+    },
+    "kind": {
+      "enum": [
+        "file",
+        "spec_contract",
+        "plan"
+      ]
+    },
+    "path": {
+      "type": "string"
+    },
+    "text": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "kind"
+  ],
+  "additionalProperties": false
+}

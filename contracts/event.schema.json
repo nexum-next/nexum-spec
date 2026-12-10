@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/event.schema.json",
+  "title": "One line of .harness/tasks/<task_id>/runs/<run_id>.jsonl",
+  "description": "Run events are the only source of truth (D6). Lines are appended, never edited. Only whitelisted fields are written: identities, states, digests and references, never source code, command output, conversations or credentials.",
+  "type": "object",
+  "properties": {
+    "version": { "const": 1 },
+    "event_id": { "$ref": "common.schema.json#/$defs/event_id" },
+    "task_id": { "$ref": "common.schema.json#/$defs/task_id" },
+    "run_id": { "$ref": "common.schema.json#/$defs/run_id" },
+    "seq": { "type": "integer", "minimum": 1, "description": "Position in the Run, starting at 1." },
+    "type": {
+      "enum": ["run.started", "run.finished", "assets.resolved", "sdd.selected", "artifact.registered", "approval.recorded",
+               "verification.completed", "delivery.updated", "repo.observed", "observation.recorded", "session.linked",
+               "source.confirmed", "task.converted"]
+    },
+    "timestamp": { "$ref": "common.schema.json#/$defs/timestamp" },
+    "source": { "enum": ["core", "agent", "user", "host", "ci", "convert"] },
+    "data": { "type": "object" }
+  },
+  "required": ["version", "event_id", "task_id", "run_id", "seq", "type", "timestamp", "source", "data"],
+  "additionalProperties": false,
+  "allOf": [
+    { "if": { "properties": { "type": { "const": "run.started" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/run_started" } } } },
+    { "if": { "properties": { "type": { "const": "run.finished" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/run_finished" } } } },
+    { "if": { "properties": { "type": { "const": "artifact.registered" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/artifact" } } } },
+    { "if": { "properties": { "type": { "const": "approval.recorded" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/approval" } } } },
+    { "if": { "properties": { "type": { "const": "verification.completed" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/verification" } } } },
+    { "if": { "properties": { "type": { "const": "delivery.updated" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/delivery" } } } },
+    { "if": { "properties": { "type": { "const": "sdd.selected" } } }, "then": { "properties": { "data": { "$ref": "common.schema.json#/$defs/sdd" } } } }
+  ],
+  "$defs": {
+    "run_started": {
+      "type": "object",
+      "properties": {
+        "retry_of": { "type": ["string", "null"], "description": "The Run this one retries or continues." },
+        "reason": { "enum": ["start", "retry", "continue", "backfill", "convert"] },
+        "host": { "oneOf": [{ "$ref": "common.schema.json#/$defs/host" }, { "type": "null" }] },
+        "input_digest": { "$ref": "common.schema.json#/$defs/digest" },
+        "engineering": { "$ref": "common.schema.json#/$defs/engineering_ref" },
+        "sdd": { "$ref": "common.schema.json#/$defs/sdd" },
+        "repositories": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "$ref": "common.schema.json#/$defs/repo_id" },
+              "head": { "type": ["string", "null"] },
+              "matched": { "type": "boolean" }
+            },
+            "required": ["id", "head", "matched"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["retry_of", "reason", "host", "input_digest", "engineering", "sdd", "repositories"],
+      "additionalProperties": false
+    },
+    "run_finished": {
+      "type": "object",
+      "properties": {
+        "status": { "enum": ["finished", "failed", "abandoned"] },
+        "note": { "type": ["string", "null"] }
+      },
+      "required": ["status"],
+      "additionalProperties": false
+    },
+    "artifact": {
+      "type": "object",
+      "properties": {
+        "repo_id": { "$ref": "common.schema.json#/$defs/repo_id" },
+        "path": { "$ref": "common.schema.json#/$defs/relpath" },
+        "title": { "type": "string" },
+        "kind": { "type": ["string", "null"] },
+        "digest": { "$ref": "common.schema.json#/$defs/digest" },
+        "commit": { "type": ["string", "null"], "description": "HEAD when the file is committed unchanged there; null when it has uncommitted changes." }
+      },
+      "required": ["repo_id", "path", "title", "digest", "commit"],
+      "additionalProperties": false
+    },
+    "approval": {
+      "type": "object",
+      "description": "A real user decision taken in the conversation. Bound to the artifact digests at that moment. Informational: Harness/Hub decide whether an approval is valid (D3).",
+      "properties": {
+        "decision": { "enum": ["approved", "changes_requested", "rejected"] },
+        "by": { "type": "string", "minLength": 1 },
+        "note": { "type": ["string", "null"] },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "repo_id": { "$ref": "common.schema.json#/$defs/repo_id" },
+              "path": { "$ref": "common.schema.json#/$defs/relpath" },
+              "digest": { "type": ["string", "null"], "description": "null when the file did not exist." }
+            },
+            "required": ["repo_id", "path", "digest"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["decision", "by", "artifacts"],
+      "additionalProperties": false
+    },
+    "verification": {
+      "type": "object",
+      "properties": {
+        "check_id": { "type": "string", "minLength": 1 },
+        "repo_id": { "$ref": "common.schema.json#/$defs/repo_id" },
+        "check_source": { "enum": ["program", "ci", "manual", "agent"], "description": "Who produced the result: a command Core ran, CI evidence, a person, or the agent's own statement." },
+        "result": { "$ref": "common.schema.json#/$defs/verification_result" },
+        "exit_code": { "type": ["integer", "null"] },
+        "signal": { "type": ["string", "null"] },
+        "duration_ms": { "type": ["integer", "null"] },
+        "command_digest": { "type": ["string", "null"], "description": "Digest of the command line; the command itself is shown in the response only." },
+        "output_digest": { "type": ["string", "null"], "description": "Digest of stdout+stderr. The output stays in .harness/local/logs (not committed)." },
+        "candidate": { "oneOf": [{ "$ref": "common.schema.json#/$defs/candidate" }, { "type": "null" }] },
+        "evidence_url": { "type": ["string", "null"] },
+        "by": { "type": ["string", "null"] },
+        "note": { "type": ["string", "null"] }
+      },
+      "required": ["check_id", "repo_id", "check_source", "result", "candidate"],
+      "additionalProperties": false
+    },
+    "delivery": {
+      "type": "object",
+      "properties": {
+        "repo_id": { "$ref": "common.schema.json#/$defs/repo_id" },
+        "status": { "$ref": "common.schema.json#/$defs/delivery_status" },
+        "pr": { "type": ["string", "null"] },
+        "commit": { "type": ["string", "null"] },
+        "branch": { "type": ["string", "null"] }
+      },
+      "required": ["repo_id", "status"],
+      "additionalProperties": false
+    }
+  }
+}

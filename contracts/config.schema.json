@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/config.schema.json",
+  "title": ".harness/config.yaml",
+  "description": "Optional shared project settings. Sources listed here are trusted (D8): the file is reviewed like any code change. No repository list, home repo, workspace id or local paths.",
+  "type": "object",
+  "properties": {
+    "version": { "const": 1 },
+    "engineering": {
+      "type": "object",
+      "properties": {
+        "repository": { "type": "string", "minLength": 1, "description": "Git URL or path of the team engineering assets (rules/ skills/ sdd/ policy.md policy.yaml)." },
+        "ref": { "type": "string", "minLength": 1, "description": "Branch, tag or commit. Omitted: the source's default branch. Each task resolves it once at prepare (D5)." }
+      },
+      "required": ["repository"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["version"],
+  "additionalProperties": false
+}

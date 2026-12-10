@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/cli/setup.response.schema.json",
+  "title": "setup response result (the envelope's result when ok)",
+  "type": "object",
+  "properties": {
+    "root": {
+      "type": "string"
+    },
+    "config_path": {
+      "type": "string"
+    },
+    "config": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "resolved": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "action"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "written": {
+      "type": "boolean"
+    },
+    "starter_pack": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "root",
+    "config_path",
+    "config",
+    "changes",
+    "written",
+    "starter_pack"
+  ],
+  "additionalProperties": true,
+  "$defs": {
+    "hint": {
+      "type": "object",
+      "properties": {
+        "rule": {
+          "type": "string"
+        },
+        "repo_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "message": {
+          "type": "string"
+        },
+        "require": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "rule",
+        "paths",
+        "message",
+        "require"
+      ],
+      "additionalProperties": true
+    }
+  }
+}

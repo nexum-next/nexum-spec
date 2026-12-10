@@ -1,0 +1,240 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/cli/resume.response.schema.json",
+  "title": "resume response result (the envelope's result when ok)",
+  "type": "object",
+  "properties": {
+    "task_id": {
+      "$ref": "../common.schema.json#/$defs/task_id"
+    },
+    "run_id": {
+      "$ref": "../common.schema.json#/$defs/run_id"
+    },
+    "retry_of": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "runs": {
+      "type": "array"
+    },
+    "input": {
+      "type": "object"
+    },
+    "repositories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "../common.schema.json#/$defs/repo_id"
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "root": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "remote": {
+            "$ref": "../common.schema.json#/$defs/remote"
+          },
+          "head": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dirty": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "matched": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "remote",
+          "head",
+          "dirty",
+          "matched"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "assets": {
+      "type": "object",
+      "properties": {
+        "engineering": {
+          "$ref": "../common.schema.json#/$defs/engineering_ref"
+        },
+        "root": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Local read-only copy of the assets at the recorded version (user cache)."
+        },
+        "baseline": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "policy_md": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "description",
+              "path"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "sdd": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "entry_path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "host_entry": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "policy_hints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hint"
+          }
+        }
+      },
+      "required": [
+        "engineering",
+        "root",
+        "rules",
+        "skills",
+        "sdd",
+        "policy_hints"
+      ],
+      "additionalProperties": true
+    },
+    "artifacts": {
+      "type": "array"
+    },
+    "verification": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "task_id",
+    "run_id",
+    "retry_of",
+    "runs",
+    "input",
+    "repositories",
+    "assets"
+  ],
+  "additionalProperties": true,
+  "$defs": {
+    "hint": {
+      "type": "object",
+      "properties": {
+        "rule": {
+          "type": "string"
+        },
+        "repo_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "message": {
+          "type": "string"
+        },
+        "require": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "rule",
+        "paths",
+        "message",
+        "require"
+      ],
+      "additionalProperties": true
+    }
+  }
+}
