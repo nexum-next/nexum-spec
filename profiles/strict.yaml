@@ -1,0 +1,11 @@
+schema: nexum.profile/v1
+id: strict
+level: 2
+description: Core paths, money/data/auth, cross-module contracts, or anything costly and hard to revert. A human approves what and how before code changes.
+knobs:
+  clarify: deep
+  spec_depth: full
+  plan: file
+  approval: before_code
+  tests: tdd
+  review: independent

@@ -1,0 +1,24 @@
+diff --git a/nexum-pack.yaml b/nexum-pack.yaml
+index 2762b60..14f8aae 100644
+--- a/nexum-pack.yaml
++++ b/nexum-pack.yaml
+@@ -1,6 +1,6 @@
+ schema: nexum.pack/v1
+ id: acme
+-version: 1.0.0
++version: 1.1.0
+ description: Example team pack — API conventions, test naming, money calculation, and a billing policy floor.
+ 
+ profiles:
+diff --git a/standards/billing/money.md b/standards/billing/money.md
+index c569709..2fc740b 100644
+--- a/standards/billing/money.md
++++ b/standards/billing/money.md
+@@ -9,6 +9,7 @@ money, and round only once per invoice.
+   rounding (half up), applied to the invoice subtotal, never per line. Amounts in this
+   calculation are never negative; refunds and credits are separate documents.
+ - A discount is capped at the subtotal: a total is never negative.
++- Discount codes are matched case-insensitively after trimming whitespace (`' save10 '` is `SAVE10`).
+ - Unknown or expired codes are rejected with error code `INVALID_DISCOUNT` and leave the total
+   unchanged; they are never silently ignored.
+ 

@@ -1,0 +1,163 @@
+{
+  "schema": "nexum.evidence/v1",
+  "task": "20261208-10",
+  "manual": {},
+  "runs": [
+    {
+      "at": "2026-12-08T15:26:47.266Z",
+      "tool": "nexum-spec@0.1.0",
+      "result": "pass",
+      "reasons": [],
+      "warnings": [
+        "plan.md steps changed after approval (recorded; no re-approval needed)"
+      ],
+      "candidate": {
+        "head": "4a91c4c9199c069ecacf734a48835149213edc9f",
+        "dirty": true,
+        "worktree_digest": "sha256:887279aa9152a2235644564e683ef794503afa9f6f28f3a89cda43ec65ba75a7",
+        "untracked": 1
+      },
+      "spec_digest": "sha256:e0a6e5d2e0ef664f9e1f003486c4817b76ebb4c901cf93511fce11502dc6b0ca",
+      "profile": "strict",
+      "knobs": {
+        "clarify": "deep",
+        "spec_depth": "full",
+        "plan": "file",
+        "approval": "before_code",
+        "tests": "tdd",
+        "review": "independent"
+      },
+      "commands": [
+        {
+          "id": "lint",
+          "run": "npm run lint",
+          "source": "project",
+          "required": true,
+          "exit_code": 0,
+          "signal": null,
+          "duration_ms": 133,
+          "output_tail": "\n> lint\n> node --check src/server.mjs && node --check src/todos.mjs\n\n"
+        },
+        {
+          "id": "test",
+          "run": "npm test",
+          "source": "project",
+          "required": true,
+          "exit_code": 0,
+          "signal": null,
+          "duration_ms": 164,
+          "output_tail": "\n> test\n> node --test test/*.test.mjs\n\n✔ AC-01 SAVE10 discounts the full subtotal (0.354625ms)\n✔ AC-02 omitted code preserves the subtotal (0.051417ms)\n✔ AC-03 nonmatching codes preserve the subtotal (0.054209ms)\n✔ AC-04 rounds the discounted subtotal once to whole cents (0.063ms)\n✔ AC-05 preserves noneligible subtotals (0.052ms)\n✔ creates and lists todos (0.369375ms)\n✔ AC-01 GET todos returns only completed items in order (0.625458ms)\n✔ AC-02 GET todos returns an empty array when no items are completed (0.055833ms)\n✔ AC-03 GET todos without a query still returns all items (0.123208ms)\n✔ AC-04 GET todos ignores queries that do not enable the done filter (0.183708ms)\nℹ tests 10\nℹ suites 0\nℹ pass 10\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 52.524708\n"
+        }
+      ],
+      "acceptance": [
+        {
+          "id": "AC-01",
+          "status": "pass",
+          "via": [
+            {
+              "kind": "cmd",
+              "ref": "test",
+              "ok": true,
+              "detail": "passed"
+            },
+            {
+              "kind": "test",
+              "ref": "AC-01",
+              "ok": true,
+              "detail": "found in test/invoice.test.mjs, test/todos.test.mjs"
+            }
+          ]
+        },
+        {
+          "id": "AC-02",
+          "status": "pass",
+          "via": [
+            {
+              "kind": "cmd",
+              "ref": "test",
+              "ok": true,
+              "detail": "passed"
+            },
+            {
+              "kind": "test",
+              "ref": "AC-02",
+              "ok": true,
+              "detail": "found in test/invoice.test.mjs, test/todos.test.mjs"
+            }
+          ]
+        },
+        {
+          "id": "AC-03",
+          "status": "pass",
+          "via": [
+            {
+              "kind": "cmd",
+              "ref": "test",
+              "ok": true,
+              "detail": "passed"
+            },
+            {
+              "kind": "test",
+              "ref": "AC-03",
+              "ok": true,
+              "detail": "found in test/invoice.test.mjs, test/todos.test.mjs"
+            }
+          ]
+        },
+        {
+          "id": "AC-04",
+          "status": "pass",
+          "via": [
+            {
+              "kind": "cmd",
+              "ref": "test",
+              "ok": true,
+              "detail": "passed"
+            },
+            {
+              "kind": "test",
+              "ref": "AC-04",
+              "ok": true,
+              "detail": "found in test/invoice.test.mjs, test/todos.test.mjs"
+            }
+          ]
+        },
+        {
+          "id": "AC-05",
+          "status": "pass",
+          "via": [
+            {
+              "kind": "cmd",
+              "ref": "test",
+              "ok": true,
+              "detail": "passed"
+            },
+            {
+              "kind": "test",
+              "ref": "AC-05",
+              "ok": true,
+              "detail": "found in test/invoice.test.mjs"
+            }
+          ]
+        }
+      ],
+      "policy": {
+        "changed_files": [
+          "src/billing/invoice.mjs",
+          "test/invoice.test.mjs"
+        ],
+        "matched": [],
+        "floor": {},
+        "minimum_profile": null
+      },
+      "review": {
+        "required": true,
+        "verdict": "pass"
+      },
+      "approval": {
+        "required": true,
+        "valid": true
+      }
+    }
+  ]
+}

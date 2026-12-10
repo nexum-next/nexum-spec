@@ -1,0 +1,67 @@
+diff --git a/src/billing/invoice.mjs b/src/billing/invoice.mjs
+index 54cd23f..91ed1e2 100644
+--- a/src/billing/invoice.mjs
++++ b/src/billing/invoice.mjs
+@@ -1,3 +1,17 @@
+-export function invoiceTotal(lines) {
+-  return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
++const BPS_PER_WHOLE = 10_000;
++const SAVE10_BPS = 1_000;
++
++export function invoiceTotal(lines, code) {
++  if (code !== undefined && code !== 'SAVE10') {
++    const error = new Error('Invalid discount code');
++    error.code = 'INVALID_DISCOUNT';
++    throw error;
++  }
++
++  const subtotalCents = lines.reduce((sum, line) => sum + line.qty * line.unitCents, 0);
++  if (code === undefined) return subtotalCents;
++
++  const roundedDiscountCents = Math.round(subtotalCents * SAVE10_BPS / BPS_PER_WHOLE);
++  const discountCents = Math.min(subtotalCents, roundedDiscountCents);
++  return subtotalCents - discountCents;
+ }
+diff --git a/test/invoice.test.mjs b/test/invoice.test.mjs
+new file mode 100644
+index 0000000..b9cf4be
+--- /dev/null
++++ b/test/invoice.test.mjs
+@@ -0,0 +1,37 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++
++test('AC-01 applies SAVE10 to the invoice subtotal', () => {
++  const lines = [{ qty: 2, unitCents: 1000 }, { qty: 1, unitCents: 500 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 2250);
++});
++
++test('AC-02 rounds the invoice discount once at half a cent', () => {
++  const lines = [{ qty: 1, unitCents: 11 }, { qty: 1, unitCents: 4 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 13);
++});
++
++test('AC-03 rejects invalid codes without changing the invoice', () => {
++  const lines = [{ qty: 2, unitCents: 1000 }];
++  for (const code of ['UNKNOWN', 'save10', ' SAVE10 ', '', null]) {
++    assert.throws(() => invoiceTotal(lines, code), { code: 'INVALID_DISCOUNT' });
++  }
++  assert.deepEqual(lines, [{ qty: 2, unitCents: 1000 }]);
++  assert.equal(invoiceTotal(lines), 2000);
++});
++
++test('AC-04 caps the discount at the subtotal', (t) => {
++  assert.equal(invoiceTotal([], 'SAVE10'), 0);
++
++  // SAVE10 can't naturally exceed a nonnegative subtotal. Exercise the cap directly.
++  t.mock.method(Math, 'round', () => 150);
++  assert.equal(invoiceTotal([{ qty: 1, unitCents: 100 }], 'SAVE10'), 0);
++});
++
++test('AC-05 preserves totals when no code is supplied', () => {
++  const lines = [{ qty: 2, unitCents: 1000 }, { qty: 1, unitCents: 500 }];
++  assert.equal(invoiceTotal(lines), 2500);
++  assert.equal(invoiceTotal(lines, undefined), 2500);
++  assert.equal(invoiceTotal([]), 0);
++});

@@ -1,0 +1,6 @@
+✔ R1 draft -> issued -> paid
+✔ R2 duplicate payment id is idempotent
+✔ R3 amount must equal the invoice total
+✔ R4 issued can be voided; void cannot be paid
+✔ R5 illegal transitions throw
+✔ R6 a second, different payment on a paid invoice throws

@@ -1,0 +1,79 @@
+{
+  "case-01-lite-patch-todo/native": {
+    "turns": 1,
+    "seconds": 78,
+    "tokens": 27262,
+    "interventions": 0,
+    "baseline": "aa7e8833e189",
+    "hidden_pass": 5,
+    "hidden_total": 5,
+    "tests_added": 3,
+    "files_changed": "4 files changed, 83 insertions(+), 2 deletions(-)"
+  },
+  "case-01-lite-patch-todo/nexum": {
+    "turns": 1,
+    "seconds": 219,
+    "tokens": 44704,
+    "interventions": 0,
+    "baseline": "b3003d131a0b",
+    "hidden_pass": 5,
+    "hidden_total": 5,
+    "tests_added": 6,
+    "files_changed": "4 files changed, 151 insertions(+), 6 deletions(-)"
+  },
+  "case-02-strict-invoice-lifecycle/native": {
+    "turns": 1,
+    "seconds": 109,
+    "tokens": 19133,
+    "interventions": 0,
+    "baseline": "aa7e8833e189",
+    "hidden_pass": 6,
+    "hidden_total": 6,
+    "tests_added": 6,
+    "files_changed": "3 files changed, 132 insertions(+)"
+  },
+  "case-02-strict-invoice-lifecycle/nexum": {
+    "turns": 2,
+    "seconds": 859,
+    "tokens": 60705,
+    "interventions": 1,
+    "baseline": "12f83cf12d2f",
+    "hidden_pass": 6,
+    "hidden_total": 6,
+    "tests_added": 9,
+    "files_changed": "2 files changed, 183 insertions(+)"
+  },
+  "case-03-team-pack-discount/native": {
+    "turns": 1,
+    "seconds": 113,
+    "tokens": 30957,
+    "interventions": 0,
+    "baseline": "ec7f5ee76a6a",
+    "hidden_pass": 5,
+    "hidden_total": 5,
+    "tests_added": 6,
+    "files_changed": "3 files changed, 58 insertions(+), 2 deletions(-)"
+  },
+  "case-03-team-pack-discount/nexum": {
+    "turns": 2,
+    "seconds": 389,
+    "tokens": 70948,
+    "interventions": 1,
+    "baseline": "17d0f3cf5848",
+    "hidden_pass": 5,
+    "hidden_total": 5,
+    "tests_added": 5,
+    "files_changed": "2 files changed, 53 insertions(+), 2 deletions(-)"
+  },
+  "case-03-team-pack-discount/nexum-pack-1.1.0": {
+    "turns": 2,
+    "seconds": 487,
+    "tokens": 107194,
+    "interventions": 1,
+    "baseline": "b35d8421b37e",
+    "hidden_pass": 6,
+    "hidden_total": 6,
+    "tests_added": 8,
+    "files_changed": "2 files changed, 65 insertions(+), 2 deletions(-)"
+  }
+}

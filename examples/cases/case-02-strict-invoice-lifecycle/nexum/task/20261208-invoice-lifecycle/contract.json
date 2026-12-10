@@ -1,0 +1,143 @@
+{
+  "schema": "nexum.task/v1",
+  "identity": {
+    "id": "20261208-invoice-lifecycle",
+    "title": "账单生命周期",
+    "revision": 1,
+    "created_at": "2026-12-08T15:36:25.076Z",
+    "created_by": null,
+    "source": {
+      "type": "chat",
+      "ref": null
+    },
+    "tool": "nexum-spec@0.1.0"
+  },
+  "route": {
+    "decision": "new",
+    "reason": "New invoice lifecycle with payment validation and idempotent callbacks"
+  },
+  "scope": {
+    "paths": [
+      "src/billing/lifecycle.mjs",
+      "test/billing-lifecycle.test.mjs"
+    ],
+    "risk": {
+      "level": "high",
+      "signals": [
+        "Billing code moves money; approve the design before changing it."
+      ]
+    }
+  },
+  "profile": {
+    "id": "strict",
+    "requested": "strict",
+    "overrides": {},
+    "knobs": {
+      "clarify": "deep",
+      "spec_depth": "full",
+      "plan": "file",
+      "approval": "before_code",
+      "tests": "tdd",
+      "review": "independent"
+    },
+    "floor": {
+      "clarify": "deep",
+      "spec_depth": "full",
+      "plan": "file",
+      "approval": "before_code",
+      "tests": "tdd",
+      "review": "independent"
+    },
+    "history": []
+  },
+  "policies": [
+    {
+      "id": "billing-strict",
+      "source": "pack:acme",
+      "minimum_profile": "strict",
+      "require": {},
+      "reason": "Billing code moves money; approve the design before changing it.",
+      "matched_paths": [
+        "src/billing/lifecycle.mjs"
+      ]
+    }
+  ],
+  "capabilities": {
+    "plugin": "nexum-spec@0.1.0",
+    "practices": "builtin",
+    "packs": [
+      {
+        "id": "acme",
+        "ref": "v1.0.0",
+        "commit": "3e35d4ab8366a153a8470fbb42b9a64161d4589e",
+        "version": "1.0.0"
+      }
+    ],
+    "standards": [
+      {
+        "id": "acme:billing/money",
+        "digest": "sha256:d89169b1d3a7135bfeb557281ff265d5d70335a5e604421cf6a82f78513756f5",
+        "injected_at": "2026-12-08T15:36:48.633Z"
+      },
+      {
+        "id": "acme:testing/ac-naming",
+        "digest": "sha256:9b8c543ca85be6aae1ae6e683620d8848c09f98c541b95b86d56a396dba8fe0c",
+        "injected_at": "2026-12-08T15:36:48.633Z"
+      }
+    ]
+  },
+  "approval": {
+    "required": true,
+    "records": [
+      {
+        "by": "dev",
+        "at": "2026-12-08T15:44:59.226Z",
+        "spec_digest": "sha256:c0680e64a6697eaabfbf365932c59238a645ba6ed293446b9dd7f183884480a5",
+        "plan_digest": "sha256:fcd974b34eb3efa841ed9d92591aafa71f63b0ad0bae795d638a0647d4ee778c",
+        "note": null,
+        "kind": "conversation"
+      }
+    ]
+  },
+  "lifecycle": {
+    "status": "done",
+    "base_commit": "12f83cf12d2f10b255cf341e22a56b7df7d5e75d",
+    "history": [
+      {
+        "at": "2026-12-08T15:36:25.082Z",
+        "from": null,
+        "to": "draft",
+        "reason": "created",
+        "by": null
+      },
+      {
+        "at": "2026-12-08T15:44:59.227Z",
+        "from": "draft",
+        "to": "approved",
+        "reason": "approved",
+        "by": "dev"
+      },
+      {
+        "at": "2026-12-08T15:44:59.269Z",
+        "from": "approved",
+        "to": "implementing",
+        "reason": null,
+        "by": null
+      },
+      {
+        "at": "2026-12-08T15:49:28.628Z",
+        "from": "implementing",
+        "to": "verifying",
+        "reason": "verify run",
+        "by": null
+      },
+      {
+        "at": "2026-12-08T15:49:41.016Z",
+        "from": "verifying",
+        "to": "done",
+        "reason": null,
+        "by": null
+      }
+    ]
+  }
+}

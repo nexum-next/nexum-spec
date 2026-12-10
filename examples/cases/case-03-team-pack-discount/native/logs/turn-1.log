@@ -1,0 +1,602 @@
+Reading additional input from stdin...
+OpenAI Codex v0.172.0
+--------
+workdir: <repo>
+model: gpt-6.2-sol
+provider: chatgpt
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: high
+reasoning summaries: none
+session id: <redacted>
+--------
+user
+账单支持折扣码：invoiceTotal(lines, code) 增加可选参数 code，传入 SAVE10 时整单打九折。改 src/billing/invoice.mjs。
+codex
+我先看工程规范、账单实现和现有测试，再加上 `SAVE10` 折扣并验证原有调用不受影响。
+exec
+/bin/zsh -lc 'git status --short' in <repo>
+ succeeded in 0ms:
+exec
+/bin/zsh -lc "rg --files --hidden -g '"'!.git'"' -g 'AGENTS.md' -g '*invoice*' -g 'package.json' -g 'docs/engineering-standards/**'" in <repo>
+ succeeded in 0ms:
+src/billing/invoice.mjs
+AGENTS.md
+package.json
+docs/engineering-standards/rules/no-secrets.md
+docs/engineering-standards/standards/billing/money.md
+docs/engineering-standards/standards/index.yml
+docs/engineering-standards/standards/testing/ac-naming.md
+docs/engineering-standards/standards/api/error-format.md
+docs/engineering-standards/skills/billing-change/SKILL.md
+docs/engineering-standards/skills/api-change/SKILL.md
+
+exec
+/bin/zsh -lc 'cat AGENTS.md docs/engineering-standards/standards/index.yml docs/engineering-standards/rules/no-secrets.md docs/engineering-standards/standards/billing/money.md docs/engineering-standards/standards/testing/ac-naming.md' in <repo>
+ succeeded in 0ms:
+# Engineering standards
+
+Team rules, standards and practices live in `docs/engineering-standards/` (rules/, standards/ with index.yml, skills/). Read the ones that apply before changing code and follow them.
+api:
+  error-format:
+    description: JSON error response shape and HTTP status codes for HTTP handlers
+    applies_to: ["src/**/routes*", "src/server*"]
+testing:
+  ac-naming:
+    description: Name tests after acceptance criteria so verification can trace them
+billing:
+  money:
+    description: How to calculate prices, discounts and invoice totals — integer cents, basis points, single rounding, caps, invalid codes
+    applies_to: ["src/billing/**"]
+# Never commit secrets
+
+- No API keys, tokens, passwords or private URLs in code, tests, specs or evidence.
+- Read secrets from environment variables; document the variable name, never the value.
+# Money is integer cents, rounded once
+
+All amounts are integers in the smallest currency unit (cents). Never use floating point for
+money, and round only once per invoice.
+
+- Field and parameter names end in `Cents` (`unitCents`, `totalCents`, `discountCents`).
+- Percentages are integer basis points (`1000` = 10%), not `0.1`.
+- Compute a percentage of an amount as `Math.round(amountCents * bps / 10000)` — exactly one
+  rounding (half up), applied to the invoice subtotal, never per line. Amounts in this
+  calculation are never negative; refunds and credits are separate documents.
+- A discount is capped at the subtotal: a total is never negative.
+- Unknown or expired codes are rejected with error code `INVALID_DISCOUNT` and leave the total
+  unchanged; they are never silently ignored.
+
+Example:
+```js
+const discountCents = Math.min(subtotalCents, Math.round(subtotalCents * bps / 10000));
+const totalCents = subtotalCents - discountCents;
+```
+
+Not this: `total * 0.9`, or rounding each line before summing.
+
+Why: floating-point and per-line rounding produced off-by-one-cent invoices that finance had
+to correct by hand; silently ignored codes caused customer disputes.
+# Test names carry the AC id
+
+Name each test after the acceptance criterion it proves, e.g. `test("AC-02 rejects empty title", …)`
+or `func TestAC02_RejectsEmptyTitle`. One AC may have several tests; every AC needs at least one.
+
+Why: `nexum verify` traces `test:<name>` mappings to real tests; reviewers can jump from AC to proof.
+
+exec
+/bin/zsh -lc "cat src/billing/invoice.mjs package.json; rg -n 'invoiceTotal|SAVE10|billing-change' --hidden -g '"'!.git'"'" in <repo>
+ succeeded in 0ms:
+export function invoiceTotal(lines) {
+  return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
+}
+{
+  "name": "todo-api-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "lint": "node --check src/server.mjs && node --check src/todos.mjs"
+  }
+}
+src/billing/invoice.mjs:1:export function invoiceTotal(lines) {
+docs/engineering-standards/skills/billing-change/SKILL.md:2:name: billing-change
+
+codex
+我会按仓库的 `billing-change` 指南处理。金额规范要求先汇总，再将折扣额舍入到分，未知码则返回 `INVALID_DISCOUNT` 错误。
+exec
+/bin/zsh -lc 'cat docs/engineering-standards/skills/billing-change/SKILL.md' in <repo>
+ succeeded in 0ms:
+---
+name: billing-change
+description: Acme's procedure for changing invoice, price, discount or payment calculations under src/billing — money rules, the tests finance relies on, and rollback. Use for any task that touches src/billing/**.
+---
+
+# Acme — changing billing calculations
+
+Billing tasks are Strict by policy (`billing-strict`); this skill covers what is specific to
+Acme inside that flow.
+
+1. Inject and follow standard `acme:billing/money` (integer cents, basis points, one rounding,
+   cap at subtotal, `INVALID_DISCOUNT`). Quote the exact rounding rule in the spec's
+   Design & Decisions.
+2. Keep existing signatures working: new parameters are optional and default to today's
+   behaviour, so callers that do not pass them get identical totals.
+3. Tests, named after the ACs (standard `acme:testing/ac-naming`), must include:
+   - an exact-half-cent case that proves the single rounding;
+   - a discount larger than the subtotal (total is 0, never negative);
+   - an unknown code (`INVALID_DISCOUNT`, total unchanged);
+   - the call without the new parameter (unchanged total).
+4. Risks & Rollback names the invoices affected and how to revert (code-only changes revert
+   with the commit; anything persisted needs a data note).
+
+exec
+/bin/zsh -lc "rg --files --hidden -g '"'!.git'"' -g '"'!node_modules'"' && rg -n 'INVALID_|\\.code\\s*=|throw new|AC-0' src test" in <repo>
+ exited 1 in 0ms:
+src/billing/invoice.mjs
+src/server.mjs
+src/todos.mjs
+AGENTS.md
+package.json
+README.md
+docs/engineering-standards/standards/billing/money.md
+docs/engineering-standards/standards/index.yml
+docs/engineering-standards/standards/api/error-format.md
+docs/engineering-standards/standards/testing/ac-naming.md
+docs/engineering-standards/skills/billing-change/SKILL.md
+docs/engineering-standards/skills/api-change/SKILL.md
+docs/engineering-standards/rules/no-secrets.md
+test/todos.test.mjs
+
+exec
+/bin/zsh -lc 'git ls-files && command -v nexum' in <repo>
+ exited 1 in 0ms:
+AGENTS.md
+README.md
+docs/engineering-standards/rules/no-secrets.md
+docs/engineering-standards/skills/api-change/SKILL.md
+docs/engineering-standards/skills/billing-change/SKILL.md
+docs/engineering-standards/standards/api/error-format.md
+docs/engineering-standards/standards/billing/money.md
+docs/engineering-standards/standards/index.yml
+docs/engineering-standards/standards/testing/ac-naming.md
+package.json
+src/billing/invoice.mjs
+src/server.mjs
+src/todos.mjs
+test/todos.test.mjs
+
+exec
+/bin/zsh -lc 'ls -la && cat README.md test/todos.test.mjs' in <repo>
+exec
+/bin/zsh -lc "rg -n 'billing-strict|Design & Decisions|Risks & Rollback|nexum' --hidden -g '"'!.git'"'" in <repo>
+ succeeded in 0ms:
+total 24
+drwxr-xr-x@  9 user  wheel  288 Dec  8 23:37 .
+drwxr-xr-x@  9 user  wheel  288 Dec  8 23:37 ..
+drwxr-xr-x@ 12 user  wheel  384 Dec  8 23:37 .git
+-rw-r--r--@  1 user  wheel  208 Dec  8 23:37 AGENTS.md
+-rw-r--r--@  1 user  wheel  200 Dec  8 23:37 README.md
+drwxr-xr-x@  3 user  wheel   96 Dec  8 23:37 docs
+-rw-r--r--@  1 user  wheel  207 Dec  8 23:37 package.json
+drwxr-xr-x@  5 user  wheel  160 Dec  8 23:37 src
+drwxr-xr-x@  3 user  wheel   96 Dec  8 23:37 test
+# todo-api (Nexum Spec example)
+
+A tiny Node API used by `examples/try-it.sh`. `src/billing/**` is covered by the example team
+pack's `billing-strict` policy, so any change there is routed to Strict.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createTodo, listTodos } from '../src/todos.mjs';
+
+test('creates and lists todos', () => {
+  const t = createTodo('write spec');
+  assert.equal(t.done, false);
+  assert.ok(listTodos().some((x) => x.id === t.id));
+});
+
+ succeeded in 0ms:
+README.md:4:pack's `billing-strict` policy, so any change there is routed to Strict.
+docs/engineering-standards/skills/billing-change/SKILL.md:8:Billing tasks are Strict by policy (`billing-strict`); this skill covers what is specific to
+docs/engineering-standards/skills/billing-change/SKILL.md:13:   Design & Decisions.
+docs/engineering-standards/skills/billing-change/SKILL.md:21:4. Risks & Rollback names the invoices affected and how to revert (code-only changes revert
+docs/engineering-standards/standards/testing/ac-naming.md:6:Why: `nexum verify` traces `test:<name>` mappings to real tests; reviewers can jump from AC to proof.
+
+exec
+/bin/zsh -lc 'node --version && npm --version' in <repo>
+ succeeded in 0ms:
+v25.2.1
+11.6.2
+
+apply patch
+patch: completed
+<repo>/docs/billing/save10.md
+<repo>/test/invoice.test.mjs
+diff --git a/docs/billing/save10.md b/docs/billing/save10.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..9d0b6f96432b6d7ac8e94349467944c45dc40bf3
+--- /dev/null
++++ b/docs/billing/save10.md
+@@ -0,0 +1,13 @@
++# SAVE10 invoice discount
++
++## Design & Decisions
++
++- AC-01 applies a 10% discount (1,000 basis points) to the entire invoice for the exact code `SAVE10`.
++- AC-02 computes the discount as `Math.round(amountCents * bps / 10000)`. Round half up exactly once on the invoice subtotal, never per line.
++- AC-03 caps the discount at the subtotal so the amount due never falls below zero. Since `SAVE10` cannot exceed a nonnegative subtotal, the cap test simulates an oversized calculated discount.
++- AC-04 rejects any other supplied code with `INVALID_DISCOUNT` and leaves the undiscounted total unchanged.
++- AC-05 preserves the original total if the code is omitted or `undefined`.
++
++## Risks & Rollback
++
++Invoices calculated with `SAVE10` receive a lower amount due. Invoices without a code are unaffected. The calculation does not persist any data, so reverting the change restores the previous behavior without a data migration.
+diff --git a/test/invoice.test.mjs b/test/invoice.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..d8b6d25cc16bbb594e3316d25c68b1e42498487a
+--- /dev/null
++++ b/test/invoice.test.mjs
+@@ -0,0 +1,33 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++
++const lines = [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 750 }];
++
++test('AC-01 SAVE10 takes 10 percent off the invoice subtotal', () => {
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 900);
++});
++
++test('AC-02 rounds a half-cent discount up once after summing the lines', () => {
++  const fiveCents = [{ qty: 2, unitCents: 2 }, { qty: 1, unitCents: 1 }];
++  assert.equal(invoiceTotal(fiveCents, 'SAVE10'), 4);
++});
++
++test('AC-03 caps a simulated oversized discount at the subtotal', (t) => {
++  t.mock.method(Math, 'round', () => 1_001);
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 0);
++});
++
++test('AC-03 leaves an empty invoice at zero', () => {
++  assert.equal(invoiceTotal([], 'SAVE10'), 0);
++});
++
++test('AC-04 rejects an unknown code without changing the original total', () => {
++  assert.throws(() => invoiceTotal(lines, 'UNKNOWN'), { code: 'INVALID_DISCOUNT' });
++  assert.equal(invoiceTotal(lines), 1_000);
++});
++
++test('AC-05 preserves the subtotal when the code is omitted or undefined', () => {
++  assert.equal(invoiceTotal(lines), 1_000);
++  assert.equal(invoiceTotal(lines, undefined), 1_000);
++});
+
+exec
+/bin/zsh -lc 'node --test test/invoice.test.mjs' in <repo>
+ exited 1 in 0ms:
+✖ AC-01 SAVE10 takes 10 percent off the invoice subtotal (0.660292ms)
+✖ AC-02 rounds a half-cent discount up once after summing the lines (0.086542ms)
+✖ AC-03 caps a simulated oversized discount at the subtotal (0.173792ms)
+✔ AC-03 leaves an empty invoice at zero (0.063667ms)
+✖ AC-04 rejects an unknown code without changing the original total (0.374125ms)
+✔ AC-05 preserves the subtotal when the code is omitted or undefined (0.056ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 2
+ℹ fail 4
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 44.585666
+
+✖ failing tests:
+
+test at test/invoice.test.mjs:7:1
+✖ AC-01 SAVE10 takes 10 percent off the invoice subtotal (0.660292ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1000 !== 900
+  
+      at TestContext.<anonymous> (file://<repo>/test/invoice.test.mjs:8:10)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.start (node:internal/test_runner/test:1003:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1000,
+    expected: 900,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/invoice.test.mjs:11:1
+✖ AC-02 rounds a half-cent discount up once after summing the lines (0.086542ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  5 !== 4
+  
+      at TestContext.<anonymous> (file://<repo>/test/invoice.test.mjs:13:10)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 5,
+    expected: 4,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/invoice.test.mjs:16:1
+✖ AC-03 caps a simulated oversized discount at the subtotal (0.173792ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1000 !== 0
+  
+      at TestContext.<anonymous> (file://<repo>/test/invoice.test.mjs:18:10)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1000,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/invoice.test.mjs:25:1
+✖ AC-04 rejects an unknown code without changing the original total (0.374125ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception.
+      at TestContext.<anonymous> (file://<repo>/test/invoice.test.mjs:26:10)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: { code: 'INVALID_DISCOUNT' },
+    operator: 'throws',
+    diff: 'simple'
+  }
+
+apply patch
+patch: completed
+<repo>/src/billing/invoice.mjs
+diff --git a/docs/billing/save10.md b/docs/billing/save10.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..9d0b6f96432b6d7ac8e94349467944c45dc40bf3
+--- /dev/null
++++ b/docs/billing/save10.md
+@@ -0,0 +1,13 @@
++# SAVE10 invoice discount
++
++## Design & Decisions
++
++- AC-01 applies a 10% discount (1,000 basis points) to the entire invoice for the exact code `SAVE10`.
++- AC-02 computes the discount as `Math.round(amountCents * bps / 10000)`. Round half up exactly once on the invoice subtotal, never per line.
++- AC-03 caps the discount at the subtotal so the amount due never falls below zero. Since `SAVE10` cannot exceed a nonnegative subtotal, the cap test simulates an oversized calculated discount.
++- AC-04 rejects any other supplied code with `INVALID_DISCOUNT` and leaves the undiscounted total unchanged.
++- AC-05 preserves the original total if the code is omitted or `undefined`.
++
++## Risks & Rollback
++
++Invoices calculated with `SAVE10` receive a lower amount due. Invoices without a code are unaffected. The calculation does not persist any data, so reverting the change restores the previous behavior without a data migration.
+diff --git a/src/billing/invoice.mjs b/src/billing/invoice.mjs
+index 54cd23f5e090d0da87aa66dcea81059623a2d3d1..3b34cddec9d1b390ecbdf5328affff582652c437
+--- a/src/billing/invoice.mjs
++++ b/src/billing/invoice.mjs
+@@ -1,3 +1,13 @@
+-export function invoiceTotal(lines) {
+-  return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
++const SAVE10_BPS = 1_000;
++
++export function invoiceTotal(lines, code = undefined) {
++  if (code !== undefined && code !== 'SAVE10') {
++    throw Object.assign(new Error('Invalid discount code'), { code: 'INVALID_DISCOUNT' });
++  }
++
++  const subtotalCents = lines.reduce((sumCents, line) => sumCents + line.qty * line.unitCents, 0);
++  if (code === undefined) return subtotalCents;
++
++  const discountCents = Math.min(subtotalCents, Math.round(subtotalCents * SAVE10_BPS / 10_000));
++  return subtotalCents - discountCents;
+ }
+diff --git a/test/invoice.test.mjs b/test/invoice.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..d8b6d25cc16bbb594e3316d25c68b1e42498487a
+--- /dev/null
++++ b/test/invoice.test.mjs
+@@ -0,0 +1,33 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++
++const lines = [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 750 }];
++
++test('AC-01 SAVE10 takes 10 percent off the invoice subtotal', () => {
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 900);
++});
++
++test('AC-02 rounds a half-cent discount up once after summing the lines', () => {
++  const fiveCents = [{ qty: 2, unitCents: 2 }, { qty: 1, unitCents: 1 }];
++  assert.equal(invoiceTotal(fiveCents, 'SAVE10'), 4);
++});
++
++test('AC-03 caps a simulated oversized discount at the subtotal', (t) => {
++  t.mock.method(Math, 'round', () => 1_001);
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 0);
++});
++
++test('AC-03 leaves an empty invoice at zero', () => {
++  assert.equal(invoiceTotal([], 'SAVE10'), 0);
++});
++
++test('AC-04 rejects an unknown code without changing the original total', () => {
++  assert.throws(() => invoiceTotal(lines, 'UNKNOWN'), { code: 'INVALID_DISCOUNT' });
++  assert.equal(invoiceTotal(lines), 1_000);
++});
++
++test('AC-05 preserves the subtotal when the code is omitted or undefined', () => {
++  assert.equal(invoiceTotal(lines), 1_000);
++  assert.equal(invoiceTotal(lines, undefined), 1_000);
++});
+
+exec
+/bin/zsh -lc 'git diff --check && git status --short && git diff -- src/billing/invoice.mjs' in <repo>
+ succeeded in 0ms:
+ M src/billing/invoice.mjs
+?? docs/billing/
+?? test/invoice.test.mjs
+diff --git a/src/billing/invoice.mjs b/src/billing/invoice.mjs
+index 54cd23f..3b34cdd 100644
+--- a/src/billing/invoice.mjs
++++ b/src/billing/invoice.mjs
+@@ -1,3 +1,13 @@
+-export function invoiceTotal(lines) {
+-  return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
++const SAVE10_BPS = 1_000;
++
++export function invoiceTotal(lines, code = undefined) {
++  if (code !== undefined && code !== 'SAVE10') {
++    throw Object.assign(new Error('Invalid discount code'), { code: 'INVALID_DISCOUNT' });
++  }
++
++  const subtotalCents = lines.reduce((sumCents, line) => sumCents + line.qty * line.unitCents, 0);
++  if (code === undefined) return subtotalCents;
++
++  const discountCents = Math.min(subtotalCents, Math.round(subtotalCents * SAVE10_BPS / 10_000));
++  return subtotalCents - discountCents;
+ }
+
+exec
+/bin/zsh -lc 'npm run lint && node --check src/billing/invoice.mjs' in <repo>
+exec
+/bin/zsh -lc 'npm test' in <repo>
+ succeeded in 31ms:
+
+> test
+> node --test test/*.test.mjs
+
+✔ AC-01 SAVE10 takes 10 percent off the invoice subtotal (0.362042ms)
+✔ AC-02 rounds a half-cent discount up once after summing the lines (0.053375ms)
+✔ AC-03 caps a simulated oversized discount at the subtotal (0.181041ms)
+✔ AC-03 leaves an empty invoice at zero (0.039583ms)
+✔ AC-04 rejects an unknown code without changing the original total (0.264792ms)
+✔ AC-05 preserves the subtotal when the code is omitted or undefined (0.087084ms)
+✔ creates and lists todos (0.33825ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 45.2825
+
+ succeeded in 43ms:
+
+> lint
+> node --check src/server.mjs && node --check src/todos.mjs
+
+
+apply patch
+patch: completed
+<repo>/docs/billing/save10.md
+diff --git a/docs/billing/save10.md b/docs/billing/save10.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..85742d54c608025e212fe781ac8d5cf85927e613
+--- /dev/null
++++ b/docs/billing/save10.md
+@@ -0,0 +1,13 @@
++# SAVE10 invoice discount
++
++## Design & Decisions
++
++- AC-01 applies a 10% discount (1,000 basis points) to the entire invoice for the exact code `SAVE10`.
++- AC-02 computes the discount as `Math.round(amountCents * bps / 10000)`. Round half up exactly once on the invoice subtotal, never per line.
++- AC-03 caps the discount at the subtotal so the amount due never falls below zero. Since `SAVE10` cannot exceed a nonnegative subtotal, the cap test simulates an oversized calculated discount.
++- AC-04 rejects any other supplied code with `INVALID_DISCOUNT` and leaves the undiscounted total unchanged.
++- AC-05 preserves the original total if the code is omitted or `undefined`.
++
++## Risks & Rollback
++
++The amount due changes for invoices using `SAVE10` whose rounded discount is at least one cent. Requests with other supplied codes are rejected. Invoices without a code are unaffected. The calculation does not persist any data, so reverting the change restores the previous behavior without a data migration.
+diff --git a/src/billing/invoice.mjs b/src/billing/invoice.mjs
+index 54cd23f5e090d0da87aa66dcea81059623a2d3d1..3b34cddec9d1b390ecbdf5328affff582652c437
+--- a/src/billing/invoice.mjs
++++ b/src/billing/invoice.mjs
+@@ -1,3 +1,13 @@
+-export function invoiceTotal(lines) {
+-  return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
++const SAVE10_BPS = 1_000;
++
++export function invoiceTotal(lines, code = undefined) {
++  if (code !== undefined && code !== 'SAVE10') {
++    throw Object.assign(new Error('Invalid discount code'), { code: 'INVALID_DISCOUNT' });
++  }
++
++  const subtotalCents = lines.reduce((sumCents, line) => sumCents + line.qty * line.unitCents, 0);
++  if (code === undefined) return subtotalCents;
++
++  const discountCents = Math.min(subtotalCents, Math.round(subtotalCents * SAVE10_BPS / 10_000));
++  return subtotalCents - discountCents;
+ }
+diff --git a/test/invoice.test.mjs b/test/invoice.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..d8b6d25cc16bbb594e3316d25c68b1e42498487a
+--- /dev/null
++++ b/test/invoice.test.mjs
+@@ -0,0 +1,33 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++
++const lines = [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 750 }];
++
++test('AC-01 SAVE10 takes 10 percent off the invoice subtotal', () => {
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 900);
++});
++
++test('AC-02 rounds a half-cent discount up once after summing the lines', () => {
++  const fiveCents = [{ qty: 2, unitCents: 2 }, { qty: 1, unitCents: 1 }];
++  assert.equal(invoiceTotal(fiveCents, 'SAVE10'), 4);
++});
++
++test('AC-03 caps a simulated oversized discount at the subtotal', (t) => {
++  t.mock.method(Math, 'round', () => 1_001);
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 0);
++});
++
++test('AC-03 leaves an empty invoice at zero', () => {
++  assert.equal(invoiceTotal([], 'SAVE10'), 0);
++});
++
++test('AC-04 rejects an unknown code without changing the original total', () => {
++  assert.throws(() => invoiceTotal(lines, 'UNKNOWN'), { code: 'INVALID_DISCOUNT' });
++  assert.equal(invoiceTotal(lines), 1_000);
++});
++
++test('AC-05 preserves the subtotal when the code is omitted or undefined', () => {
++  assert.equal(invoiceTotal(lines), 1_000);
++  assert.equal(invoiceTotal(lines, undefined), 1_000);
++});
+
+codex
+已在 `src/billing/invoice.mjs` 加入可选参数 `code`。传入 `SAVE10` 时，先汇总整单，再计算 10% 的折扣额并四舍五入到分。不传折扣码时总额不变，传入未知码会抛出 `INVALID_DISCOUNT`。
+
+7 项测试全部通过，语法检查通过。
+tokens used
+30,957
+已在 `src/billing/invoice.mjs` 加入可选参数 `code`。传入 `SAVE10` 时，先汇总整单，再计算 10% 的折扣额并四舍五入到分。不传折扣码时总额不变，传入未知码会抛出 `INVALID_DISCOUNT`。
+
+7 项测试全部通过，语法检查通过。

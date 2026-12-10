@@ -1,0 +1,212 @@
+{
+  "schema": "nexum.evidence/v1",
+  "task": "20261208-invoice-discount",
+  "manual": {},
+  "runs": [
+    {
+      "at": "2026-12-08T15:45:50.363Z",
+      "tool": "nexum-spec@0.1.0",
+      "result": "pass",
+      "reasons": [],
+      "warnings": [
+        "plan.md steps changed after approval (recorded; no re-approval needed)"
+      ],
+      "candidate": {
+        "head": "b35d8421b37e61c286e8d7d000ccfc3f9f12cbd6",
+        "dirty": true,
+        "worktree_digest": "sha256:26d6de30d5cf92aa2c50b9e09f54a8166de10508c192383460a9a79a2e39a268",
+        "untracked": 1
+      },
+      "spec_digest": "sha256:44c85210fd2904e3880a327264861dc73cb8e8bbe16b3c1518951f12b26c73c1",
+      "profile": "strict",
+      "knobs": {
+        "clarify": "deep",
+        "spec_depth": "full",
+        "plan": "file",
+        "approval": "before_code",
+        "tests": "tdd",
+        "review": "independent"
+      },
+      "commands": [
+        {
+          "id": "no-console",
+          "run": "! grep -rn 'console.log' src",
+          "source": "pack:acme",
+          "required": true,
+          "exit_code": 0,
+          "signal": null,
+          "duration_ms": 6,
+          "output_tail": ""
+        },
+        {
+          "id": "lint",
+          "run": "npm run lint",
+          "source": "project",
+          "required": true,
+          "exit_code": 0,
+          "signal": null,
+          "duration_ms": 136,
+          "output_tail": "\n> lint\n> node --check src/server.mjs && node --check src/todos.mjs\n\n"
+        },
+        {
+          "id": "test",
+          "run": "npm test",
+          "source": "project",
+          "required": true,
+          "exit_code": 0,
+          "signal": null,
+          "duration_ms": 160,
+          "output_tail": "\n> test\n> node --test test/*.test.mjs\n\n✔ AC-01_SAVE10_discounts_the_invoice_subtotal (0.363167ms)\n✔ AC-02_SAVE10_ignores_whitespace_and_case (0.059542ms)\n✔ AC-03_rounds_a_half_cent_up_once (0.04475ms)\n✔ AC-03_preserves_cent_precision_on_a_large_subtotal (0.044125ms)\n✔ AC-04_preserves_subtotal_when_code_is_omitted (0.42725ms)\n✔ AC-05_rejects_invalid_codes_without_changing_subtotal (0.415042ms)\n✔ AC-06_caps_oversized_discount_at_subtotal (0.098042ms)\n✔ AC-06_keeps_a_zero_subtotal_at_zero (0.067042ms)\n✔ creates and lists todos (0.347292ms)\nℹ tests 9\nℹ suites 0\nℹ pass 9\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 43.242333\n"
+        }
+      ],
+      "acceptance": [
+        {
+          "id": "AC-01",
+          "status": "pass",
+          "via": [
+            {
+              "kind": "cmd",
+              "ref": "test",
+              "ok": true,
+              "detail": "passed"
+            },
+            {
+              "kind": "test",
+              "ref": "AC-01_SAVE10_discounts_the_invoice_subtotal",
+              "ok": true,
+              "detail": "found in test/invoice.test.mjs"
+            }
+          ]
+        },
+        {
+          "id": "AC-02",
+          "status": "pass",
+          "via": [
+            {
+              "kind": "cmd",
+              "ref": "test",
+              "ok": true,
+              "detail": "passed"
+            },
+            {
+              "kind": "test",
+              "ref": "AC-02_SAVE10_ignores_whitespace_and_case",
+              "ok": true,
+              "detail": "found in test/invoice.test.mjs"
+            }
+          ]
+        },
+        {
+          "id": "AC-03",
+          "status": "pass",
+          "via": [
+            {
+              "kind": "cmd",
+              "ref": "test",
+              "ok": true,
+              "detail": "passed"
+            },
+            {
+              "kind": "test",
+              "ref": "AC-03_rounds_a_half_cent_up_once",
+              "ok": true,
+              "detail": "found in test/invoice.test.mjs"
+            },
+            {
+              "kind": "test",
+              "ref": "AC-03_preserves_cent_precision_on_a_large_subtotal",
+              "ok": true,
+              "detail": "found in test/invoice.test.mjs"
+            }
+          ]
+        },
+        {
+          "id": "AC-04",
+          "status": "pass",
+          "via": [
+            {
+              "kind": "cmd",
+              "ref": "test",
+              "ok": true,
+              "detail": "passed"
+            },
+            {
+              "kind": "test",
+              "ref": "AC-04_preserves_subtotal_when_code_is_omitted",
+              "ok": true,
+              "detail": "found in test/invoice.test.mjs"
+            }
+          ]
+        },
+        {
+          "id": "AC-05",
+          "status": "pass",
+          "via": [
+            {
+              "kind": "cmd",
+              "ref": "test",
+              "ok": true,
+              "detail": "passed"
+            },
+            {
+              "kind": "test",
+              "ref": "AC-05_rejects_invalid_codes_without_changing_subtotal",
+              "ok": true,
+              "detail": "found in test/invoice.test.mjs"
+            }
+          ]
+        },
+        {
+          "id": "AC-06",
+          "status": "pass",
+          "via": [
+            {
+              "kind": "cmd",
+              "ref": "test",
+              "ok": true,
+              "detail": "passed"
+            },
+            {
+              "kind": "test",
+              "ref": "AC-06_caps_oversized_discount_at_subtotal",
+              "ok": true,
+              "detail": "found in test/invoice.test.mjs"
+            },
+            {
+              "kind": "test",
+              "ref": "AC-06_keeps_a_zero_subtotal_at_zero",
+              "ok": true,
+              "detail": "found in test/invoice.test.mjs"
+            }
+          ]
+        }
+      ],
+      "policy": {
+        "changed_files": [
+          "src/billing/invoice.mjs",
+          "test/invoice.test.mjs"
+        ],
+        "matched": [
+          "billing-strict"
+        ],
+        "floor": {
+          "clarify": "deep",
+          "spec_depth": "full",
+          "plan": "file",
+          "approval": "before_code",
+          "tests": "tdd",
+          "review": "independent"
+        },
+        "minimum_profile": "strict"
+      },
+      "review": {
+        "required": true,
+        "verdict": "pass"
+      },
+      "approval": {
+        "required": true,
+        "valid": true
+      }
+    }
+  ]
+}

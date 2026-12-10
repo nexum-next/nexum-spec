@@ -1,0 +1,143 @@
+{
+  "schema": "nexum.task/v1",
+  "identity": {
+    "id": "20261208-invoice-discount",
+    "title": "账单支持 SAVE10 折扣码",
+    "revision": 1,
+    "created_at": "2026-12-08T15:38:42.173Z",
+    "created_by": null,
+    "source": {
+      "type": "chat",
+      "ref": null
+    },
+    "tool": "nexum-spec@0.1.0"
+  },
+  "route": {
+    "decision": "new",
+    "reason": "New invoice discount behavior on the billing-strict path"
+  },
+  "scope": {
+    "paths": [
+      "src/billing/invoice.mjs",
+      "test/invoice.test.mjs"
+    ],
+    "risk": {
+      "level": "high",
+      "signals": [
+        "Billing code moves money; approve the design before changing it."
+      ]
+    }
+  },
+  "profile": {
+    "id": "strict",
+    "requested": "strict",
+    "overrides": {},
+    "knobs": {
+      "clarify": "deep",
+      "spec_depth": "full",
+      "plan": "file",
+      "approval": "before_code",
+      "tests": "tdd",
+      "review": "independent"
+    },
+    "floor": {
+      "clarify": "deep",
+      "spec_depth": "full",
+      "plan": "file",
+      "approval": "before_code",
+      "tests": "tdd",
+      "review": "independent"
+    },
+    "history": []
+  },
+  "policies": [
+    {
+      "id": "billing-strict",
+      "source": "pack:acme",
+      "minimum_profile": "strict",
+      "require": {},
+      "reason": "Billing code moves money; approve the design before changing it.",
+      "matched_paths": [
+        "src/billing/invoice.mjs"
+      ]
+    }
+  ],
+  "capabilities": {
+    "plugin": "nexum-spec@0.1.0",
+    "practices": "builtin",
+    "packs": [
+      {
+        "id": "acme",
+        "ref": "v1.1.0",
+        "commit": "052bac76ee61cdb4c5025bdcb63d175d773a9ef1",
+        "version": "1.1.0"
+      }
+    ],
+    "standards": [
+      {
+        "id": "acme:billing/money",
+        "digest": "sha256:b93ec969254f40e6f5398255dfd7b7e0048c506b16072ccfd026e84354b0df93",
+        "injected_at": "2026-12-08T15:39:02.084Z"
+      },
+      {
+        "id": "acme:testing/ac-naming",
+        "digest": "sha256:9b8c543ca85be6aae1ae6e683620d8848c09f98c541b95b86d56a396dba8fe0c",
+        "injected_at": "2026-12-08T15:39:02.085Z"
+      }
+    ]
+  },
+  "approval": {
+    "required": true,
+    "records": [
+      {
+        "by": "dev",
+        "at": "2026-12-08T15:41:22.128Z",
+        "spec_digest": "sha256:44c85210fd2904e3880a327264861dc73cb8e8bbe16b3c1518951f12b26c73c1",
+        "plan_digest": "sha256:6f5a3f7b7d6cce477c155dadb059173f6a7b1ffe8efefb15f72f396f62161232",
+        "note": null,
+        "kind": "conversation"
+      }
+    ]
+  },
+  "lifecycle": {
+    "status": "done",
+    "base_commit": "b35d8421b37e61c286e8d7d000ccfc3f9f12cbd6",
+    "history": [
+      {
+        "at": "2026-12-08T15:38:42.180Z",
+        "from": null,
+        "to": "draft",
+        "reason": "created",
+        "by": null
+      },
+      {
+        "at": "2026-12-08T15:41:22.129Z",
+        "from": "draft",
+        "to": "approved",
+        "reason": "approved",
+        "by": "dev"
+      },
+      {
+        "at": "2026-12-08T15:41:22.167Z",
+        "from": "approved",
+        "to": "implementing",
+        "reason": null,
+        "by": null
+      },
+      {
+        "at": "2026-12-08T15:45:50.364Z",
+        "from": "implementing",
+        "to": "verifying",
+        "reason": "verify run",
+        "by": null
+      },
+      {
+        "at": "2026-12-08T15:45:56.824Z",
+        "from": "verifying",
+        "to": "done",
+        "reason": null,
+        "by": null
+      }
+    ]
+  }
+}

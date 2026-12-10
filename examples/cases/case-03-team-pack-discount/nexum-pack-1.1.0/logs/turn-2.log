@@ -1,0 +1,2206 @@
+OpenAI Codex v0.172.0
+--------
+workdir: <repo>
+model: gpt-6.2-sol
+provider: chatgpt
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: high
+reasoning summaries: none
+session id: <redacted>
+--------
+user
+同意你的方案（批准人：dev），请按方案完成；过程中有不确定的地方按你的推荐处理。
+codex
+我会登记 dev 的批准，按 `nexum-implement` 先写测试再改代码，随后用 `nexum-review` 和 `nexum-verify` 完成独立评审与验证。
+exec
+/bin/zsh -lc "cat '<nexum-spec-plugin>/skills/nexum-implement/SKILL.md' '<nexum-spec-plugin>/skills/nexum-review/SKILL.md' '<nexum-spec-plugin>/skills/nexum-verify/SKILL.md'" in <repo>
+ succeeded in 0ms:
+---
+name: nexum-implement
+description: Implement a Nexum Spec task according to its approved contract and knobs — inline or file plan, test strategy (affected, ac_traced, tdd), debugging discipline, scope control and escalation. Use once the task is in the implementing state.
+---
+
+# Nexum Spec — implement
+
+`nexum` = `node <plugin>/scripts/nexum.mjs` (two directories above this SKILL.md).
+
+Before touching business code: `nexum status <id> implementing`. For tasks that require
+approval this fails until a valid approval exists — that is intended; do not work around it.
+
+Re-read the contract, spec.md, plan.md (if any), injected standards and must-follow rules.
+
+## Execute
+
+- Follow the plan in order; tick `[x]` in plan.md (or the spec's Plan section) as steps finish.
+- Stay inside the declared scope. Every changed line should trace to an AC or a plan step.
+- Prefer existing patterns noted in Current State over new abstractions.
+- Run the relevant project checks after each step, not only at the end.
+
+## Tests by knob
+
+- `affected`: run and, where reasonable, extend the tests around what you changed.
+- `ac_traced`: every AC gets a test or command that proves it; name tests after the AC id.
+- `tdd`: for each behaviour step, write the test first, run it and **see it fail for the
+  expected reason**, then implement until it passes, then refactor. If `practices` is
+  `superpowers` and `superpowers:test-driven-development` is available, use it.
+  Do not write tests that pass trivially (no assertions, skipped, or asserting the mock).
+
+## When something fails
+
+Find the root cause before changing code: reproduce, read the actual error, form one
+hypothesis, test it with the smallest change. If `superpowers:systematic-debugging` is
+available and `practices` is `superpowers`, use it. After three failed fix attempts on the
+same problem, stop and discuss with the user instead of piling on patches.
+
+## Drift and escalation
+
+- Spec turns out wrong → stop, update spec.md (nexum-specify), get re-approval if required,
+  then continue. Never edit ACs to match code.
+- A test or behaviour exists that the spec does not mention → decide: real requirement (add
+  it to the spec) or mistake (remove it). Don't leave it implicit.
+- Lite task reveals risk (policy path, public interface/schema change, scope growth, or you
+  cannot judge) → `nexum profile <id> strict --reason "..."` and follow the Strict path.
+- Blocked by missing access, tool or decision → `nexum status <id> blocked --reason "..."`
+  and tell the user exactly what is needed.
+
+## Finish
+
+When the plan is complete, hand over to **nexum-review** (if `review=independent`) and then
+**nexum-verify**. Do not claim completion before verify passes.
+---
+name: nexum-review
+description: Independent read-only review of a Nexum Spec task's implementation against its contract, producing review.md with a pass / fail / cannot_verify verdict. Use when a task's review knob is "independent" (Strict), or when the user asks for a review of a task.
+---
+
+# Nexum Spec — independent review
+
+The review must be independent of the implementation context and must not modify the
+working tree.
+
+## How to run it
+
+- If the host supports subagents (e.g. Claude Code's Task tool, Codex subagents), dispatch a
+  fresh reviewer with only: the task's spec.md, plan.md, injected standards, must-follow
+  rules, and the diff since `lifecycle.base_commit` (`git diff <base_commit>` plus untracked
+  files). Tell it to read code but never edit files.
+- If `practices` is `superpowers` and `superpowers:requesting-code-review` is available, you
+  may use it, but the result must still be written to this task's review.md in the format
+  below.
+- Without subagents, review it yourself in a separate pass: re-read the spec first, then the
+  diff, as if someone else wrote it.
+
+## What to check
+
+1. **Spec compliance** — for each AC: implemented? tested as mapped? Anything built that the
+   spec does not ask for (scope creep)? Any spec item silently dropped?
+2. **Design conformance** — matches Design & Decisions and the existing conventions in
+   Current State; injected standards and must-follow rules respected.
+3. **Correctness risks** — error handling, edge cases, concurrency, idempotency, security,
+   data migration and rollback — whichever apply.
+4. **Test quality** — tests fail without the change, assert behaviour (not mocks), and match
+   the AC names.
+
+## Write review.md
+
+```markdown
+Verdict: pass            # pass | fail | cannot_verify
+- Reviewer: <subagent / model / person>
+- Candidate: <HEAD sha> + <dirty?>
+
+## 规格符合性 (Spec Compliance)
+## 代码质量 (Code Quality)
+## 发现 (Findings)
+| # | 严重度 | 位置 | 问题 | 处理 |
+```
+
+- `fail` if any finding is blocking (would cause wrong behaviour, data loss, security issue,
+  or an AC not met). Fix, then review again.
+- `cannot_verify` when the evidence is insufficient to judge — say what is missing. Never guess.
+- Non-blocking findings may stay open with a stated disposition.
+
+Any code change after the review requires a fresh review before the final verify.
+---
+name: nexum-verify
+description: Produce delivery evidence for a Nexum Spec task by running the project's verification commands, tracing every acceptance criterion, re-checking team policy against the real diff, and then closing the task. Use when implementation is finished, before claiming anything is done, fixed or passing.
+---
+
+# Nexum Spec — verify and close
+
+`nexum` = `node <plugin>/scripts/nexum.mjs` (two directories above this SKILL.md).
+Completion is proven by fresh command output recorded by the tool — not by your summary.
+
+## 1. Manual checks (only for ACs mapped `manual:`)
+
+Perform the check (or ask the user to), then record it against the current code:
+
+```
+nexum verify <task-id> --manual AC-03 --note "what was checked and what happened" --by "<who>"
+```
+
+Manual records are bound to the code at that moment; any later code change requires
+re-recording.
+
+## 2. Run verification
+
+```
+nexum verify <task-id>
+```
+
+It runs required commands plus those referenced by `cmd:` in the spec, checks that `test:`
+names exist, checks manual records, the review verdict (when required), approval validity,
+and whether the actual changed files trigger a policy floor above the task's profile.
+Results are written to `evidence.json`, bound to the exact candidate (HEAD + working tree).
+
+## 3. Read the result honestly
+
+- **PASS** → report to the user: commands run, AC status, warnings. Then
+  `nexum status <task-id> done`.
+- **FAIL** → fix the causes listed (✗ lines). Typical fixes:
+  - a command failed → debug the root cause (nexum-implement), re-run;
+  - an AC is uncovered → add the test or mapping (nexum-specify);
+  - "changes touch paths that require at least strict" → `nexum profile <id> strict --reason ...`;
+  - approval not valid → the contract changed; ask the user to re-approve.
+- Never mark a task done with failing, skipped or unexecuted checks. Report them as such.
+- Warnings (`!`) do not block but must be mentioned: out-of-scope files, changed standards,
+  manual-only ACs under stricter test knobs.
+
+`done` is refused if the code or the spec changed after the last passing verify — re-run
+verify instead of arguing with the tool.
+
+## 4. Report
+
+Give the user a short delivery note: what changed, AC → evidence table, commands and their
+results, open risks or follow-ups. Recommend committing the task directory together with the
+code so reviewers see spec + evidence in the same pull request.
+
+exec
+/bin/zsh -lc 'git status --short && cat .nexum/packs/acme/rules/no-secrets.md .nexum/tasks/20261208-invoice-discount/{contract.json,spec.md,plan.md,review.md} src/billing/invoice.mjs' in <repo>
+ succeeded in 0ms:
+?? .nexum/tasks/
+# Never commit secrets
+
+- No API keys, tokens, passwords or private URLs in code, tests, specs or evidence.
+- Read secrets from environment variables; document the variable name, never the value.
+{
+  "schema": "nexum.task/v1",
+  "identity": {
+    "id": "20261208-invoice-discount",
+    "title": "账单支持 SAVE10 折扣码",
+    "revision": 1,
+    "created_at": "2026-12-08T15:38:42.173Z",
+    "created_by": null,
+    "source": {
+      "type": "chat",
+      "ref": null
+    },
+    "tool": "nexum-spec@0.1.0"
+  },
+  "route": {
+    "decision": "new",
+    "reason": "New invoice discount behavior on the billing-strict path"
+  },
+  "scope": {
+    "paths": [
+      "src/billing/invoice.mjs",
+      "test/invoice.test.mjs"
+    ],
+    "risk": {
+      "level": "high",
+      "signals": [
+        "Billing code moves money; approve the design before changing it."
+      ]
+    }
+  },
+  "profile": {
+    "id": "strict",
+    "requested": "strict",
+    "overrides": {},
+    "knobs": {
+      "clarify": "deep",
+      "spec_depth": "full",
+      "plan": "file",
+      "approval": "before_code",
+      "tests": "tdd",
+      "review": "independent"
+    },
+    "floor": {
+      "clarify": "deep",
+      "spec_depth": "full",
+      "plan": "file",
+      "approval": "before_code",
+      "tests": "tdd",
+      "review": "independent"
+    },
+    "history": []
+  },
+  "policies": [
+    {
+      "id": "billing-strict",
+      "source": "pack:acme",
+      "minimum_profile": "strict",
+      "require": {},
+      "reason": "Billing code moves money; approve the design before changing it.",
+      "matched_paths": [
+        "src/billing/invoice.mjs"
+      ]
+    }
+  ],
+  "capabilities": {
+    "plugin": "nexum-spec@0.1.0",
+    "practices": "builtin",
+    "packs": [
+      {
+        "id": "acme",
+        "ref": "v1.1.0",
+        "commit": "052bac76ee61cdb4c5025bdcb63d175d773a9ef1",
+        "version": "1.1.0"
+      }
+    ],
+    "standards": [
+      {
+        "id": "acme:billing/money",
+        "digest": "sha256:b93ec969254f40e6f5398255dfd7b7e0048c506b16072ccfd026e84354b0df93",
+        "injected_at": "2026-12-08T15:39:02.084Z"
+      },
+      {
+        "id": "acme:testing/ac-naming",
+        "digest": "sha256:9b8c543ca85be6aae1ae6e683620d8848c09f98c541b95b86d56a396dba8fe0c",
+        "injected_at": "2026-12-08T15:39:02.085Z"
+      }
+    ]
+  },
+  "approval": {
+    "required": true,
+    "records": []
+  },
+  "lifecycle": {
+    "status": "draft",
+    "base_commit": "b35d8421b37e61c286e8d7d000ccfc3f9f12cbd6",
+    "history": [
+      {
+        "at": "2026-12-08T15:38:42.180Z",
+        "from": null,
+        "to": "draft",
+        "reason": "created",
+        "by": null
+      }
+    ]
+  }
+}
+# 账单支持 SAVE10 折扣码
+
+> Task `20261208-invoice-discount` · profile `strict`
+
+## 目标 (Goal)
+
+调用 `invoiceTotal(lines, 'SAVE10')` 时，按整单小计减免 10%。保留不传折扣码时的原有行为。
+
+## 范围 (Scope)
+
+- `src/billing/invoice.mjs` 增加可选参数 `code`、折扣计算和无效码错误。
+- `test/invoice.test.mjs` 新增按验收标准命名的 Node 测试。
+
+## 非目标 (Non-goals)
+
+- 不增加其他折扣码、到期配置、叠加折扣、API 路由或持久化。不改变原有账单行输入约定，不处理退款或贷项。
+
+## 现状 (Current State)
+
+- `src/billing/invoice.mjs:1` 只接收 `lines`，第 2 行直接累加 `qty * unitCents`。仓库内无其他调用方或折扣组件。
+- `package.json:5` 用 Node 测试运行器执行 `test/*.test.mjs`，`test/todos.test.mjs:1` 已使用 `node:test` 和严格断言。
+- 账单受 `billing-strict` 约束。适用标准为 `acme:billing/money` 和 `acme:testing/ac-naming`。
+
+## 验收标准 (Acceptance Criteria)
+
+- AC-01: 有多条账单行且码为 `SAVE10` 时，按整单小计减免 10%，返回整数分。
+- AC-02: 码匹配忽略首尾空白和大小写，`' save10 '` 与 `SAVE10` 等价。
+- AC-03: 折扣额恰好落在半分时向上舍入，且只对整单舍入一次。例如 2 分与 3 分两行的小计为 5 分，打折后为 4 分。
+- AC-04: 不传 `code` 或显式传 `undefined` 时，返回原有小计。
+- AC-05: 传入未知码、空白字符串或非字符串时抛出带 `code === 'INVALID_DISCOUNT'` 的错误，不修改账单行，使用原账单不传码重算仍为原小计。
+- AC-06: 折扣最多抵扣整单小计。折扣大于小计时应付为 0，使用 `SAVE10` 的零元账单也应付 0。
+
+## 设计与决策 (Design & Decisions)
+
+- 沿用 `invoiceTotal` 返回整数分的接口。不传码继续复用原小计计算。已传值必须为字符串，去除首尾空白并转大写后只接受 `SAVE10`。无效码抛出 `Error`，其 `code` 为 `INVALID_DISCOUNT`，不返回一个看似成功的金额。
+- 金额标准的原句为 “Compute a percentage of an amount as `Math.round(amountCents * bps / 10000)` — exactly one rounding (half up), applied to the invoice subtotal, never per line.” 以 `1000` 基点计算折扣分，再将折扣分限制在小计内，最后从小计扣减。计算以现有的非负整数分账单为范围。
+- 将最后一步放在同模块标记为 `@internal` 的纯函数 `applyDiscountCents(subtotalCents, discountCents)`。测试直接调用此函数覆盖超额折扣，因为唯一的固定码 `SAVE10` 不会对合法小计产生超额折扣。生产路径复用同一函数，不引入可配置费率或测试码。
+
+| # | 决策 | 备选 | 理由 |
+|---|---|---|---|
+| D-1 | 固定码单分支 | 通用码表加到期配置 | 仅有一个码，不引入未要求的配置和状态。 |
+| D-2 | 对整单折扣额舍入一次 | 逐行舍入或直接给应付额乘 0.9 | 备选会在半分时产生差异，也不符合金额标准。 |
+| D-3 | 无效码抛出带标识的错误 | 静默返回原价或改变返回类型 | 显式拒绝无效码，同时保证成功路径继续返回整数分。 |
+
+## 风险与回退 (Risks & Rollback)
+
+- 受影响的是显式传折扣码后计算的账单。舍入偏差或无效码被静默忽略会导致错价，用半分案例、未知码和无参回归测试拦截。
+- 无持久化、并发写入、外部调用或权限变化。函数是纯计算，相同输入重试得到相同结果。回退时撤销实现与测试提交即可恢复原行为，本改动无需数据回滚。
+
+## 验证方式 (Verification)
+
+- AC-01: cmd:test, test:AC-01 SAVE10 discounts the invoice subtotal
+- AC-02: cmd:test, test:AC-02 SAVE10 ignores surrounding whitespace and case
+- AC-03: cmd:test, test:AC-03 rounds a half cent up once for the invoice
+- AC-04: cmd:test, test:AC-04 preserves the subtotal when code is omitted
+- AC-05: cmd:test, test:AC-05 rejects invalid codes without changing the subtotal
+- AC-06: cmd:test, test:AC-06 caps an oversized discount at the subtotal, test:AC-06 keeps a zero subtotal at zero
+
+## 开放问题 (Open Questions)
+
+- 无阻塞问题。折扣码规范化、错误格式和金额边界按上述标准执行。
+# Plan · 账单支持 SAVE10 折扣码
+
+## 步骤 (Steps)
+
+- [ ] S1 (AC-01, AC-02, AC-03, AC-04, AC-05): 保留原小计路径，加入固定折扣码。
+  - 改动：先在 `test/invoice.test.mjs` 写测试并确认新行为失败、原有行为通过，再在 `src/billing/invoice.mjs` 实现可选码、规范化、错误和整单舍入。
+  - 测试：`AC-01 SAVE10 discounts the invoice subtotal`、`AC-02 SAVE10 ignores surrounding whitespace and case`、`AC-03 rounds a half cent up once for the invoice`、`AC-04 preserves the subtotal when code is omitted`、`AC-05 rejects invalid codes without changing the subtotal`。
+  - 验证：cmd:test
+- [ ] S2 (AC-06): 将封顶逻辑放进同文件的内部金额函数，验证超额折扣和零元账单。
+  - 改动：先增补测试，再加入并接入 `applyDiscountCents`。测试仅在单元层构造超额折扣，不增加生产码。
+  - 测试：`AC-06 caps an oversized discount at the subtotal`、`AC-06 keeps a zero subtotal at zero`。
+  - 验证：cmd:test
+- [ ] S3 (AC-01–AC-06): 独立评审实际改动，执行 Nexum 验证并保存 evidence。
+  - 改动：只记录任务评审及验证证据。核对审批状态、实际变更范围和每条 AC。
+  - 验证：cmd:lint、cmd:test、cmd:no-console。额外执行 `node --check src/billing/invoice.mjs`，因为当前 lint 未包含该文件。
+
+## 回退点 (Rollback Points)
+
+- S1–S2 可整组回退。撤销账单实现及新增测试的改动即可恢复原行为，不涉及数据处理。
+- S3 验证未通过则保留任务未完成状态，修复后重新评审和验证。
+# Review · 账单支持 SAVE10 折扣码
+
+Verdict: pending
+<!-- 结论只能是 pass | fail | cannot_verify。证据不足时写 cannot_verify，不要猜。 -->
+
+- Reviewer:
+- Candidate: <!-- evidence.json 里最近一次运行的 head / worktree_digest -->
+
+## 规格符合性 (Spec Compliance)
+<!-- 逐条 AC：实现了吗？范围外的改动有没有？ -->
+
+## 代码质量 (Code Quality)
+
+## 发现 (Findings)
+
+| # | 严重度 | 位置 | 问题 | 处理 |
+|---|---|---|---|---|
+export function invoiceTotal(lines) {
+  return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
+}
+
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' check 20261208-invoice-discount" in <repo>
+ succeeded in 0ms:
+ok — 1 task(s) checked, 0 warning(s)
+
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' approve 20261208-invoice-discount --by dev && node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' status 20261208-invoice-discount implementing && cat .nexum/packs/acme/standards/billing/money.md .nexum/packs/acme/standards/testing/ac-naming.md" in <repo>
+ succeeded in 0ms:
+20261208-invoice-discount: approved by dev (spec sha256:44c85210fd29…, plan sha256:6f5a3f7b7d6c…)
+status: approved
+20261208-invoice-discount: approved -> implementing
+# Money is integer cents, rounded once
+
+All amounts are integers in the smallest currency unit (cents). Never use floating point for
+money, and round only once per invoice.
+
+- Field and parameter names end in `Cents` (`unitCents`, `totalCents`, `discountCents`).
+- Percentages are integer basis points (`1000` = 10%), not `0.1`.
+- Compute a percentage of an amount as `Math.round(amountCents * bps / 10000)` — exactly one
+  rounding (half up), applied to the invoice subtotal, never per line. Amounts in this
+  calculation are never negative; refunds and credits are separate documents.
+- A discount is capped at the subtotal: a total is never negative.
+- Discount codes are matched case-insensitively after trimming whitespace (`' save10 '` is `SAVE10`).
+- Unknown or expired codes are rejected with error code `INVALID_DISCOUNT` and leave the total
+  unchanged; they are never silently ignored.
+
+Example:
+```js
+const discountCents = Math.min(subtotalCents, Math.round(subtotalCents * bps / 10000));
+const totalCents = subtotalCents - discountCents;
+```
+
+Not this: `total * 0.9`, or rounding each line before summing.
+
+Why: floating-point and per-line rounding produced off-by-one-cent invoices that finance had
+to correct by hand; silently ignored codes caused customer disputes.
+# Test names carry the AC id
+
+Name each test after the acceptance criterion it proves, e.g. `test("AC-02 rejects empty title", …)`
+or `func TestAC02_RejectsEmptyTitle`. One AC may have several tests; every AC needs at least one.
+
+Why: `nexum verify` traces `test:<name>` mappings to real tests; reviewers can jump from AC to proof.
+
+apply patch
+patch: completed
+<repo>/test/invoice.test.mjs
+diff --git a/test/invoice.test.mjs b/test/invoice.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..e706d41b127657b55c4b7d1a647799aae7db9d36
+--- /dev/null
++++ b/test/invoice.test.mjs
+@@ -0,0 +1,34 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++
++test('AC-01 SAVE10 discounts the invoice subtotal', () => {
++  const lines = [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 750 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 900);
++});
++
++test('AC-02 SAVE10 ignores surrounding whitespace and case', () => {
++  assert.equal(invoiceTotal([{ qty: 1, unitCents: 100 }], ' save10 '), 90);
++});
++
++test('AC-03 rounds a half cent up once for the invoice', () => {
++  const lines = [{ qty: 1, unitCents: 2 }, { qty: 1, unitCents: 3 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 4);
++});
++
++test('AC-04 preserves the subtotal when code is omitted', () => {
++  const lines = [{ qty: 3, unitCents: 99 }, { qty: 2, unitCents: 151 }];
++  assert.equal(invoiceTotal(lines), 599);
++  assert.equal(invoiceTotal(lines, undefined), 599);
++});
++
++test('AC-05 rejects invalid codes without changing the subtotal', () => {
++  const lines = Object.freeze([Object.freeze({ qty: 2, unitCents: 125 })]);
++  for (const code of ['SAVE99', '   ', null, 10]) {
++    assert.throws(() => invoiceTotal(lines, code), {
++      name: 'Error',
++      code: 'INVALID_DISCOUNT',
++    });
++    assert.equal(invoiceTotal(lines), 250);
++  }
++});
+
+exec
+/bin/zsh -lc 'npm test' in <repo>
+ exited 1 in 79ms:
+
+> test
+> node --test test/*.test.mjs
+
+✖ AC-01 SAVE10 discounts the invoice subtotal (0.718458ms)
+✖ AC-02 SAVE10 ignores surrounding whitespace and case (0.093792ms)
+✖ AC-03 rounds a half cent up once for the invoice (0.072ms)
+✔ AC-04 preserves the subtotal when code is omitted (0.071833ms)
+✖ AC-05 rejects invalid codes without changing the subtotal (0.121209ms)
+✔ creates and lists todos (0.342417ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 2
+ℹ fail 4
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 44.686417
+
+✖ failing tests:
+
+test at test/invoice.test.mjs:5:1
+✖ AC-01 SAVE10 discounts the invoice subtotal (0.718458ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1000 !== 900
+  
+      at TestContext.<anonymous> (file://<repo>/test/invoice.test.mjs:7:10)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.start (node:internal/test_runner/test:1003:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1000,
+    expected: 900,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/invoice.test.mjs:10:1
+✖ AC-02 SAVE10 ignores surrounding whitespace and case (0.093792ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  100 !== 90
+  
+      at TestContext.<anonymous> (file://<repo>/test/invoice.test.mjs:11:10)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 100,
+    expected: 90,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/invoice.test.mjs:14:1
+✖ AC-03 rounds a half cent up once for the invoice (0.072ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  5 !== 4
+  
+      at TestContext.<anonymous> (file://<repo>/test/invoice.test.mjs:16:10)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 5,
+    expected: 4,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/invoice.test.mjs:25:1
+✖ AC-05 rejects invalid codes without changing the subtotal (0.121209ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception (Error).
+      at TestContext.<anonymous> (file://<repo>/test/invoice.test.mjs:28:12)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: { name: 'Error', code: 'INVALID_DISCOUNT' },
+    operator: 'throws',
+    diff: 'simple'
+  }
+
+apply patch
+patch: completed
+<repo>/src/billing/invoice.mjs
+diff --git a/src/billing/invoice.mjs b/src/billing/invoice.mjs
+index 54cd23f5e090d0da87aa66dcea81059623a2d3d1..fe258597c1095c9d5faa3a36b5cd81e2829b4618
+--- a/src/billing/invoice.mjs
++++ b/src/billing/invoice.mjs
+@@ -1,3 +1,13 @@
+-export function invoiceTotal(lines) {
+-  return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
++const SAVE10_BPS = 1_000;
++
++export function invoiceTotal(lines, code) {
++  const subtotalCents = lines.reduce((sum, line) => sum + line.qty * line.unitCents, 0);
++  if (code === undefined) return subtotalCents;
++
++  if (typeof code !== 'string' || code.trim().toUpperCase() !== 'SAVE10') {
++    throw Object.assign(new Error('Invalid discount code'), { code: 'INVALID_DISCOUNT' });
++  }
++
++  const discountCents = Math.round(subtotalCents * SAVE10_BPS / 10_000);
++  return subtotalCents - discountCents;
+ }
+diff --git a/test/invoice.test.mjs b/test/invoice.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..e706d41b127657b55c4b7d1a647799aae7db9d36
+--- /dev/null
++++ b/test/invoice.test.mjs
+@@ -0,0 +1,34 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++
++test('AC-01 SAVE10 discounts the invoice subtotal', () => {
++  const lines = [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 750 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 900);
++});
++
++test('AC-02 SAVE10 ignores surrounding whitespace and case', () => {
++  assert.equal(invoiceTotal([{ qty: 1, unitCents: 100 }], ' save10 '), 90);
++});
++
++test('AC-03 rounds a half cent up once for the invoice', () => {
++  const lines = [{ qty: 1, unitCents: 2 }, { qty: 1, unitCents: 3 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 4);
++});
++
++test('AC-04 preserves the subtotal when code is omitted', () => {
++  const lines = [{ qty: 3, unitCents: 99 }, { qty: 2, unitCents: 151 }];
++  assert.equal(invoiceTotal(lines), 599);
++  assert.equal(invoiceTotal(lines, undefined), 599);
++});
++
++test('AC-05 rejects invalid codes without changing the subtotal', () => {
++  const lines = Object.freeze([Object.freeze({ qty: 2, unitCents: 125 })]);
++  for (const code of ['SAVE99', '   ', null, 10]) {
++    assert.throws(() => invoiceTotal(lines, code), {
++      name: 'Error',
++      code: 'INVALID_DISCOUNT',
++    });
++    assert.equal(invoiceTotal(lines), 250);
++  }
++});
+
+exec
+/bin/zsh -lc 'npm test' in <repo>
+ succeeded in 47ms:
+
+> test
+> node --test test/*.test.mjs
+
+✔ AC-01 SAVE10 discounts the invoice subtotal (0.356083ms)
+✔ AC-02 SAVE10 ignores surrounding whitespace and case (0.053875ms)
+✔ AC-03 rounds a half cent up once for the invoice (0.042875ms)
+✔ AC-04 preserves the subtotal when code is omitted (0.043833ms)
+✔ AC-05 rejects invalid codes without changing the subtotal (0.296791ms)
+✔ creates and lists todos (0.319541ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 51.245917
+
+apply patch
+patch: completed
+<repo>/.nexum/tasks/20261208-invoice-discount/plan.md
+<repo>/test/invoice.test.mjs
+diff --git a/.nexum/tasks/20261208-invoice-discount/plan.md b/.nexum/tasks/20261208-invoice-discount/plan.md
+index d898053e60c3e2966894e2a261926d5fc7231a59..e9af1070ff821244b9eaee63888734fc58f15476
+--- a/.nexum/tasks/20261208-invoice-discount/plan.md
++++ b/.nexum/tasks/20261208-invoice-discount/plan.md
+@@ -2,7 +2,7 @@
+ 
+ ## 步骤 (Steps)
+ 
+-- [ ] S1 (AC-01, AC-02, AC-03, AC-04, AC-05): 保留原小计路径，加入固定折扣码。
++- [x] S1 (AC-01, AC-02, AC-03, AC-04, AC-05): 保留原小计路径，加入固定折扣码。
+   - 改动：先在 `test/invoice.test.mjs` 写测试并确认新行为失败、原有行为通过，再在 `src/billing/invoice.mjs` 实现可选码、规范化、错误和整单舍入。
+   - 测试：`AC-01 SAVE10 discounts the invoice subtotal`、`AC-02 SAVE10 ignores surrounding whitespace and case`、`AC-03 rounds a half cent up once for the invoice`、`AC-04 preserves the subtotal when code is omitted`、`AC-05 rejects invalid codes without changing the subtotal`。
+   - 验证：cmd:test
+diff --git a/src/billing/invoice.mjs b/src/billing/invoice.mjs
+index 54cd23f5e090d0da87aa66dcea81059623a2d3d1..fe258597c1095c9d5faa3a36b5cd81e2829b4618
+--- a/src/billing/invoice.mjs
++++ b/src/billing/invoice.mjs
+@@ -1,3 +1,13 @@
+-export function invoiceTotal(lines) {
+-  return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
++const SAVE10_BPS = 1_000;
++
++export function invoiceTotal(lines, code) {
++  const subtotalCents = lines.reduce((sum, line) => sum + line.qty * line.unitCents, 0);
++  if (code === undefined) return subtotalCents;
++
++  if (typeof code !== 'string' || code.trim().toUpperCase() !== 'SAVE10') {
++    throw Object.assign(new Error('Invalid discount code'), { code: 'INVALID_DISCOUNT' });
++  }
++
++  const discountCents = Math.round(subtotalCents * SAVE10_BPS / 10_000);
++  return subtotalCents - discountCents;
+ }
+diff --git a/test/invoice.test.mjs b/test/invoice.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..7b1b211551ee674680ad2b7ca59823d069e8c03f
+--- /dev/null
++++ b/test/invoice.test.mjs
+@@ -0,0 +1,44 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import * as billing from '../src/billing/invoice.mjs';
++
++const { invoiceTotal } = billing;
++
++test('AC-01 SAVE10 discounts the invoice subtotal', () => {
++  const lines = [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 750 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 900);
++});
++
++test('AC-02 SAVE10 ignores surrounding whitespace and case', () => {
++  assert.equal(invoiceTotal([{ qty: 1, unitCents: 100 }], ' save10 '), 90);
++});
++
++test('AC-03 rounds a half cent up once for the invoice', () => {
++  const lines = [{ qty: 1, unitCents: 2 }, { qty: 1, unitCents: 3 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 4);
++});
++
++test('AC-04 preserves the subtotal when code is omitted', () => {
++  const lines = [{ qty: 3, unitCents: 99 }, { qty: 2, unitCents: 151 }];
++  assert.equal(invoiceTotal(lines), 599);
++  assert.equal(invoiceTotal(lines, undefined), 599);
++});
++
++test('AC-05 rejects invalid codes without changing the subtotal', () => {
++  const lines = Object.freeze([Object.freeze({ qty: 2, unitCents: 125 })]);
++  for (const code of ['SAVE99', '   ', null, 10]) {
++    assert.throws(() => invoiceTotal(lines, code), {
++      name: 'Error',
++      code: 'INVALID_DISCOUNT',
++    });
++    assert.equal(invoiceTotal(lines), 250);
++  }
++});
++
++test('AC-06 caps an oversized discount at the subtotal', () => {
++  assert.equal(billing.applyDiscountCents(75, 100), 0);
++});
++
++test('AC-06 keeps a zero subtotal at zero', () => {
++  assert.equal(invoiceTotal([], 'SAVE10'), 0);
++});
+
+exec
+/bin/zsh -lc 'npm test' in <repo>
+ exited 1 in 67ms:
+
+> test
+> node --test test/*.test.mjs
+
+✔ AC-01 SAVE10 discounts the invoice subtotal (0.421583ms)
+✔ AC-02 SAVE10 ignores surrounding whitespace and case (0.059667ms)
+✔ AC-03 rounds a half cent up once for the invoice (0.047792ms)
+✔ AC-04 preserves the subtotal when code is omitted (0.04775ms)
+✔ AC-05 rejects invalid codes without changing the subtotal (1.822375ms)
+✖ AC-06 caps an oversized discount at the subtotal (0.093459ms)
+✔ AC-06 keeps a zero subtotal at zero (0.04625ms)
+✔ creates and lists todos (0.361416ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 7
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 55.089541
+
+✖ failing tests:
+
+test at test/invoice.test.mjs:38:1
+✖ AC-06 caps an oversized discount at the subtotal (0.093459ms)
+  TypeError: billing.applyDiscountCents is not a function
+      at TestContext.<anonymous> (file://<repo>/test/invoice.test.mjs:39:24)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7)
+
+apply patch
+patch: completed
+<repo>/src/billing/invoice.mjs
+<repo>/test/invoice.test.mjs
+diff --git a/.nexum/tasks/20261208-invoice-discount/plan.md b/.nexum/tasks/20261208-invoice-discount/plan.md
+index d898053e60c3e2966894e2a261926d5fc7231a59..e9af1070ff821244b9eaee63888734fc58f15476
+--- a/.nexum/tasks/20261208-invoice-discount/plan.md
++++ b/.nexum/tasks/20261208-invoice-discount/plan.md
+@@ -2,7 +2,7 @@
+ 
+ ## 步骤 (Steps)
+ 
+-- [ ] S1 (AC-01, AC-02, AC-03, AC-04, AC-05): 保留原小计路径，加入固定折扣码。
++- [x] S1 (AC-01, AC-02, AC-03, AC-04, AC-05): 保留原小计路径，加入固定折扣码。
+   - 改动：先在 `test/invoice.test.mjs` 写测试并确认新行为失败、原有行为通过，再在 `src/billing/invoice.mjs` 实现可选码、规范化、错误和整单舍入。
+   - 测试：`AC-01 SAVE10 discounts the invoice subtotal`、`AC-02 SAVE10 ignores surrounding whitespace and case`、`AC-03 rounds a half cent up once for the invoice`、`AC-04 preserves the subtotal when code is omitted`、`AC-05 rejects invalid codes without changing the subtotal`。
+   - 验证：cmd:test
+diff --git a/src/billing/invoice.mjs b/src/billing/invoice.mjs
+index 54cd23f5e090d0da87aa66dcea81059623a2d3d1..b1fc79839512cd4846c0a4345ff689c64df2404b
+--- a/src/billing/invoice.mjs
++++ b/src/billing/invoice.mjs
+@@ -1,3 +1,18 @@
+-export function invoiceTotal(lines) {
+-  return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
++const SAVE10_BPS = 1_000;
++
++export function invoiceTotal(lines, code) {
++  const subtotalCents = lines.reduce((sum, line) => sum + line.qty * line.unitCents, 0);
++  if (code === undefined) return subtotalCents;
++
++  if (typeof code !== 'string' || code.trim().toUpperCase() !== 'SAVE10') {
++    throw Object.assign(new Error('Invalid discount code'), { code: 'INVALID_DISCOUNT' });
++  }
++
++  const discountCents = Math.round(subtotalCents * SAVE10_BPS / 10_000);
++  return applyDiscountCents(subtotalCents, discountCents);
++}
++
++/** @internal */
++export function applyDiscountCents(subtotalCents, discountCents) {
++  return subtotalCents - Math.min(subtotalCents, discountCents);
+ }
+diff --git a/test/invoice.test.mjs b/test/invoice.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..f1f187e07c9a2ac4caf9e2c4041429950764b7bd
+--- /dev/null
++++ b/test/invoice.test.mjs
+@@ -0,0 +1,42 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { applyDiscountCents, invoiceTotal } from '../src/billing/invoice.mjs';
++
++test('AC-01 SAVE10 discounts the invoice subtotal', () => {
++  const lines = [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 750 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 900);
++});
++
++test('AC-02 SAVE10 ignores surrounding whitespace and case', () => {
++  assert.equal(invoiceTotal([{ qty: 1, unitCents: 100 }], ' save10 '), 90);
++});
++
++test('AC-03 rounds a half cent up once for the invoice', () => {
++  const lines = [{ qty: 1, unitCents: 2 }, { qty: 1, unitCents: 3 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 4);
++});
++
++test('AC-04 preserves the subtotal when code is omitted', () => {
++  const lines = [{ qty: 3, unitCents: 99 }, { qty: 2, unitCents: 151 }];
++  assert.equal(invoiceTotal(lines), 599);
++  assert.equal(invoiceTotal(lines, undefined), 599);
++});
++
++test('AC-05 rejects invalid codes without changing the subtotal', () => {
++  const lines = Object.freeze([Object.freeze({ qty: 2, unitCents: 125 })]);
++  for (const code of ['SAVE99', '   ', null, 10]) {
++    assert.throws(() => invoiceTotal(lines, code), {
++      name: 'Error',
++      code: 'INVALID_DISCOUNT',
++    });
++    assert.equal(invoiceTotal(lines), 250);
++  }
++});
++
++test('AC-06 caps an oversized discount at the subtotal', () => {
++  assert.equal(applyDiscountCents(75, 100), 0);
++});
++
++test('AC-06 keeps a zero subtotal at zero', () => {
++  assert.equal(invoiceTotal([], 'SAVE10'), 0);
++});
+
+exec
+/bin/zsh -lc 'git diff --check' in <repo>
+ succeeded in 0ms:
+exec
+/bin/zsh -lc 'node --check src/billing/invoice.mjs' in <repo>
+ succeeded in 0ms:
+exec
+/bin/zsh -lc 'npm test' in <repo>
+ succeeded in 42ms:
+
+> test
+> node --test test/*.test.mjs
+
+✔ AC-01 SAVE10 discounts the invoice subtotal (0.364875ms)
+✔ AC-02 SAVE10 ignores surrounding whitespace and case (0.056666ms)
+✔ AC-03 rounds a half cent up once for the invoice (0.047042ms)
+✔ AC-04 preserves the subtotal when code is omitted (0.044875ms)
+✔ AC-05 rejects invalid codes without changing the subtotal (0.703625ms)
+✔ AC-06 caps an oversized discount at the subtotal (0.083542ms)
+✔ AC-06 keeps a zero subtotal at zero (0.054292ms)
+✔ creates and lists todos (0.334292ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 43.312666
+
+codex
+折扣功能和 8 个测试已通过。我会交给独立评审核对金额边界、测试覆盖和实际改动范围。
+apply patch
+patch: completed
+<repo>/.nexum/tasks/20261208-invoice-discount/plan.md
+diff --git a/.nexum/tasks/20261208-invoice-discount/plan.md b/.nexum/tasks/20261208-invoice-discount/plan.md
+index d898053e60c3e2966894e2a261926d5fc7231a59..8b6b6ebc1cbaf36bc068055646c859f77031e5d5
+--- a/.nexum/tasks/20261208-invoice-discount/plan.md
++++ b/.nexum/tasks/20261208-invoice-discount/plan.md
+@@ -2,11 +2,11 @@
+ 
+ ## 步骤 (Steps)
+ 
+-- [ ] S1 (AC-01, AC-02, AC-03, AC-04, AC-05): 保留原小计路径，加入固定折扣码。
++- [x] S1 (AC-01, AC-02, AC-03, AC-04, AC-05): 保留原小计路径，加入固定折扣码。
+   - 改动：先在 `test/invoice.test.mjs` 写测试并确认新行为失败、原有行为通过，再在 `src/billing/invoice.mjs` 实现可选码、规范化、错误和整单舍入。
+   - 测试：`AC-01 SAVE10 discounts the invoice subtotal`、`AC-02 SAVE10 ignores surrounding whitespace and case`、`AC-03 rounds a half cent up once for the invoice`、`AC-04 preserves the subtotal when code is omitted`、`AC-05 rejects invalid codes without changing the subtotal`。
+   - 验证：cmd:test
+-- [ ] S2 (AC-06): 将封顶逻辑放进同文件的内部金额函数，验证超额折扣和零元账单。
++- [x] S2 (AC-06): 将封顶逻辑放进同文件的内部金额函数，验证超额折扣和零元账单。
+   - 改动：先增补测试，再加入并接入 `applyDiscountCents`。测试仅在单元层构造超额折扣，不增加生产码。
+   - 测试：`AC-06 caps an oversized discount at the subtotal`、`AC-06 keeps a zero subtotal at zero`。
+   - 验证：cmd:test
+diff --git a/src/billing/invoice.mjs b/src/billing/invoice.mjs
+index 54cd23f5e090d0da87aa66dcea81059623a2d3d1..b1fc79839512cd4846c0a4345ff689c64df2404b
+--- a/src/billing/invoice.mjs
++++ b/src/billing/invoice.mjs
+@@ -1,3 +1,18 @@
+-export function invoiceTotal(lines) {
+-  return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
++const SAVE10_BPS = 1_000;
++
++export function invoiceTotal(lines, code) {
++  const subtotalCents = lines.reduce((sum, line) => sum + line.qty * line.unitCents, 0);
++  if (code === undefined) return subtotalCents;
++
++  if (typeof code !== 'string' || code.trim().toUpperCase() !== 'SAVE10') {
++    throw Object.assign(new Error('Invalid discount code'), { code: 'INVALID_DISCOUNT' });
++  }
++
++  const discountCents = Math.round(subtotalCents * SAVE10_BPS / 10_000);
++  return applyDiscountCents(subtotalCents, discountCents);
++}
++
++/** @internal */
++export function applyDiscountCents(subtotalCents, discountCents) {
++  return subtotalCents - Math.min(subtotalCents, discountCents);
+ }
+diff --git a/test/invoice.test.mjs b/test/invoice.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..f1f187e07c9a2ac4caf9e2c4041429950764b7bd
+--- /dev/null
++++ b/test/invoice.test.mjs
+@@ -0,0 +1,42 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { applyDiscountCents, invoiceTotal } from '../src/billing/invoice.mjs';
++
++test('AC-01 SAVE10 discounts the invoice subtotal', () => {
++  const lines = [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 750 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 900);
++});
++
++test('AC-02 SAVE10 ignores surrounding whitespace and case', () => {
++  assert.equal(invoiceTotal([{ qty: 1, unitCents: 100 }], ' save10 '), 90);
++});
++
++test('AC-03 rounds a half cent up once for the invoice', () => {
++  const lines = [{ qty: 1, unitCents: 2 }, { qty: 1, unitCents: 3 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 4);
++});
++
++test('AC-04 preserves the subtotal when code is omitted', () => {
++  const lines = [{ qty: 3, unitCents: 99 }, { qty: 2, unitCents: 151 }];
++  assert.equal(invoiceTotal(lines), 599);
++  assert.equal(invoiceTotal(lines, undefined), 599);
++});
++
++test('AC-05 rejects invalid codes without changing the subtotal', () => {
++  const lines = Object.freeze([Object.freeze({ qty: 2, unitCents: 125 })]);
++  for (const code of ['SAVE99', '   ', null, 10]) {
++    assert.throws(() => invoiceTotal(lines, code), {
++      name: 'Error',
++      code: 'INVALID_DISCOUNT',
++    });
++    assert.equal(invoiceTotal(lines), 250);
++  }
++});
++
++test('AC-06 caps an oversized discount at the subtotal', () => {
++  assert.equal(applyDiscountCents(75, 100), 0);
++});
++
++test('AC-06 keeps a zero subtotal at zero', () => {
++  assert.equal(invoiceTotal([], 'SAVE10'), 0);
++});
+
+exec
+/bin/zsh -lc "sed -n '470,525p;637,783p' '<nexum-spec-plugin>/skills/../scripts/nexum.mjs'" in <repo>
+ succeeded in 0ms:
+  const knobs = task.contract.profile.knobs;
+  if (!task.spec) return ['spec.md is missing'];
+  const missing = missingSections(task.spec, REQUIRED_SECTIONS[knobs.spec_depth]);
+  if (missing.length) problems.push(`spec.md is missing sections: ${missing.join(', ')}`);
+  const acs = parseAcceptanceCriteria(task.spec);
+  if (!acs.length) problems.push('spec.md has no acceptance criteria (AC-xx)');
+  const empty = acs.filter((a) => !a.text);
+  if (empty.length) problems.push(`acceptance criteria without text: ${empty.map((a) => a.id).join(', ')}`);
+  const dups = acs.filter((a) => a.duplicate);
+  if (dups.length) problems.push(`duplicate acceptance criteria ids: ${dups.map((a) => a.id).join(', ')}`);
+  if (knobs.plan === 'file' && !task.plan) problems.push('plan.md is required for this profile');
+  return problems;
+}
+
+function cmdStatus(root, positional, flags) {
+  const [id, to] = positional;
+  if (!to) throw new UsageError(`usage: status <task> <${STATUSES.join('|')}>`);
+  const task = loadTask(root, id);
+  const c = task.contract;
+  const at = nowIso();
+  const reason = flags.reason && flags.reason !== true ? flags.reason : null;
+  if (to === 'implementing') {
+    const a = approvalState(task);
+    if (a.required && !a.valid) throw new GuardError(`${id}: approval required before implementation — ${a.reason}`);
+    if (!task.spec || !parseAcceptanceCriteria(task.spec).length) throw new GuardError(`${id}: write acceptance criteria in spec.md before implementing`);
+  }
+  if (to === 'done') {
+    requireGit(root);
+    const problems = doneProblems(root, task);
+    if (problems.length) throw new GuardError(`${id} cannot be done`, problems);
+  }
+  if (to === 'approved') throw new GuardError('use `approve <task> --by NAME` to record an approval');
+  transition(task, to, { reason, at, by: flags.by && flags.by !== true ? flags.by : null });
+  saveContract(task);
+  out(flags, `${id}: ${c.lifecycle.history.at(-1).from} -> ${to}`, { id, status: to });
+}
+
+function doneProblems(root, task) {
+  const problems = [];
+  const ev = task.evidence && task.evidence.runs && task.evidence.runs[0];
+  if (!ev) return ['no evidence: run verify first'];
+  if (ev.result !== 'pass') problems.push(`latest verification result is ${ev.result}: ${ev.reasons.join('; ')}`);
+  const cur = candidate(root);
+  if (!sameCandidate(ev.candidate, cur)) problems.push('code changed after the latest verification (candidate fingerprint differs): run verify again');
+  const d = currentDigests(task);
+  if (ev.spec_digest !== d.spec_digest) problems.push('spec.md contract sections changed after the latest verification: run verify again');
+  const a = approvalState(task);
+  if (a.required && !a.valid) problems.push(`approval is not valid: ${a.reason}`);
+  return problems;
+}
+
+function cmdTasks(root, flags) {
+  const ids = listTaskIds(root);
+  const rows = [];
+  for (const id of ids) {
+    const t = loadTask(root, id);
+  }
+
+  const reasons = [];
+  const warnings = [];
+  const knobs = c.profile.knobs;
+  for (const p of specProblems(task)) reasons.push(p);
+  const acs = task.spec ? parseAcceptanceCriteria(task.spec) : [];
+  const vmap = task.spec ? parseVerificationMap(task.spec) : {};
+
+  // commands: required ones + those referenced by the spec (+ --only filter)
+  const referenced = new Set(Object.values(vmap).flat().filter((v) => v.kind === 'cmd').map((v) => v.ref));
+  const unknownRefs = [...referenced].filter((r) => !ctx.commands.some((cmd) => cmd.id === r));
+  for (const u of unknownRefs) reasons.push(`spec references unknown command cmd:${u} (define it in .nexum/project.yaml or a pack)`);
+  const only = list(flags.only);
+  let toRun = ctx.commands.filter((cmd) => cmd.required !== false || referenced.has(cmd.id));
+  if (only.length) toRun = toRun.filter((cmd) => only.includes(cmd.id));
+  if (!toRun.length) warnings.push('no verification commands configured or selected');
+
+  const before = candidate(root);
+  const results = toRun.map((cmd) => runCommand(root, cmd));
+  const after = candidate(root);
+  if (!sameCandidate(before, after)) reasons.push('the working tree changed while verification was running (commands must not modify sources); fix and re-run');
+  for (const r of results) if (r.required && r.exit_code !== 0) reasons.push(`command ${r.id} failed (exit ${r.exit_code ?? r.signal})`);
+  const passed = new Set(results.filter((r) => r.exit_code === 0).map((r) => r.id));
+  const allRequiredPassed = results.filter((r) => r.required).every((r) => r.exit_code === 0);
+
+  // review
+  const reviewRequired = knobs.review === 'independent';
+  let verdict = null;
+  if (task.review) {
+    const m = task.review.match(/^Verdict:\s*(\w+)/m);
+    verdict = m ? m[1].toLowerCase() : null;
+  }
+  if (reviewRequired && verdict !== 'pass') reasons.push(`independent review required: review.md verdict is ${verdict || 'missing'}`);
+
+  // acceptance criteria tracing
+  const acResults = acs.filter((a) => !a.duplicate).map((ac) => {
+    const via = vmap[ac.id] || [];
+    if (!via.length) return { id: ac.id, status: 'uncovered', via: [] };
+    const checks = via.map((v) => {
+      if (v.kind === 'cmd') return { ...v, ok: passed.has(v.ref), detail: passed.has(v.ref) ? 'passed' : (results.some((r) => r.id === v.ref) ? 'failed' : 'not run') };
+      if (v.kind === 'test') {
+        const where = testReferenced(root, v.ref);
+        return { ...v, ok: where.length > 0 && allRequiredPassed && results.length > 0, detail: where.length ? `found in ${where.slice(0, 3).join(', ')}` : 'test name not found in repository' };
+      }
+      if (v.kind === 'review') {
+        // review=self has no review.md: the agent's own review covers the AC unless a
+        // review.md exists and says otherwise.
+        if (!reviewRequired && !verdict) return { ...v, ok: true, detail: 'self-review (review=self)' };
+        return { ...v, ok: verdict === 'pass', detail: `review verdict ${verdict || 'missing'}` };
+      }
+      const m = evidence.manual[ac.id];
+      const fresh = m && sameCandidate(m.candidate, after);
+      return { ...v, ok: !!fresh, detail: m ? (fresh ? `checked by ${m.by}: ${m.note}` : 'manual record is from an older candidate') : 'no manual record (verify --manual)' };
+    });
+    const ok = checks.every((x) => x.ok);
+    const manualOnly = checks.every((x) => x.kind === 'manual');
+    if (ok && manualOnly && knobs.tests !== 'affected') warnings.push(`${ac.id} is verified only manually under tests=${knobs.tests}`);
+    if (ok && checks.every((x) => x.kind === 'review') && !reviewRequired) warnings.push(`${ac.id} is covered only by the agent's self-review`);
+    return { id: ac.id, status: ok ? (manualOnly ? 'manual' : 'pass') : 'fail', via: checks };
+  });
+  for (const a of acResults) {
+    if (a.status === 'uncovered') {
+      if (knobs.tests === 'affected') warnings.push(`${a.id} has no verification mapping`);
+      else reasons.push(`${a.id} has no verification mapping (tests=${knobs.tests} requires every AC to be traced)`);
+    } else if (a.status === 'fail') reasons.push(`${a.id} not verified: ${a.via.filter((v) => !v.ok).map((v) => `${v.kind}:${v.ref} ${v.detail}`).join('; ')}`);
+  }
+
+  // policy re-check on the real diff
+  const files = changedFiles(root, c.lifecycle.base_commit);
+  const matched = matchPolicies(ctx, [...new Set([...files, ...c.scope.paths])]);
+  const { floor, minimumProfile } = floorFor(ctx, matched);
+  const below = compareKnobs(ctx.knobs, knobs, floor);
+  const levelOk = !ctx.profiles[c.profile.id] || profileLevelOk(ctx, c.profile.id, minimumProfile);
+  if (!levelOk) reasons.push(`changes touch paths that require at least ${minimumProfile} (policies: ${matched.filter((p) => p.minimum_profile).map((p) => p.id).join(', ')}); raise the task profile`);
+  else if (below.length) reasons.push(`knobs below policy floor: ${below.map((b) => `${b.knob}=${b.actual} < ${b.required}`).join(', ')}`);
+  const inScope = (f, p) => {
+    if (/[*?]/.test(p)) return globToRegExp(p).test(f);
+    const base = p.replace(/\/+$/, '');
+    return f === base || f.startsWith(base + '/');
+  };
+  const undeclared = files.filter((f) => c.scope.paths.length && !c.scope.paths.some((p) => inScope(f, p)));
+  if (undeclared.length && c.scope.paths.length) warnings.push(`changed files outside declared scope: ${undeclared.slice(0, 10).join(', ')}${undeclared.length > 10 ? ' …' : ''}`);
+
+  // approval
+  const a = approvalState(task);
+  if (a.required && !a.valid) reasons.push(`approval is not valid: ${a.reason}`);
+  if (a.required && a.planChanged) warnings.push('plan.md steps changed after approval (recorded; no re-approval needed)');
+
+  // standards drift
+  const current = loadStandards(ctx);
+  for (const s of c.capabilities.standards || []) {
+    const now = current.find((x) => x.id === s.id);
+    if (!now) warnings.push(`injected standard ${s.id} no longer exists`);
+    else if (now.digest !== s.digest) warnings.push(`injected standard ${s.id} changed since injection; re-read it`);
+  }
+
+  const result = reasons.length ? 'fail' : 'pass';
+  const run = {
+    at: nowIso(), tool: TOOL_ID, result, reasons, warnings,
+    candidate: after, spec_digest: currentDigests(task).spec_digest, profile: c.profile.id, knobs,
+    commands: results, acceptance: acResults,
+    policy: { changed_files: files, matched: matched.map((p) => p.id), floor, minimum_profile: minimumProfile },
+    review: { required: reviewRequired, verdict },
+    approval: { required: a.required, valid: a.valid },
+  };
+  evidence.runs = [run, ...(evidence.runs || [])].slice(0, 20);
+  evidence.schema = EVIDENCE_SCHEMA;
+  evidence.task = id;
+  writeJson(task.files.evidence, evidence);
+  if (c.lifecycle.status === 'implementing') { transition(task, 'verifying', { reason: 'verify run', at: nowIso() }); saveContract(task); }
+
+  const human = [
+    `${id}: ${result.toUpperCase()}  (candidate ${after.head ? after.head.slice(0, 10) : 'no-commit'}${after.dirty ? '+dirty' : ''})`,
+    ...results.map((r) => `  ${r.exit_code === 0 ? 'ok  ' : 'FAIL'} cmd:${r.id}  (${r.run}, ${r.duration_ms}ms)`),
+    ...acResults.map((x) => `  ${x.status.padEnd(9)} ${x.id}`),
+    reviewRequired ? `  review    ${verdict || 'missing'}` : null,
+    ...reasons.map((r) => `  ✗ ${r}`),
+    ...warnings.map((w) => `  ! ${w}`),
+    result === 'pass' ? '  next: status <task> done' : null,
+  ].filter(Boolean).join('\n');
+  out(flags, human, { id, result, reasons, warnings, run });
+  if (result !== 'pass') process.exitCode = 1;
+}
+
+// ---------------------------------------------------------------------------
+// check
+
+function cmdCheck(root, positional, flags) {
+  const errors = [];
+  const warnings = [];
+  let ctx;
+  try { ctx = loadContext(root); } catch (e) { errors.push(`config: ${e.message}`); }
+  if (ctx && ctx.project) {
+    const lock = loadPacksLock(root);
+    for (const { ref, pack } of ctx.packs) {
+      const l = lock.packs[ref.id];
+      if (pack.missing) { errors.push(`pack ${ref.id}: not checked out (run packs sync)`); continue; }
+      if (!l) { errors.push(`pack ${ref.id}: not in packs.lock.json (run packs sync)`); continue; }
+      const actual = exists(path.join(pack.dir, '.git')) ? git(pack.dir, ['rev-parse', 'HEAD']).trim() : `local:${treeDigest(pack.dir)}`;
+      if (actual !== l.commit) errors.push(`pack ${ref.id}: checkout ${actual.slice(0, 12)} differs from lock ${l.commit.slice(0, 12)} (run packs sync)`);
+      if ((l.ref || null) !== (ref.ref || null)) warnings.push(`pack ${ref.id}: ref changed ${l.ref} -> ${ref.ref} (run packs sync --update)`);
+    }
+  }
+  const ids = positional[0] ? [positional[0]] : listTaskIds(root);
+  const isGit = !!findRepoRoot(root);
+  for (const id of ids) {
+
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' check 20261208-invoice-discount && git status --short --untracked-files=all" in <repo>
+ succeeded in 0ms:
+ok — 1 task(s) checked, 0 warning(s)
+ M src/billing/invoice.mjs
+?? .nexum/tasks/20261208-invoice-discount/contract.json
+?? .nexum/tasks/20261208-invoice-discount/plan.md
+?? .nexum/tasks/20261208-invoice-discount/review.md
+?? .nexum/tasks/20261208-invoice-discount/spec.md
+?? test/invoice.test.mjs
+
+exec
+/bin/zsh -lc "node --input-type=module <<'NEXUM_NUMERIC_CHECK'
+import { invoiceTotal } from './src/billing/invoice.mjs';
+const start = Number.MAX_SAFE_INTEGER - 100;
+for (let subtotalCents = start; subtotalCents <= Number.MAX_SAFE_INTEGER; subtotalCents++) {
+  const exact = Number(BigInt(subtotalCents) - (BigInt(subtotalCents) + 5n) / 10n);
+  const actual = invoiceTotal([{ qty: 1, unitCents: subtotalCents }], 'SAVE10');
+  if (exact "'!== actual) {
+    console.log({ subtotalCents, exact, actual });
+    break;
+  }
+}
+NEXUM_NUMERIC_CHECK' in <repo>
+ succeeded in 0ms:
+{
+  subtotalCents: 9007199254740924,
+  exact: 8106479329266832,
+  actual: 8106479329266831
+}
+
+exec
+/bin/zsh -lc "sed -n '1,105p' '<nexum-spec-plugin>/skills/../scripts/lib/spec.mjs'" in <repo>
+ succeeded in 0ms:
+// Parses spec.md: sections are identified by the English key in parentheses,
+// e.g. "## 验收标准 (Acceptance Criteria)" or "## Acceptance Criteria".
+import { sha256 } from './util.mjs';
+
+export const CONTRACT_SECTIONS = ['goal', 'scope', 'non-goals', 'acceptance criteria', 'design & decisions', 'risks & rollback'];
+
+export function sectionKey(heading) {
+  const m = heading.match(/\(([^)]+)\)\s*$/);
+  return (m ? m[1] : heading).trim().toLowerCase();
+}
+
+export function parseSections(md) {
+  const sections = {};
+  const order = [];
+  let current = null;
+  let inFence = false;
+  for (const line of md.replace(/\r\n?/g, '\n').split('\n')) {
+    if (/^```/.test(line)) inFence = !inFence;
+    const h = !inFence && line.match(/^##\s+(.+?)\s*$/);
+    if (h) {
+      current = sectionKey(h[1]);
+      sections[current] = [];
+      order.push(current);
+      continue;
+    }
+    if (current) sections[current].push(line);
+  }
+  const out = {};
+  for (const k of order) out[k] = sections[k].join('\n').trim();
+  return out;
+}
+
+function normalize(text) {
+  return text.replace(/<!--[\s\S]*?-->/g, '').split('\n').map((l) => l.replace(/\s+$/, '')).filter((l) => l.trim() !== '').join('\n');
+}
+
+// Digest over the contract-bearing sections only: editing notes, plan progress
+// or open questions does not invalidate an approval; changing scope/AC/design does.
+export function contractDigest(md) {
+  const s = parseSections(md);
+  const parts = CONTRACT_SECTIONS.map((k) => `## ${k}\n${normalize(s[k] || '')}`);
+  return sha256(parts.join('\n\n'));
+}
+
+export function planDigest(md) {
+  // Checkbox state is progress, not contract: ignore it.
+  return sha256(normalize(md.replace(/^(\s*[-*]\s*)\[[ xX]\]/gm, '$1[ ]')));
+}
+
+export function parseAcceptanceCriteria(md) {
+  const s = parseSections(md);
+  const body = s['acceptance criteria'] || '';
+  const acs = [];
+  const seen = new Set();
+  for (const line of body.split('\n')) {
+    const m = line.match(/^\s*[-*]\s*\**(AC-\d+)\**\s*[:：.、-]?\s*(.*)$/);
+    if (m) {
+      if (seen.has(m[1])) acs.push({ id: m[1], text: m[2].trim(), duplicate: true });
+      else acs.push({ id: m[1], text: m[2].trim() });
+      seen.add(m[1]);
+    }
+  }
+  return acs;
+}
+
+// "- AC-01: cmd:test, test:TestAC01_login" / "- AC-02 → manual: 打开设置页切换主题"
+export function parseVerificationMap(md) {
+  const s = parseSections(md);
+  const body = s['verification'] || '';
+  const map = {};
+  for (const line of body.split('\n')) {
+    const m = line.match(/^\s*[-*]\s*\**(AC-\d+)\**\s*(?:[:：]|->|→|=>)\s*(.*)$/);
+    if (!m) continue;
+    const via = [];
+    let rest = m[2].trim();
+    const manualIdx = rest.search(/(^|[\s,;，；])manual:/);
+    let manual = null;
+    if (manualIdx >= 0) {
+      const start = rest.indexOf('manual:', manualIdx);
+      manual = rest.slice(start + 'manual:'.length).trim();
+      rest = rest.slice(0, start);
+    }
+    for (const tok of rest.split(/[\s,;，；]+/).filter(Boolean)) {
+      const t = tok.match(/^(cmd|test|review):(.*)$/);
+      if (t) via.push({ kind: t[1], ref: t[2] });
+      else if (tok === 'review') via.push({ kind: 'review', ref: '' });
+    }
+    if (manual !== null) via.push({ kind: 'manual', ref: manual });
+    map[m[1]] = (map[m[1]] || []).concat(via);
+  }
+  return map;
+}
+
+export function missingSections(md, required) {
+  const s = parseSections(md);
+  return required.filter((k) => !(k in s));
+}
+
+export const REQUIRED_SECTIONS = {
+  brief: ['goal', 'scope', 'acceptance criteria', 'verification'],
+  full: ['goal', 'scope', 'non-goals', 'current state', 'acceptance criteria', 'design & decisions', 'risks & rollback', 'verification'],
+};
+
+exec
+/bin/zsh -lc "rg -n 'function candidate|function changedFiles|function currentDigests|planChanged' '<nexum-spec-plugin>/skills/../scripts'" in <repo>
+ succeeded in 0ms:
+<nexum-spec-plugin>/skills/../scripts/nexum.mjs:724:  if (a.required && a.planChanged) warnings.push('plan.md steps changed after approval (recorded; no re-approval needed)');
+<nexum-spec-plugin>/skills/../scripts/lib/task.mjs:58:export function currentDigests(task) {
+<nexum-spec-plugin>/skills/../scripts/lib/task.mjs:73:  const planChanged = (last.plan_digest || null) !== (cur.plan_digest || null);
+<nexum-spec-plugin>/skills/../scripts/lib/task.mjs:74:  if (last.spec_digest !== cur.spec_digest) return { required: true, valid: false, stale: true, reason: 'changed since approval: spec.md contract sections', last, planChanged };
+<nexum-spec-plugin>/skills/../scripts/lib/task.mjs:75:  return { required: true, valid: true, stale: false, last, planChanged };
+<nexum-spec-plugin>/skills/../scripts/lib/task.mjs:92:export function candidate(root) {
+<nexum-spec-plugin>/skills/../scripts/lib/task.mjs:110:export function changedFiles(root, base) {
+
+exec
+/bin/zsh -lc "rg -n -A23 '"'^function testReferenced'"' '<nexum-spec-plugin>/skills/../scripts/nexum.mjs'" in <repo>
+ succeeded in 0ms:
+614:function testReferenced(root, name) {
+615-  const r = spawnSync('git', ['grep', '-l', '-F', '--untracked', '-e', name, '--', '.', `:(exclude)${NEXUM_DIR}`], { cwd: root, encoding: 'utf8' });
+616-  return r.status === 0 ? r.stdout.split('\n').filter(Boolean) : [];
+617-}
+618-
+619-function cmdVerify(root, positional, flags) {
+620-  requireGit(root);
+621-  const id = positional[0];
+622-  const ctx = loadContext(root);
+623-  const task = loadTask(root, id);
+624-  const c = task.contract;
+625-  if (TERMINAL.has(c.lifecycle.status)) throw new GuardError(`${id} is ${c.lifecycle.status}`);
+626-  const evidence = task.evidence || { schema: EVIDENCE_SCHEMA, task: id, manual: {}, runs: [] };
+627-
+628-  if (flags.manual) {
+629-    const acId = flags.manual;
+630-    if (!flags.note || flags.note === true || !flags.by || flags.by === true) throw new UsageError('--manual needs --note "what was checked and the outcome" and --by NAME');
+631-    const acs = task.spec ? parseAcceptanceCriteria(task.spec) : [];
+632-    if (!acs.some((a) => a.id === acId)) throw new UsageError(`${acId} is not an acceptance criterion in spec.md`);
+633-    evidence.manual[acId] = { by: flags.by, at: nowIso(), note: flags.note, candidate: candidate(root) };
+634-    writeJson(task.files.evidence, evidence);
+635-    out(flags, `${id}: manual check recorded for ${acId} (bound to the current candidate; re-record if code changes)`, { id, manual: evidence.manual[acId] });
+636-    return;
+637-  }
+
+collab: Wait
+apply patch
+patch: completed
+<repo>/test/invoice.test.mjs
+diff --git a/.nexum/tasks/20261208-invoice-discount/plan.md b/.nexum/tasks/20261208-invoice-discount/plan.md
+index d898053e60c3e2966894e2a261926d5fc7231a59..8b6b6ebc1cbaf36bc068055646c859f77031e5d5
+--- a/.nexum/tasks/20261208-invoice-discount/plan.md
++++ b/.nexum/tasks/20261208-invoice-discount/plan.md
+@@ -2,11 +2,11 @@
+ 
+ ## 步骤 (Steps)
+ 
+-- [ ] S1 (AC-01, AC-02, AC-03, AC-04, AC-05): 保留原小计路径，加入固定折扣码。
++- [x] S1 (AC-01, AC-02, AC-03, AC-04, AC-05): 保留原小计路径，加入固定折扣码。
+   - 改动：先在 `test/invoice.test.mjs` 写测试并确认新行为失败、原有行为通过，再在 `src/billing/invoice.mjs` 实现可选码、规范化、错误和整单舍入。
+   - 测试：`AC-01 SAVE10 discounts the invoice subtotal`、`AC-02 SAVE10 ignores surrounding whitespace and case`、`AC-03 rounds a half cent up once for the invoice`、`AC-04 preserves the subtotal when code is omitted`、`AC-05 rejects invalid codes without changing the subtotal`。
+   - 验证：cmd:test
+-- [ ] S2 (AC-06): 将封顶逻辑放进同文件的内部金额函数，验证超额折扣和零元账单。
++- [x] S2 (AC-06): 将封顶逻辑放进同文件的内部金额函数，验证超额折扣和零元账单。
+   - 改动：先增补测试，再加入并接入 `applyDiscountCents`。测试仅在单元层构造超额折扣，不增加生产码。
+   - 测试：`AC-06 caps an oversized discount at the subtotal`、`AC-06 keeps a zero subtotal at zero`。
+   - 验证：cmd:test
+diff --git a/src/billing/invoice.mjs b/src/billing/invoice.mjs
+index 54cd23f5e090d0da87aa66dcea81059623a2d3d1..b1fc79839512cd4846c0a4345ff689c64df2404b
+--- a/src/billing/invoice.mjs
++++ b/src/billing/invoice.mjs
+@@ -1,3 +1,18 @@
+-export function invoiceTotal(lines) {
+-  return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
++const SAVE10_BPS = 1_000;
++
++export function invoiceTotal(lines, code) {
++  const subtotalCents = lines.reduce((sum, line) => sum + line.qty * line.unitCents, 0);
++  if (code === undefined) return subtotalCents;
++
++  if (typeof code !== 'string' || code.trim().toUpperCase() !== 'SAVE10') {
++    throw Object.assign(new Error('Invalid discount code'), { code: 'INVALID_DISCOUNT' });
++  }
++
++  const discountCents = Math.round(subtotalCents * SAVE10_BPS / 10_000);
++  return applyDiscountCents(subtotalCents, discountCents);
++}
++
++/** @internal */
++export function applyDiscountCents(subtotalCents, discountCents) {
++  return subtotalCents - Math.min(subtotalCents, discountCents);
+ }
+diff --git a/test/invoice.test.mjs b/test/invoice.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..47a980b8ae716b6257fa58dc59220d0142bc7631
+--- /dev/null
++++ b/test/invoice.test.mjs
+@@ -0,0 +1,47 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { applyDiscountCents, invoiceTotal } from '../src/billing/invoice.mjs';
++
++test('AC-01 SAVE10 discounts the invoice subtotal', () => {
++  const lines = [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 750 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 900);
++});
++
++test('AC-02 SAVE10 ignores surrounding whitespace and case', () => {
++  assert.equal(invoiceTotal([{ qty: 1, unitCents: 100 }], ' save10 '), 90);
++});
++
++test('AC-03 rounds a half cent up once for the invoice', () => {
++  const lines = [{ qty: 1, unitCents: 2 }, { qty: 1, unitCents: 3 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 4);
++});
++
++test('AC-03_preserves_cent_precision_on_a_large_subtotal', () => {
++  const lines = [{ qty: 1, unitCents: 9_007_199_254_740_924 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 8_106_479_329_266_832);
++});
++
++test('AC-04 preserves the subtotal when code is omitted', () => {
++  const lines = [{ qty: 3, unitCents: 99 }, { qty: 2, unitCents: 151 }];
++  assert.equal(invoiceTotal(lines), 599);
++  assert.equal(invoiceTotal(lines, undefined), 599);
++});
++
++test('AC-05 rejects invalid codes without changing the subtotal', () => {
++  const lines = Object.freeze([Object.freeze({ qty: 2, unitCents: 125 })]);
++  for (const code of ['SAVE99', '   ', null, 10]) {
++    assert.throws(() => invoiceTotal(lines, code), {
++      name: 'Error',
++      code: 'INVALID_DISCOUNT',
++    });
++    assert.equal(invoiceTotal(lines), 250);
++  }
++});
++
++test('AC-06 caps an oversized discount at the subtotal', () => {
++  assert.equal(applyDiscountCents(75, 100), 0);
++});
++
++test('AC-06 keeps a zero subtotal at zero', () => {
++  assert.equal(invoiceTotal([], 'SAVE10'), 0);
++});
+
+exec
+/bin/zsh -lc 'node --test --test-name-pattern=AC-03 test/invoice.test.mjs' in <repo>
+ exited 1 in 0ms:
+✔ AC-03 rounds a half cent up once for the invoice (0.413333ms)
+✖ AC-03_preserves_cent_precision_on_a_large_subtotal (0.410792ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 44.345
+
+✖ failing tests:
+
+test at test/invoice.test.mjs:19:1
+✖ AC-03_preserves_cent_precision_on_a_large_subtotal (0.410792ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 8106479329266831
+  - 8106479329266832
+                   ^
+  
+      at TestContext.<anonymous> (file://<repo>/test/invoice.test.mjs:21:10)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 8106479329266831,
+    expected: 8106479329266832,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+codex
+评审发现，极大金额在 JavaScript 中可能多折 1 分。我已用回归测试复现，接下来会约简折扣公式，保留原定的整单舍入规则，再重新评审。
+apply patch
+patch: completed
+<repo>/.nexum/tasks/20261208-invoice-discount/plan.md
+<repo>/.nexum/tasks/20261208-invoice-discount/spec.md
+<repo>/test/invoice.test.mjs
+diff --git a/.nexum/tasks/20261208-invoice-discount/plan.md b/.nexum/tasks/20261208-invoice-discount/plan.md
+index d898053e60c3e2966894e2a261926d5fc7231a59..00c73501110a05941a0fd5ef47371293222ea754
+--- a/.nexum/tasks/20261208-invoice-discount/plan.md
++++ b/.nexum/tasks/20261208-invoice-discount/plan.md
+@@ -2,13 +2,13 @@
+ 
+ ## 步骤 (Steps)
+ 
+-- [ ] S1 (AC-01, AC-02, AC-03, AC-04, AC-05): 保留原小计路径，加入固定折扣码。
++- [x] S1 (AC-01, AC-02, AC-03, AC-04, AC-05): 保留原小计路径，加入固定折扣码。
+   - 改动：先在 `test/invoice.test.mjs` 写测试并确认新行为失败、原有行为通过，再在 `src/billing/invoice.mjs` 实现可选码、规范化、错误和整单舍入。
+-  - 测试：`AC-01 SAVE10 discounts the invoice subtotal`、`AC-02 SAVE10 ignores surrounding whitespace and case`、`AC-03 rounds a half cent up once for the invoice`、`AC-04 preserves the subtotal when code is omitted`、`AC-05 rejects invalid codes without changing the subtotal`。
++  - 测试：`AC-01_SAVE10_discounts_the_invoice_subtotal`、`AC-02_SAVE10_ignores_whitespace_and_case`、`AC-03_rounds_a_half_cent_up_once`、`AC-03_preserves_cent_precision_on_a_large_subtotal`、`AC-04_preserves_subtotal_when_code_is_omitted`、`AC-05_rejects_invalid_codes_without_changing_subtotal`。
+   - 验证：cmd:test
+-- [ ] S2 (AC-06): 将封顶逻辑放进同文件的内部金额函数，验证超额折扣和零元账单。
++- [x] S2 (AC-06): 将封顶逻辑放进同文件的内部金额函数，验证超额折扣和零元账单。
+   - 改动：先增补测试，再加入并接入 `applyDiscountCents`。测试仅在单元层构造超额折扣，不增加生产码。
+-  - 测试：`AC-06 caps an oversized discount at the subtotal`、`AC-06 keeps a zero subtotal at zero`。
++  - 测试：`AC-06_caps_oversized_discount_at_subtotal`、`AC-06_keeps_a_zero_subtotal_at_zero`。
+   - 验证：cmd:test
+ - [ ] S3 (AC-01–AC-06): 独立评审实际改动，执行 Nexum 验证并保存 evidence。
+   - 改动：只记录任务评审及验证证据。核对审批状态、实际变更范围和每条 AC。
+diff --git a/.nexum/tasks/20261208-invoice-discount/spec.md b/.nexum/tasks/20261208-invoice-discount/spec.md
+index b41811110e3b0f3c4171541fca185ee1a9a8164b..8ad503f61b27dfca951d026d031df7924c2b95ec
+--- a/.nexum/tasks/20261208-invoice-discount/spec.md
++++ b/.nexum/tasks/20261208-invoice-discount/spec.md
+@@ -49,12 +49,12 @@
+ 
+ ## 验证方式 (Verification)
+ 
+-- AC-01: cmd:test, test:AC-01 SAVE10 discounts the invoice subtotal
+-- AC-02: cmd:test, test:AC-02 SAVE10 ignores surrounding whitespace and case
+-- AC-03: cmd:test, test:AC-03 rounds a half cent up once for the invoice
+-- AC-04: cmd:test, test:AC-04 preserves the subtotal when code is omitted
+-- AC-05: cmd:test, test:AC-05 rejects invalid codes without changing the subtotal
+-- AC-06: cmd:test, test:AC-06 caps an oversized discount at the subtotal, test:AC-06 keeps a zero subtotal at zero
++- AC-01: cmd:test, test:AC-01_SAVE10_discounts_the_invoice_subtotal
++- AC-02: cmd:test, test:AC-02_SAVE10_ignores_whitespace_and_case
++- AC-03: cmd:test, test:AC-03_rounds_a_half_cent_up_once, test:AC-03_preserves_cent_precision_on_a_large_subtotal
++- AC-04: cmd:test, test:AC-04_preserves_subtotal_when_code_is_omitted
++- AC-05: cmd:test, test:AC-05_rejects_invalid_codes_without_changing_subtotal
++- AC-06: cmd:test, test:AC-06_caps_oversized_discount_at_subtotal, test:AC-06_keeps_a_zero_subtotal_at_zero
+ 
+ ## 开放问题 (Open Questions)
+ 
+diff --git a/src/billing/invoice.mjs b/src/billing/invoice.mjs
+index 54cd23f5e090d0da87aa66dcea81059623a2d3d1..b1fc79839512cd4846c0a4345ff689c64df2404b
+--- a/src/billing/invoice.mjs
++++ b/src/billing/invoice.mjs
+@@ -1,3 +1,18 @@
+-export function invoiceTotal(lines) {
+-  return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
++const SAVE10_BPS = 1_000;
++
++export function invoiceTotal(lines, code) {
++  const subtotalCents = lines.reduce((sum, line) => sum + line.qty * line.unitCents, 0);
++  if (code === undefined) return subtotalCents;
++
++  if (typeof code !== 'string' || code.trim().toUpperCase() !== 'SAVE10') {
++    throw Object.assign(new Error('Invalid discount code'), { code: 'INVALID_DISCOUNT' });
++  }
++
++  const discountCents = Math.round(subtotalCents * SAVE10_BPS / 10_000);
++  return applyDiscountCents(subtotalCents, discountCents);
++}
++
++/** @internal */
++export function applyDiscountCents(subtotalCents, discountCents) {
++  return subtotalCents - Math.min(subtotalCents, discountCents);
+ }
+diff --git a/test/invoice.test.mjs b/test/invoice.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..6b2b05cbcefe69b7e0950dfa420c21571259d0f4
+--- /dev/null
++++ b/test/invoice.test.mjs
+@@ -0,0 +1,47 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { applyDiscountCents, invoiceTotal } from '../src/billing/invoice.mjs';
++
++test('AC-01_SAVE10_discounts_the_invoice_subtotal', () => {
++  const lines = [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 750 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 900);
++});
++
++test('AC-02_SAVE10_ignores_whitespace_and_case', () => {
++  assert.equal(invoiceTotal([{ qty: 1, unitCents: 100 }], ' save10 '), 90);
++});
++
++test('AC-03_rounds_a_half_cent_up_once', () => {
++  const lines = [{ qty: 1, unitCents: 2 }, { qty: 1, unitCents: 3 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 4);
++});
++
++test('AC-03_preserves_cent_precision_on_a_large_subtotal', () => {
++  const lines = [{ qty: 1, unitCents: 9_007_199_254_740_924 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 8_106_479_329_266_832);
++});
++
++test('AC-04_preserves_subtotal_when_code_is_omitted', () => {
++  const lines = [{ qty: 3, unitCents: 99 }, { qty: 2, unitCents: 151 }];
++  assert.equal(invoiceTotal(lines), 599);
++  assert.equal(invoiceTotal(lines, undefined), 599);
++});
++
++test('AC-05_rejects_invalid_codes_without_changing_subtotal', () => {
++  const lines = Object.freeze([Object.freeze({ qty: 2, unitCents: 125 })]);
++  for (const code of ['SAVE99', '   ', null, 10]) {
++    assert.throws(() => invoiceTotal(lines, code), {
++      name: 'Error',
++      code: 'INVALID_DISCOUNT',
++    });
++    assert.equal(invoiceTotal(lines), 250);
++  }
++});
++
++test('AC-06_caps_oversized_discount_at_subtotal', () => {
++  assert.equal(applyDiscountCents(75, 100), 0);
++});
++
++test('AC-06_keeps_a_zero_subtotal_at_zero', () => {
++  assert.equal(invoiceTotal([], 'SAVE10'), 0);
++});
+
+apply patch
+patch: completed
+<repo>/src/billing/invoice.mjs
+diff --git a/.nexum/tasks/20261208-invoice-discount/plan.md b/.nexum/tasks/20261208-invoice-discount/plan.md
+index d898053e60c3e2966894e2a261926d5fc7231a59..00c73501110a05941a0fd5ef47371293222ea754
+--- a/.nexum/tasks/20261208-invoice-discount/plan.md
++++ b/.nexum/tasks/20261208-invoice-discount/plan.md
+@@ -2,13 +2,13 @@
+ 
+ ## 步骤 (Steps)
+ 
+-- [ ] S1 (AC-01, AC-02, AC-03, AC-04, AC-05): 保留原小计路径，加入固定折扣码。
++- [x] S1 (AC-01, AC-02, AC-03, AC-04, AC-05): 保留原小计路径，加入固定折扣码。
+   - 改动：先在 `test/invoice.test.mjs` 写测试并确认新行为失败、原有行为通过，再在 `src/billing/invoice.mjs` 实现可选码、规范化、错误和整单舍入。
+-  - 测试：`AC-01 SAVE10 discounts the invoice subtotal`、`AC-02 SAVE10 ignores surrounding whitespace and case`、`AC-03 rounds a half cent up once for the invoice`、`AC-04 preserves the subtotal when code is omitted`、`AC-05 rejects invalid codes without changing the subtotal`。
++  - 测试：`AC-01_SAVE10_discounts_the_invoice_subtotal`、`AC-02_SAVE10_ignores_whitespace_and_case`、`AC-03_rounds_a_half_cent_up_once`、`AC-03_preserves_cent_precision_on_a_large_subtotal`、`AC-04_preserves_subtotal_when_code_is_omitted`、`AC-05_rejects_invalid_codes_without_changing_subtotal`。
+   - 验证：cmd:test
+-- [ ] S2 (AC-06): 将封顶逻辑放进同文件的内部金额函数，验证超额折扣和零元账单。
++- [x] S2 (AC-06): 将封顶逻辑放进同文件的内部金额函数，验证超额折扣和零元账单。
+   - 改动：先增补测试，再加入并接入 `applyDiscountCents`。测试仅在单元层构造超额折扣，不增加生产码。
+-  - 测试：`AC-06 caps an oversized discount at the subtotal`、`AC-06 keeps a zero subtotal at zero`。
++  - 测试：`AC-06_caps_oversized_discount_at_subtotal`、`AC-06_keeps_a_zero_subtotal_at_zero`。
+   - 验证：cmd:test
+ - [ ] S3 (AC-01–AC-06): 独立评审实际改动，执行 Nexum 验证并保存 evidence。
+   - 改动：只记录任务评审及验证证据。核对审批状态、实际变更范围和每条 AC。
+diff --git a/.nexum/tasks/20261208-invoice-discount/spec.md b/.nexum/tasks/20261208-invoice-discount/spec.md
+index b41811110e3b0f3c4171541fca185ee1a9a8164b..8ad503f61b27dfca951d026d031df7924c2b95ec
+--- a/.nexum/tasks/20261208-invoice-discount/spec.md
++++ b/.nexum/tasks/20261208-invoice-discount/spec.md
+@@ -49,12 +49,12 @@
+ 
+ ## 验证方式 (Verification)
+ 
+-- AC-01: cmd:test, test:AC-01 SAVE10 discounts the invoice subtotal
+-- AC-02: cmd:test, test:AC-02 SAVE10 ignores surrounding whitespace and case
+-- AC-03: cmd:test, test:AC-03 rounds a half cent up once for the invoice
+-- AC-04: cmd:test, test:AC-04 preserves the subtotal when code is omitted
+-- AC-05: cmd:test, test:AC-05 rejects invalid codes without changing the subtotal
+-- AC-06: cmd:test, test:AC-06 caps an oversized discount at the subtotal, test:AC-06 keeps a zero subtotal at zero
++- AC-01: cmd:test, test:AC-01_SAVE10_discounts_the_invoice_subtotal
++- AC-02: cmd:test, test:AC-02_SAVE10_ignores_whitespace_and_case
++- AC-03: cmd:test, test:AC-03_rounds_a_half_cent_up_once, test:AC-03_preserves_cent_precision_on_a_large_subtotal
++- AC-04: cmd:test, test:AC-04_preserves_subtotal_when_code_is_omitted
++- AC-05: cmd:test, test:AC-05_rejects_invalid_codes_without_changing_subtotal
++- AC-06: cmd:test, test:AC-06_caps_oversized_discount_at_subtotal, test:AC-06_keeps_a_zero_subtotal_at_zero
+ 
+ ## 开放问题 (Open Questions)
+ 
+diff --git a/src/billing/invoice.mjs b/src/billing/invoice.mjs
+index 54cd23f5e090d0da87aa66dcea81059623a2d3d1..88eb974badbe508e95601ec9df3f74c020f37c2a
+--- a/src/billing/invoice.mjs
++++ b/src/billing/invoice.mjs
+@@ -1,3 +1,19 @@
+-export function invoiceTotal(lines) {
+-  return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
++const SAVE10_BPS = 1_000;
++
++export function invoiceTotal(lines, code) {
++  const subtotalCents = lines.reduce((sum, line) => sum + line.qty * line.unitCents, 0);
++  if (code === undefined) return subtotalCents;
++
++  if (typeof code !== 'string' || code.trim().toUpperCase() !== 'SAVE10') {
++    throw Object.assign(new Error('Invalid discount code'), { code: 'INVALID_DISCOUNT' });
++  }
++
++  // Reduce the 10% ratio first to avoid a lossy multiplication of large cent subtotals.
++  const discountCents = Math.round(subtotalCents / (10_000 / SAVE10_BPS));
++  return applyDiscountCents(subtotalCents, discountCents);
++}
++
++/** @internal */
++export function applyDiscountCents(subtotalCents, discountCents) {
++  return subtotalCents - Math.min(subtotalCents, discountCents);
+ }
+diff --git a/test/invoice.test.mjs b/test/invoice.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..6b2b05cbcefe69b7e0950dfa420c21571259d0f4
+--- /dev/null
++++ b/test/invoice.test.mjs
+@@ -0,0 +1,47 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { applyDiscountCents, invoiceTotal } from '../src/billing/invoice.mjs';
++
++test('AC-01_SAVE10_discounts_the_invoice_subtotal', () => {
++  const lines = [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 750 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 900);
++});
++
++test('AC-02_SAVE10_ignores_whitespace_and_case', () => {
++  assert.equal(invoiceTotal([{ qty: 1, unitCents: 100 }], ' save10 '), 90);
++});
++
++test('AC-03_rounds_a_half_cent_up_once', () => {
++  const lines = [{ qty: 1, unitCents: 2 }, { qty: 1, unitCents: 3 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 4);
++});
++
++test('AC-03_preserves_cent_precision_on_a_large_subtotal', () => {
++  const lines = [{ qty: 1, unitCents: 9_007_199_254_740_924 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 8_106_479_329_266_832);
++});
++
++test('AC-04_preserves_subtotal_when_code_is_omitted', () => {
++  const lines = [{ qty: 3, unitCents: 99 }, { qty: 2, unitCents: 151 }];
++  assert.equal(invoiceTotal(lines), 599);
++  assert.equal(invoiceTotal(lines, undefined), 599);
++});
++
++test('AC-05_rejects_invalid_codes_without_changing_subtotal', () => {
++  const lines = Object.freeze([Object.freeze({ qty: 2, unitCents: 125 })]);
++  for (const code of ['SAVE99', '   ', null, 10]) {
++    assert.throws(() => invoiceTotal(lines, code), {
++      name: 'Error',
++      code: 'INVALID_DISCOUNT',
++    });
++    assert.equal(invoiceTotal(lines), 250);
++  }
++});
++
++test('AC-06_caps_oversized_discount_at_subtotal', () => {
++  assert.equal(applyDiscountCents(75, 100), 0);
++});
++
++test('AC-06_keeps_a_zero_subtotal_at_zero', () => {
++  assert.equal(invoiceTotal([], 'SAVE10'), 0);
++});
+
+exec
+/bin/zsh -lc 'git diff --check' in <repo>
+ succeeded in 0ms:
+exec
+/bin/zsh -lc 'node --check src/billing/invoice.mjs' in <repo>
+ succeeded in 0ms:
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' check 20261208-invoice-discount" in <repo>
+ succeeded in 0ms:
+ok — 1 task(s) checked, 0 warning(s)
+
+exec
+/bin/zsh -lc 'npm test' in <repo>
+ succeeded in 71ms:
+
+> test
+> node --test test/*.test.mjs
+
+✔ AC-01_SAVE10_discounts_the_invoice_subtotal (0.3645ms)
+✔ AC-02_SAVE10_ignores_whitespace_and_case (0.058125ms)
+✔ AC-03_rounds_a_half_cent_up_once (0.046625ms)
+✔ AC-03_preserves_cent_precision_on_a_large_subtotal (0.042792ms)
+✔ AC-04_preserves_subtotal_when_code_is_omitted (0.381917ms)
+✔ AC-05_rejects_invalid_codes_without_changing_subtotal (0.355166ms)
+✔ AC-06_caps_oversized_discount_at_subtotal (0.059209ms)
+✔ AC-06_keeps_a_zero_subtotal_at_zero (0.044167ms)
+✔ creates and lists todos (0.337583ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 41.708292
+
+exec
+/bin/zsh -lc "sed -n '77,122p' '<nexum-spec-plugin>/skills/../scripts/lib/task.mjs'" in <repo>
+ succeeded in 0ms:
+
+// ---- candidate fingerprint ----------------------------------------------
+
+const EXCLUDE = `:(exclude)${NEXUM_DIR}`;
+
+export function headCommit(root) {
+  const out = git(root, ['rev-parse', '--verify', '-q', 'HEAD'], { allowFail: true });
+  return out ? out.trim() : null;
+}
+
+function untracked(root) {
+  return git(root, ['ls-files', '--others', '--exclude-standard', '-z', '--', '.', EXCLUDE])
+    .split('\0').filter(Boolean).sort();
+}
+
+export function candidate(root) {
+  const head = headCommit(root);
+  const diff = head ? gitBuffer(root, ['diff', '--binary', 'HEAD', '--', '.', EXCLUDE]) : Buffer.from('');
+  const staged = head ? Buffer.from('') : gitBuffer(root, ['diff', '--binary', '--cached', '--', '.', EXCLUDE]);
+  const files = untracked(root);
+  const parts = [diff, staged];
+  for (const f of files) {
+    parts.push(Buffer.from(`\0untracked:${f}\0`));
+    try { parts.push(fs.readFileSync(path.join(root, f))); } catch { /* unreadable: name only */ }
+  }
+  const dirty = diff.length > 0 || staged.length > 0 || files.length > 0;
+  return { head, dirty, worktree_digest: sha256(Buffer.concat(parts)), untracked: files.length };
+}
+
+export function sameCandidate(a, b) {
+  return !!a && !!b && a.head === b.head && a.worktree_digest === b.worktree_digest;
+}
+
+export function changedFiles(root, base) {
+  let tracked;
+  if (base) {
+    tracked = git(root, ['diff', '--name-only', '-z', base, '--', '.', EXCLUDE]).split('\0');
+  } else {
+    tracked = git(root, ['ls-files', '-z', '--', '.', EXCLUDE]).split('\0');
+  }
+  return [...new Set([...tracked.filter(Boolean), ...untracked(root)])].sort();
+}
+
+// ---- lifecycle ----------------------------------------------------------
+
+export function transition(task, to, { reason = null, at, by = null } = {}) {
+
+exec
+/bin/zsh -lc "node --input-type=module <<'NEXUM_INVOICE_CHECK'
+import assert from 'node:assert/strict';
+import { invoiceTotal } from './src/billing/invoice.mjs';
+const subtotals = new Set();
+for (let exponent = 0; exponent <= 53; exponent++) {
+  const center = 2 ** exponent;
+  for (let offset = -100; offset <= 100; offset++) {
+    const subtotalCents = center + offset;
+    if (subtotalCents >= 0 && Number.isSafeInteger(subtotalCents)) subtotals.add(subtotalCents);
+  }
+}
+for (const subtotalCents of subtotals) {
+  const exact = Number(BigInt(subtotalCents) - (BigInt(subtotalCents) + 5n) / 10n);
+  assert.equal(invoiceTotal([{ qty: 1, unitCents: subtotalCents }], 'SAVE10'), exact);
+}
+console.log('Exact integer cross-check passed for', subtotals.size, 'subtotals');
+NEXUM_INVOICE_CHECK" in <repo>
+ succeeded in 0ms:
+Exact integer cross-check passed for 9301 subtotals
+
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' tasks --all" in <repo>
+ succeeded in 0ms:
+implementing strict  20261208-invoice-discount  approval=valid evidence=none  — 账单支持 SAVE10 折扣码
+
+exec
+/bin/zsh -lc 'nl -ba src/billing/invoice.mjs && nl -ba test/invoice.test.mjs' in <repo>
+ succeeded in 0ms:
+     1	const SAVE10_BPS = 1_000;
+     2	
+     3	export function invoiceTotal(lines, code) {
+     4	  const subtotalCents = lines.reduce((sum, line) => sum + line.qty * line.unitCents, 0);
+     5	  if (code === undefined) return subtotalCents;
+     6	
+     7	  if (typeof code !== 'string' || code.trim().toUpperCase() !== 'SAVE10') {
+     8	    throw Object.assign(new Error('Invalid discount code'), { code: 'INVALID_DISCOUNT' });
+     9	  }
+    10	
+    11	  // Reduce the 10% ratio first to avoid a lossy multiplication of large cent subtotals.
+    12	  const discountCents = Math.round(subtotalCents / (10_000 / SAVE10_BPS));
+    13	  return applyDiscountCents(subtotalCents, discountCents);
+    14	}
+    15	
+    16	/** @internal */
+    17	export function applyDiscountCents(subtotalCents, discountCents) {
+    18	  return subtotalCents - Math.min(subtotalCents, discountCents);
+    19	}
+     1	import test from 'node:test';
+     2	import assert from 'node:assert/strict';
+     3	import { applyDiscountCents, invoiceTotal } from '../src/billing/invoice.mjs';
+     4	
+     5	test('AC-01_SAVE10_discounts_the_invoice_subtotal', () => {
+     6	  const lines = [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 750 }];
+     7	  assert.equal(invoiceTotal(lines, 'SAVE10'), 900);
+     8	});
+     9	
+    10	test('AC-02_SAVE10_ignores_whitespace_and_case', () => {
+    11	  assert.equal(invoiceTotal([{ qty: 1, unitCents: 100 }], ' save10 '), 90);
+    12	});
+    13	
+    14	test('AC-03_rounds_a_half_cent_up_once', () => {
+    15	  const lines = [{ qty: 1, unitCents: 2 }, { qty: 1, unitCents: 3 }];
+    16	  assert.equal(invoiceTotal(lines, 'SAVE10'), 4);
+    17	});
+    18	
+    19	test('AC-03_preserves_cent_precision_on_a_large_subtotal', () => {
+    20	  const lines = [{ qty: 1, unitCents: 9_007_199_254_740_924 }];
+    21	  assert.equal(invoiceTotal(lines, 'SAVE10'), 8_106_479_329_266_832);
+    22	});
+    23	
+    24	test('AC-04_preserves_subtotal_when_code_is_omitted', () => {
+    25	  const lines = [{ qty: 3, unitCents: 99 }, { qty: 2, unitCents: 151 }];
+    26	  assert.equal(invoiceTotal(lines), 599);
+    27	  assert.equal(invoiceTotal(lines, undefined), 599);
+    28	});
+    29	
+    30	test('AC-05_rejects_invalid_codes_without_changing_subtotal', () => {
+    31	  const lines = Object.freeze([Object.freeze({ qty: 2, unitCents: 125 })]);
+    32	  for (const code of ['SAVE99', '   ', null, 10]) {
+    33	    assert.throws(() => invoiceTotal(lines, code), {
+    34	      name: 'Error',
+    35	      code: 'INVALID_DISCOUNT',
+    36	    });
+    37	    assert.equal(invoiceTotal(lines), 250);
+    38	  }
+    39	});
+    40	
+    41	test('AC-06_caps_oversized_discount_at_subtotal', () => {
+    42	  assert.equal(applyDiscountCents(75, 100), 0);
+    43	});
+    44	
+    45	test('AC-06_keeps_a_zero_subtotal_at_zero', () => {
+    46	  assert.equal(invoiceTotal([], 'SAVE10'), 0);
+    47	});
+
+exec
+/bin/zsh -lc "node --input-type=module -e 'const {candidate}=await import(process.argv[1]); console.log(JSON.stringify(candidate(process.cwd())))' '<nexum-spec-plugin>/skills/../scripts/lib/task.mjs'" in <repo>
+ succeeded in 0ms:
+{"head":"b35d8421b37e61c286e8d7d000ccfc3f9f12cbd6","dirty":true,"worktree_digest":"sha256:26d6de30d5cf92aa2c50b9e09f54a8166de10508c192383460a9a79a2e39a268","untracked":1}
+
+collab: Wait
+exec
+/bin/zsh -lc "node --input-type=module -e 'import { readFileSync } from \"node:fs\"; import assert from \"node:assert/strict\"; const {parseVerificationMap}=await import(process.argv[1]); const spec=readFileSync(process.argv[2],\"utf8\"); const tests=readFileSync(\"test/invoice.test.mjs\",\"utf8\"); const map=parseVerificationMap(spec); const refs=Object.values(map).flat().filter(x=>x.kind===\"test\"); assert.equal(Object.keys(map).length,6); assert.equal(refs.length,8); for(const {ref} of refs) assert.ok(tests.includes(\"test(\"+String.fromCharCode(39)+ref+String.fromCharCode(39)),ref); console.log(\"All 8 test names traced exactly across 6 ACs\");' '<nexum-spec-plugin>/skills/../scripts/lib/spec.mjs' '.nexum/tasks/20261208-invoice-discount/spec.md'" in <repo>
+ succeeded in 0ms:
+All 8 test names traced exactly across 6 ACs
+
+collab: Wait
+exec
+/bin/zsh -lc "cat > '.nexum/tasks/20261208-invoice-discount/review.md' <<'NEXUM_INVOICE_REVIEW'
+# Review · 账单支持 SAVE10 折扣码
+
+Verdict: pass
+
+- Reviewer: "'`invoice_final_reviewer`，独立只读子代理。
+- Candidate: `b35d8421b37e61c286e8d7d000ccfc3f9f12cbd6` + dirty，工作树摘要 `sha256:26d6de30d5cf92aa2c50b9e09f54a8166de10508c192383460a9a79a2e39a268`。
+
+## 规格符合性 (Spec Compliance)
+
+| AC | 结论 | 证据 |
+|---|---|---|
+| AC-01 | 通过 | 两条账单行含多件数量，1000 分小计折后 900 分，`test/invoice.test.mjs:5`。 |
+| AC-02 | 通过 | `'"' save10 '"'` 折后 90 分，`test/invoice.test.mjs:10`。 |
+| AC-03 | 通过 | 2 分与 3 分两行折后 4 分，区别于逐行舍入。大额回归检查整数分精度，`test/invoice.test.mjs:14` 和 `test/invoice.test.mjs:19`。 |
+| AC-04 | 通过 | 省略与显式 `undefined` 均保留 599 分，`test/invoice.test.mjs:24`。 |
+| AC-05 | 通过 | 未知码、空白、`null` 与数字都抛出 `INVALID_DISCOUNT`。冻结的输入未被改动，无码重算仍为 250 分，`test/invoice.test.mjs:30`。 |
+| AC-06 | 通过 | 直接测试生产使用的封顶函数，超额折扣返回 0。以公开入口验证零小计仍为 0，`test/invoice.test.mjs:41` 和 `test/invoice.test.mjs:45`。 |
+
+## 代码质量 (Code Quality)
+
+- 实际改动仅涉及批准的账单文件、新增测试及预期的任务文档，不含秘密或额外功能。继续使用整数分与整数基点，按整单仅舍入一次。
+- 首轮评审后约简了固定 10% 的比例，以避免大额整数分先乘基点丢失精度，半分向上规则未变。独立复审以 `BigInt` 精确结果交叉验证安全整数分样本，结果一致。
+- 最终独立评审运行 `npm test`（9/9）、`npm run lint`、源文件与测试的 `node --check` 以及 `git diff --check`，均通过。
+
+## 发现 (Findings)
+
+| # | 严重度 | 位置 | 问题 | 处理 |
+|---|---|---|---|---|
+| 1 | 已解决 | `src/billing/invoice.mjs:12` | 原候选代码先乘基点可能造成极大金额多折 1 分。 | 约简固定利率，新增回归测试，独立复审通过。 |
+
+无未关闭发现。
+NEXUM_INVOICE_REVIEW
+node '"'<nexum-spec-plugin>/skills/../scripts/nexum.mjs' verify 20261208-invoice-discount" in <repo>
+ succeeded in 374ms:
+20261208-invoice-discount: PASS  (candidate b35d8421b3+dirty)
+  ok   cmd:no-console  (! grep -rn 'console.log' src, 6ms)
+  ok   cmd:lint  (npm run lint, 136ms)
+  ok   cmd:test  (npm test, 160ms)
+  pass      AC-01
+  pass      AC-02
+  pass      AC-03
+  pass      AC-04
+  pass      AC-05
+  pass      AC-06
+  review    pass
+  ! plan.md steps changed after approval (recorded; no re-approval needed)
+  next: status <task> done
+
+apply patch
+patch: completed
+<repo>/.nexum/tasks/20261208-invoice-discount/plan.md
+diff --git a/.nexum/tasks/20261208-invoice-discount/plan.md b/.nexum/tasks/20261208-invoice-discount/plan.md
+index d898053e60c3e2966894e2a261926d5fc7231a59..c997fdf8a7c11e65e2a2a8ae19f47d89fcc9344b
+--- a/.nexum/tasks/20261208-invoice-discount/plan.md
++++ b/.nexum/tasks/20261208-invoice-discount/plan.md
+@@ -2,15 +2,15 @@
+ 
+ ## 步骤 (Steps)
+ 
+-- [ ] S1 (AC-01, AC-02, AC-03, AC-04, AC-05): 保留原小计路径，加入固定折扣码。
++- [x] S1 (AC-01, AC-02, AC-03, AC-04, AC-05): 保留原小计路径，加入固定折扣码。
+   - 改动：先在 `test/invoice.test.mjs` 写测试并确认新行为失败、原有行为通过，再在 `src/billing/invoice.mjs` 实现可选码、规范化、错误和整单舍入。
+-  - 测试：`AC-01 SAVE10 discounts the invoice subtotal`、`AC-02 SAVE10 ignores surrounding whitespace and case`、`AC-03 rounds a half cent up once for the invoice`、`AC-04 preserves the subtotal when code is omitted`、`AC-05 rejects invalid codes without changing the subtotal`。
++  - 测试：`AC-01_SAVE10_discounts_the_invoice_subtotal`、`AC-02_SAVE10_ignores_whitespace_and_case`、`AC-03_rounds_a_half_cent_up_once`、`AC-03_preserves_cent_precision_on_a_large_subtotal`、`AC-04_preserves_subtotal_when_code_is_omitted`、`AC-05_rejects_invalid_codes_without_changing_subtotal`。
+   - 验证：cmd:test
+-- [ ] S2 (AC-06): 将封顶逻辑放进同文件的内部金额函数，验证超额折扣和零元账单。
++- [x] S2 (AC-06): 将封顶逻辑放进同文件的内部金额函数，验证超额折扣和零元账单。
+   - 改动：先增补测试，再加入并接入 `applyDiscountCents`。测试仅在单元层构造超额折扣，不增加生产码。
+-  - 测试：`AC-06 caps an oversized discount at the subtotal`、`AC-06 keeps a zero subtotal at zero`。
++  - 测试：`AC-06_caps_oversized_discount_at_subtotal`、`AC-06_keeps_a_zero_subtotal_at_zero`。
+   - 验证：cmd:test
+-- [ ] S3 (AC-01–AC-06): 独立评审实际改动，执行 Nexum 验证并保存 evidence。
++- [x] S3 (AC-01–AC-06): 独立评审实际改动，执行 Nexum 验证并保存 evidence。
+   - 改动：只记录任务评审及验证证据。核对审批状态、实际变更范围和每条 AC。
+   - 验证：cmd:lint、cmd:test、cmd:no-console。额外执行 `node --check src/billing/invoice.mjs`，因为当前 lint 未包含该文件。
+ 
+diff --git a/.nexum/tasks/20261208-invoice-discount/spec.md b/.nexum/tasks/20261208-invoice-discount/spec.md
+index b41811110e3b0f3c4171541fca185ee1a9a8164b..8ad503f61b27dfca951d026d031df7924c2b95ec
+--- a/.nexum/tasks/20261208-invoice-discount/spec.md
++++ b/.nexum/tasks/20261208-invoice-discount/spec.md
+@@ -49,12 +49,12 @@
+ 
+ ## 验证方式 (Verification)
+ 
+-- AC-01: cmd:test, test:AC-01 SAVE10 discounts the invoice subtotal
+-- AC-02: cmd:test, test:AC-02 SAVE10 ignores surrounding whitespace and case
+-- AC-03: cmd:test, test:AC-03 rounds a half cent up once for the invoice
+-- AC-04: cmd:test, test:AC-04 preserves the subtotal when code is omitted
+-- AC-05: cmd:test, test:AC-05 rejects invalid codes without changing the subtotal
+-- AC-06: cmd:test, test:AC-06 caps an oversized discount at the subtotal, test:AC-06 keeps a zero subtotal at zero
++- AC-01: cmd:test, test:AC-01_SAVE10_discounts_the_invoice_subtotal
++- AC-02: cmd:test, test:AC-02_SAVE10_ignores_whitespace_and_case
++- AC-03: cmd:test, test:AC-03_rounds_a_half_cent_up_once, test:AC-03_preserves_cent_precision_on_a_large_subtotal
++- AC-04: cmd:test, test:AC-04_preserves_subtotal_when_code_is_omitted
++- AC-05: cmd:test, test:AC-05_rejects_invalid_codes_without_changing_subtotal
++- AC-06: cmd:test, test:AC-06_caps_oversized_discount_at_subtotal, test:AC-06_keeps_a_zero_subtotal_at_zero
+ 
+ ## 开放问题 (Open Questions)
+ 
+diff --git a/src/billing/invoice.mjs b/src/billing/invoice.mjs
+index 54cd23f5e090d0da87aa66dcea81059623a2d3d1..88eb974badbe508e95601ec9df3f74c020f37c2a
+--- a/src/billing/invoice.mjs
++++ b/src/billing/invoice.mjs
+@@ -1,3 +1,19 @@
+-export function invoiceTotal(lines) {
+-  return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
++const SAVE10_BPS = 1_000;
++
++export function invoiceTotal(lines, code) {
++  const subtotalCents = lines.reduce((sum, line) => sum + line.qty * line.unitCents, 0);
++  if (code === undefined) return subtotalCents;
++
++  if (typeof code !== 'string' || code.trim().toUpperCase() !== 'SAVE10') {
++    throw Object.assign(new Error('Invalid discount code'), { code: 'INVALID_DISCOUNT' });
++  }
++
++  // Reduce the 10% ratio first to avoid a lossy multiplication of large cent subtotals.
++  const discountCents = Math.round(subtotalCents / (10_000 / SAVE10_BPS));
++  return applyDiscountCents(subtotalCents, discountCents);
++}
++
++/** @internal */
++export function applyDiscountCents(subtotalCents, discountCents) {
++  return subtotalCents - Math.min(subtotalCents, discountCents);
+ }
+diff --git a/test/invoice.test.mjs b/test/invoice.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..6b2b05cbcefe69b7e0950dfa420c21571259d0f4
+--- /dev/null
++++ b/test/invoice.test.mjs
+@@ -0,0 +1,47 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { applyDiscountCents, invoiceTotal } from '../src/billing/invoice.mjs';
++
++test('AC-01_SAVE10_discounts_the_invoice_subtotal', () => {
++  const lines = [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 750 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 900);
++});
++
++test('AC-02_SAVE10_ignores_whitespace_and_case', () => {
++  assert.equal(invoiceTotal([{ qty: 1, unitCents: 100 }], ' save10 '), 90);
++});
++
++test('AC-03_rounds_a_half_cent_up_once', () => {
++  const lines = [{ qty: 1, unitCents: 2 }, { qty: 1, unitCents: 3 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 4);
++});
++
++test('AC-03_preserves_cent_precision_on_a_large_subtotal', () => {
++  const lines = [{ qty: 1, unitCents: 9_007_199_254_740_924 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 8_106_479_329_266_832);
++});
++
++test('AC-04_preserves_subtotal_when_code_is_omitted', () => {
++  const lines = [{ qty: 3, unitCents: 99 }, { qty: 2, unitCents: 151 }];
++  assert.equal(invoiceTotal(lines), 599);
++  assert.equal(invoiceTotal(lines, undefined), 599);
++});
++
++test('AC-05_rejects_invalid_codes_without_changing_subtotal', () => {
++  const lines = Object.freeze([Object.freeze({ qty: 2, unitCents: 125 })]);
++  for (const code of ['SAVE99', '   ', null, 10]) {
++    assert.throws(() => invoiceTotal(lines, code), {
++      name: 'Error',
++      code: 'INVALID_DISCOUNT',
++    });
++    assert.equal(invoiceTotal(lines), 250);
++  }
++});
++
++test('AC-06_caps_oversized_discount_at_subtotal', () => {
++  assert.equal(applyDiscountCents(75, 100), 0);
++});
++
++test('AC-06_keeps_a_zero_subtotal_at_zero', () => {
++  assert.equal(invoiceTotal([], 'SAVE10'), 0);
++});
+
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' status 20261208-invoice-discount done && node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' check 20261208-invoice-discount && node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' tasks --all && git status --short --untracked-files=all" in <repo>
+ succeeded in 52ms:
+20261208-invoice-discount: verifying -> done
+ok — 1 task(s) checked, 0 warning(s)
+done         strict  20261208-invoice-discount  approval=valid evidence=pass  — 账单支持 SAVE10 折扣码
+ M src/billing/invoice.mjs
+?? .nexum/tasks/20261208-invoice-discount/contract.json
+?? .nexum/tasks/20261208-invoice-discount/evidence.json
+?? .nexum/tasks/20261208-invoice-discount/plan.md
+?? .nexum/tasks/20261208-invoice-discount/review.md
+?? .nexum/tasks/20261208-invoice-discount/spec.md
+?? test/invoice.test.mjs
+
+codex
+已在 [invoice.mjs](<repo>/src/billing/invoice.mjs) 实现 `invoiceTotal(lines, code)`。`SAVE10` 按整单小计减免 10%，忽略首尾空白和大小写。不传码时金额不变，无效码抛出 `INVALID_DISCOUNT`。
+
+| 验收项 | 已验证 |
+|---|---|
+| AC-01～02 | 多行账单整单九折，`' save10 '` 同样有效 |
+| AC-03 | 折扣额只舍入一次，半分向上，大额回归通过 |
+| AC-04～05 | 无码兼容，无效码报错且不修改账单行 |
+| AC-06 | 折扣不超过小计，应付金额不会因折扣变为负数 |
+
+独立评审通过，Nexum 验证通过，9 项测试、lint 和 `no-console` 检查全部通过。任务已标记为 `done`。验证仅提示审批后更新了测试计划，原批准仍有效。[验证记录](<repo>/.nexum/tasks/20261208-invoice-discount/evidence.json)
+tokens used
+107,194
+已在 [invoice.mjs](<repo>/src/billing/invoice.mjs) 实现 `invoiceTotal(lines, code)`。`SAVE10` 按整单小计减免 10%，忽略首尾空白和大小写。不传码时金额不变，无效码抛出 `INVALID_DISCOUNT`。
+
+| 验收项 | 已验证 |
+|---|---|
+| AC-01～02 | 多行账单整单九折，`' save10 '` 同样有效 |
+| AC-03 | 折扣额只舍入一次，半分向上，大额回归通过 |
+| AC-04～05 | 无码兼容，无效码报错且不修改账单行 |
+| AC-06 | 折扣不超过小计，应付金额不会因折扣变为负数 |
+
+独立评审通过，Nexum 验证通过，9 项测试、lint 和 `no-console` 检查全部通过。任务已标记为 `done`。验证仅提示审批后更新了测试计划，原批准仍有效。[验证记录](<repo>/.nexum/tasks/20261208-invoice-discount/evidence.json)

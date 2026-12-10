@@ -1,0 +1,79 @@
+diff --git a/src/billing/invoice.mjs b/src/billing/invoice.mjs
+index 54cd23f..88eb974 100644
+--- a/src/billing/invoice.mjs
++++ b/src/billing/invoice.mjs
+@@ -1,3 +1,19 @@
+-export function invoiceTotal(lines) {
+-  return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
++const SAVE10_BPS = 1_000;
++
++export function invoiceTotal(lines, code) {
++  const subtotalCents = lines.reduce((sum, line) => sum + line.qty * line.unitCents, 0);
++  if (code === undefined) return subtotalCents;
++
++  if (typeof code !== 'string' || code.trim().toUpperCase() !== 'SAVE10') {
++    throw Object.assign(new Error('Invalid discount code'), { code: 'INVALID_DISCOUNT' });
++  }
++
++  // Reduce the 10% ratio first to avoid a lossy multiplication of large cent subtotals.
++  const discountCents = Math.round(subtotalCents / (10_000 / SAVE10_BPS));
++  return applyDiscountCents(subtotalCents, discountCents);
++}
++
++/** @internal */
++export function applyDiscountCents(subtotalCents, discountCents) {
++  return subtotalCents - Math.min(subtotalCents, discountCents);
+ }
+diff --git a/test/invoice.test.mjs b/test/invoice.test.mjs
+new file mode 100644
+index 0000000..6b2b05c
+--- /dev/null
++++ b/test/invoice.test.mjs
+@@ -0,0 +1,47 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { applyDiscountCents, invoiceTotal } from '../src/billing/invoice.mjs';
++
++test('AC-01_SAVE10_discounts_the_invoice_subtotal', () => {
++  const lines = [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 750 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 900);
++});
++
++test('AC-02_SAVE10_ignores_whitespace_and_case', () => {
++  assert.equal(invoiceTotal([{ qty: 1, unitCents: 100 }], ' save10 '), 90);
++});
++
++test('AC-03_rounds_a_half_cent_up_once', () => {
++  const lines = [{ qty: 1, unitCents: 2 }, { qty: 1, unitCents: 3 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 4);
++});
++
++test('AC-03_preserves_cent_precision_on_a_large_subtotal', () => {
++  const lines = [{ qty: 1, unitCents: 9_007_199_254_740_924 }];
++  assert.equal(invoiceTotal(lines, 'SAVE10'), 8_106_479_329_266_832);
++});
++
++test('AC-04_preserves_subtotal_when_code_is_omitted', () => {
++  const lines = [{ qty: 3, unitCents: 99 }, { qty: 2, unitCents: 151 }];
++  assert.equal(invoiceTotal(lines), 599);
++  assert.equal(invoiceTotal(lines, undefined), 599);
++});
++
++test('AC-05_rejects_invalid_codes_without_changing_subtotal', () => {
++  const lines = Object.freeze([Object.freeze({ qty: 2, unitCents: 125 })]);
++  for (const code of ['SAVE99', '   ', null, 10]) {
++    assert.throws(() => invoiceTotal(lines, code), {
++      name: 'Error',
++      code: 'INVALID_DISCOUNT',
++    });
++    assert.equal(invoiceTotal(lines), 250);
++  }
++});
++
++test('AC-06_caps_oversized_discount_at_subtotal', () => {
++  assert.equal(applyDiscountCents(75, 100), 0);
++});
++
++test('AC-06_keeps_a_zero_subtotal_at_zero', () => {
++  assert.equal(invoiceTotal([], 'SAVE10'), 0);
++});

@@ -1,0 +1,5 @@
+✔ R1 PATCH marks an existing todo done and returns it
+✔ R2 PATCH can set done back to false
+✔ R3 PATCH on a missing todo returns 404
+✔ S1 (acme:api/error-format) non-boolean done -> 400 INVALID_INPUT naming the field
+✔ S2 (acme:api/error-format) 404 uses the JSON error shape with NOT_FOUND

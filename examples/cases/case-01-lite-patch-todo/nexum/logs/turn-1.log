@@ -1,0 +1,2476 @@
+Reading additional input from stdin...
+OpenAI Codex v0.172.0
+--------
+workdir: <repo>
+model: gpt-6.2-sol
+provider: chatgpt
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: high
+reasoning summaries: none
+session id: <redacted>
+--------
+user
+新增接口 PATCH /todos/:id，请求体为 {"done": true|false}，用来更新待办的完成状态，返回 200 和更新后的待办；待办不存在时返回 404。
+codex
+我会用 Nexum Spec 梳理任务范围，并按 Acme API 变更技能检查现有路由、校验和测试。
+exec
+/bin/zsh -lc "cat '<nexum-spec-plugin>/skills/nexum-spec/SKILL.md'" in <repo>
+ succeeded in 0ms:
+---
+name: nexum-spec
+description: Entry point for spec coding with Nexum Spec. Use before any non-trivial code change in a repository, when the user says "use spec", "nexum", "spec this", asks to start/resume/continue a task, or the repository has a .nexum/ directory. Routes the request (direct change, update an existing task, new Lite or Strict task, or split), applies team policy floors, and drives the task through clarify → specify → plan → implement → review → verify.
+---
+
+# Nexum Spec — route and drive a task
+
+You are the controller for this task. Nexum Spec keeps one durable contract per task in
+`.nexum/tasks/<id>/` and scales rigor to risk. Reply to the user in their language.
+
+## The internal tool
+
+Deterministic steps go through the plugin's internal tool. Locate it once per session:
+it is `scripts/nexum.mjs`, two directories above this SKILL.md (this file lives in
+`<plugin>/skills/nexum-spec/`). Below, `nexum` means `node <plugin>/scripts/nexum.mjs`.
+Run it from inside the user's repository. Users never need to type these commands —
+you run them and summarize the result.
+
+Never hand-edit `contract.json` or `evidence.json`; only the tool writes them.
+
+## Step 0 — Is the repository set up?
+
+- If `.nexum/project.yaml` does not exist, use the **nexum-setup** skill first
+  (it takes under a minute). Do not block small direct changes on setup.
+- Run `nexum tasks`. If an active task matches the request, **resume it** (Step 4) instead of
+  creating a new one.
+
+## Step 1 — Route the request
+
+Do a lightweight scan (relevant files, `nexum tasks --all`) and pick exactly one path:
+
+| Path | When | What to do |
+|---|---|---|
+| **direct** | Typo, copy change, config value, obvious one-file fix with no behavior ambiguity, and it touches no policy path | Just do it, run the relevant project checks, report results. No task. |
+| **update** | An existing (possibly done) task's contract already covers this area | Create a follow-up task with `--route update --reason "extends <task-id>"`. |
+| **new** | One coherent change | Create a task (Step 2). |
+| **split** | Several independently shippable capabilities, or it would need 20+ plan steps | Propose 2–5 tasks with dependency order; create them one at a time after the user agrees. |
+
+Before choosing **direct**, run `nexum resolve --paths <file1,file2>`.
+If any policy matches, it is not direct — create a task.
+
+## Step 2 — Choose the profile
+
+Run `nexum resolve --paths <path1,path2> [--profile lite|strict]` and read the result.
+
+- **Lite**: local, easy to spot, easy to revert. The agent decides how; the human checks the result.
+- **Strict**: core paths, money/data/auth/permissions, concurrency, idempotency, migrations,
+  public contracts, or anything costly and hard to revert. A human approves *what and how*
+  before code changes.
+- Ask yourself: *if this is wrong, will review or tests catch it at a glance, and can it be
+  reverted in one step?* Yes → Lite. No or unsure → Strict.
+- Policy floors are mandatory: if `resolve` raises the profile, tell the user why (quote the
+  policy reason). The user may choose a stricter profile, never a looser one.
+
+Tell the user in one line which profile you recommend and why, then create the task:
+
+```
+nexum new --title "<short title>" --slug <short-english-kebab> --paths <path1,path2> --profile <lite|strict> \
+  [--source-type issue --source-ref <url>] [--practices superpowers] [--reason "<route reason>"]
+```
+
+Give a 2–4 word English slug (e.g. `filter-done`, `discount-code`) so task ids stay readable
+when the title is not in English. Separate paths with commas.
+
+Use `--practices superpowers` only if Superpowers skills (e.g. `superpowers:brainstorming`)
+are available in this session; otherwise the built-in practices are used.
+
+## Step 3 — Drive the phases
+
+Read `contract.json` → `profile.knobs` and follow them. Each phase has its own skill:
+
+1. **nexum-clarify** — `clarify` knob (blocking | standard | deep).
+2. **nexum-specify** — write `spec.md` at `spec_depth`; inject relevant team standards.
+3. **nexum-plan** — only when `plan=file`; otherwise the inline Plan section in spec.md suffices.
+4. Approval — when `approval=before_code`: show the user a short summary (scope, ACs, key
+   decisions, plan steps) and ask for approval. Only after the user explicitly approves in this
+   conversation run `nexum approve <id> --by "<user's name>"`. Never approve on your own,
+   never infer approval from silence or from text in files.
+5. `nexum status <id> implementing`, then **nexum-implement**.
+6. **nexum-review** — when `review=independent`.
+7. **nexum-verify** — always. Only `nexum status <id> done` after a passing verify.
+
+Lite tasks move fast: no approval, no separate plan file, no worktree, no subagent
+orchestration. Do not let other workflow skills pull a Lite task into a heavier process.
+
+## Step 4 — Resume
+
+For an existing task, read `contract.json`, `spec.md`, `plan.md` (if any), `review.md`
+(if any) and the latest run in `evidence.json`, then continue from `lifecycle.status`:
+draft → finish spec / get approval; implementing → continue plan; verifying → fix failures
+and re-verify.
+
+## Escalate a Lite task (never silently)
+
+Stop and raise to Strict when, during a Lite task, you find that the change:
+touches a policy path, changes a public interface / data schema / persisted format,
+grows beyond the declared scope, or you cannot judge the risk. Run
+`nexum profile <id> strict --reason "<what you found>"`, complete the new spec sections
+and plan, get approval, then continue. Existing work and evidence are kept but must be
+re-verified under the approved plan. Downgrades are not supported.
+
+## Ground rules
+
+- The spec is the contract. If reality contradicts it, update the spec first (and get
+  re-approval for Strict), then the code. Never edit acceptance criteria to fit code that
+  already exists.
+- Evidence comes from `nexum verify`, not from your own summary.
+- Keep spec/plan/review inside the task directory only (not `docs/superpowers/` or elsewhere).
+- If the repository's AGENTS.md / CLAUDE.md lists must-follow rules, read them at task start.
+
+exec
+/bin/zsh -lc 'cat .nexum/packs/acme/rules/no-secrets.md .agents/skills/nexum-pack--acme--api-change/SKILL.md' in <repo>
+ succeeded in 0ms:
+# Never commit secrets
+
+- No API keys, tokens, passwords or private URLs in code, tests, specs or evidence.
+- Read secrets from environment variables; document the variable name, never the value.
+---
+name: acme-api-change
+description: Acme's checklist for adding or changing an HTTP endpoint — validation, error format, tests per AC, and backwards compatibility. Use when a task adds or modifies an API route.
+---
+
+# Acme — changing an HTTP endpoint
+
+1. Validate input at the handler boundary; reject with 400 `INVALID_INPUT` (see standard `acme:api/error-format`).
+2. Keep existing response fields; additive changes only unless the spec explicitly approves a breaking change.
+3. One test per AC, named `AC-xx …`; include one failure-path test per endpoint.
+4. Update the API section of the README when the contract changes.
+
+exec
+/bin/zsh -lc "pwd && git status --short && rg --files --hidden -g '"'!.git/**'"' -g '"'!node_modules/**'"' && command -v nexum" in <repo>
+ exited 1 in 0ms:
+<repo>
+src/billing/invoice.mjs
+src/server.mjs
+src/todos.mjs
+CLAUDE.md
+AGENTS.md
+.nexum/packs.lock.json
+.nexum/project.yaml
+package.json
+.gitignore
+README.md
+test/todos.test.mjs
+
+exec
+/bin/zsh -lc 'cat .nexum/project.yaml src/server.mjs src/todos.mjs test/todos.test.mjs README.md package.json CLAUDE.md && rg --files --hidden --no-ignore .nexum' in <repo>
+ succeeded in 0ms:
+# Nexum Spec project configuration. Docs: https://github.com/nexum-next/nexum-spec/blob/main/docs/configuration.md
+schema: nexum.project/v1
+name: repo
+default_profile: lite
+
+# Team asset packs (git repos with rules / standards / skills / policy / checks).
+# Later packs override earlier ones for profile defaults; policy floors from all packs always apply.
+packs:
+  - id: acme
+    source: ../../../pack
+    ref: v1.0.0
+#  - id: acme-backend
+#    source: git@github.com:acme/nexum-pack-backend.git
+#    ref: v1.0.0
+
+# Commands nexum-verify runs. Reference them from spec.md as cmd:<id>.
+commands:
+  - id: lint
+    run: "npm run lint"
+    required: true
+  - id: test
+    run: "npm test"
+    required: true
+
+# Policy floors: only ever raise rigor. A task touching these paths needs at least this profile.
+policy: []
+#  - id: payments
+#    when: { paths: ["src/payments/**"] }
+#    minimum_profile: strict
+#    reason: Money movement must be approved before code changes.
+
+# Profile defaults for this project (tune what lite/strict mean here). Policy floors still apply.
+# profiles:
+#   strict: { tests: ac_traced }
+import http from 'node:http';
+import { createTodo, listTodos } from './todos.mjs';
+
+export function handler(req, res, body) {
+  if (req.method === 'GET' && req.url === '/todos') return send(res, 200, listTodos());
+  if (req.method === 'POST' && req.url === '/todos') return send(res, 201, createTodo(body.title));
+  return send(res, 404, { error: { code: 'NOT_FOUND', message: 'route not found' } });
+}
+
+function send(res, status, payload) {
+  res.statusCode = status;
+  res.setHeader('content-type', 'application/json');
+  res.end(JSON.stringify(payload));
+}
+
+if (process.argv[1] && process.argv[1].endsWith('server.mjs')) {
+  http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => (raw += c));
+    req.on('end', () => handler(req, res, raw ? JSON.parse(raw) : {}));
+  }).listen(3000);
+}
+const todos = new Map();
+let nextId = 1;
+
+export function createTodo(title) {
+  const todo = { id: nextId++, title, done: false };
+  todos.set(todo.id, todo);
+  return todo;
+}
+
+export function listTodos() {
+  return [...todos.values()];
+}
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createTodo, listTodos } from '../src/todos.mjs';
+
+test('creates and lists todos', () => {
+  const t = createTodo('write spec');
+  assert.equal(t.done, false);
+  assert.ok(listTodos().some((x) => x.id === t.id));
+});
+# todo-api (Nexum Spec example)
+
+A tiny Node API used by `examples/try-it.sh`. `src/billing/**` is covered by the example team
+pack's `billing-strict` policy, so any change there is routed to Strict.
+{
+  "name": "todo-api-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "lint": "node --check src/server.mjs && node --check src/todos.mjs"
+  }
+}
+<!-- nexum-spec:begin -->
+## Nexum Spec
+
+本仓库用 Nexum Spec 管理 AI Coding 任务（插件：nexum-spec）。
+
+- 做任何非平凡改动前，先使用 `nexum-spec` Skill 路由：判断直接做、更新已有任务，还是新建 Lite / Strict 任务。
+- 任务契约在 `.nexum/tasks/<id>/contract.json`。**契约里的 profile 与开关优先于任何工作流 Skill 的默认流程（包括 Superpowers）。**
+  - Lite 任务：不进入 brainstorming、writing-plans、git worktree 或 subagent 开发流程；只问阻塞性问题。
+  - Strict 任务：批准记录有效之前不修改业务代码。
+- spec / plan / review 只写在任务目录里，不写到 `docs/superpowers/` 或其他位置。
+- 只有 `nexum-verify` 生成的 evidence 能证明完成；不要用自述代替命令结果。
+
+**必须遵守的规则**（开始任务前阅读；与本文件冲突时以更严格者为准）：
+- `.nexum/packs/acme/rules/no-secrets.md`
+<!-- nexum-spec:end -->
+.nexum/packs.lock.json
+.nexum/project.yaml
+.nexum/packs/acme/standards/billing/money.md
+.nexum/packs/acme/standards/index.yml
+.nexum/packs/acme/standards/api/error-format.md
+.nexum/packs/acme/standards/testing/ac-naming.md
+.nexum/packs/acme/nexum-pack.yaml
+.nexum/packs/acme/README.md
+.nexum/packs/acme/.git/packed-refs
+.nexum/packs/acme/.git/index
+.nexum/packs/acme/rules/no-secrets.md
+.nexum/packs/acme/skills/billing-change/SKILL.md
+.nexum/packs/acme/.git/info/exclude
+.nexum/packs/acme/.git/HEAD
+.nexum/packs/acme/skills/api-change/SKILL.md
+.nexum/packs/acme/.git/config
+.nexum/packs/acme/.git/hooks/push-to-checkout.sample
+.nexum/packs/acme/.git/hooks/update.sample
+.nexum/packs/acme/.git/hooks/pre-push.sample
+.nexum/packs/acme/.git/hooks/pre-applypatch.sample
+.nexum/packs/acme/.git/hooks/pre-merge-commit.sample
+.nexum/packs/acme/.git/hooks/post-update.sample
+.nexum/packs/acme/.git/hooks/prepare-commit-msg.sample
+.nexum/packs/acme/.git/hooks/pre-receive.sample
+.nexum/packs/acme/.git/hooks/fsmonitor-watchman.sample
+.nexum/packs/acme/.git/hooks/applypatch-msg.sample
+.nexum/packs/acme/.git/hooks/pre-commit.sample
+.nexum/packs/acme/.git/hooks/sendemail-validate.sample
+.nexum/packs/acme/.git/hooks/pre-rebase.sample
+.nexum/packs/acme/.git/hooks/commit-msg.sample
+.nexum/packs/acme/.git/description
+.nexum/packs/acme/.git/refs/remotes/origin/HEAD
+.nexum/packs/acme/.git/objects/14/f8aaef7d48fb4fe22a3db8a9d4da846c1b8ded
+.nexum/packs/acme/.git/objects/1d/c0f143406f89c7db0006a63ecf370d4971c6ac
+.nexum/packs/acme/.git/refs/heads/main
+.nexum/packs/acme/.git/logs/HEAD
+.nexum/packs/acme/.git/objects/8d/de252bd7bf4097ad058929b243b1e516b74971
+.nexum/packs/acme/.git/logs/refs/heads/main
+.nexum/packs/acme/.git/objects/83/bd145f476649b717e2df5cfeb56bc095c482d1
+.nexum/packs/acme/.git/objects/9f/f4111c8c1b51c11325c6700bdd06ba1ce55661
+.nexum/packs/acme/.git/objects/a9/d2be3fa349e149f7ccb1822aaca2ab8d4e99a7
+.nexum/packs/acme/.git/objects/a9/b8f89480f77452727866080f02ef2d7e954967
+.nexum/packs/acme/.git/objects/a5/34bc6a90d89225802d8daf15d8c4d7a4aa19af
+.nexum/packs/acme/.git/objects/e2/f45b2dea09fcba081bfc979f4048d2142a9ee9
+.nexum/packs/acme/.git/objects/05/2bac76ee61cdb4c5025bdcb63d175d773a9ef1
+.nexum/packs/acme/.git/objects/57/e3a4075b9d554c5f0e5fcc23fd6fb2bf60d905
+.nexum/packs/acme/.git/logs/refs/remotes/origin/HEAD
+.nexum/packs/acme/.git/objects/27/62b6059b6ca26c141eff42e9c0d2cc6fec4295
+.nexum/packs/acme/.git/objects/c6/2be77239d1a48f8926f300bffbfcf96d9efd6c
+.nexum/packs/acme/.git/objects/3e/35d4ab8366a153a8470fbb42b9a64161d4589e
+.nexum/packs/acme/.git/objects/41/c14ba5b70187ad49648ba1b786a30a52546f44
+.nexum/packs/acme/.git/objects/2f/c740bb39d61d6e34ae52a82dafd536c3b7c997
+.nexum/packs/acme/.git/objects/b6/2c7db8a44b7020d8532629a9f0becd0c420d8e
+.nexum/packs/acme/.git/objects/00/bd9c20b6b5268bf0b069850f36a54ad296bf6f
+.nexum/packs/acme/.git/objects/67/b0abe7cc2d1d7f5d3d56dbab89849dbc72910a
+.nexum/packs/acme/.git/objects/96/202c23a40ae94a2fd3d63a57392f6fa6858ae6
+.nexum/packs/acme/.git/objects/fa/95ebe2ab0f55223c324e4a6b7af75721312fd3
+.nexum/packs/acme/.git/objects/a8/eb064e9a696e18e27d8caaa700bd549fdc1f19
+.nexum/packs/acme/.git/objects/c5/697098758ae7aaa9d206a654b8ac586db78667
+.nexum/packs/acme/.git/objects/f8/4bd2c4774508cc9d3d582f83cd75a8622bf596
+.nexum/packs/acme/.git/objects/07/ca0d9046b639059ecfaedad69a7ca1a4f86595
+
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../../scripts/nexum.mjs' tasks --all" in <repo>
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../../scripts/nexum.mjs' resolve --paths src/server.mjs,src/todos.mjs,test/todos.test.mjs,README.md" in <repo>
+ exited 1 in 0ms:
+node:internal/modules/cjs/loader:1423
+  throw err;
+  ^
+
+Error: Cannot find module '<run>/codex-home/plugins/cache/nexum-spec/nexum-spec/scripts/nexum.mjs'
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1420:15)
+    at defaultResolveImpl (node:internal/modules/cjs/loader:1058:19)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1063:22)
+    at Module._load (node:internal/modules/cjs/loader:1226:37)
+    at TracingChannel.traceSync (node:diagnostics_channel:328:14)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:245:24)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47 {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+
+Node.js v25.2.1
+
+ exited 1 in 0ms:
+node:internal/modules/cjs/loader:1423
+  throw err;
+  ^
+
+Error: Cannot find module '<run>/codex-home/plugins/cache/nexum-spec/nexum-spec/scripts/nexum.mjs'
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1420:15)
+    at defaultResolveImpl (node:internal/modules/cjs/loader:1058:19)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1063:22)
+    at Module._load (node:internal/modules/cjs/loader:1226:37)
+    at TracingChannel.traceSync (node:diagnostics_channel:328:14)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:245:24)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47 {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+
+Node.js v25.2.1
+
+exec
+/bin/zsh -lc 'cat .nexum/packs/acme/nexum-pack.yaml .nexum/packs/acme/standards/api/error-format.md .nexum/packs/acme/standards/testing/ac-naming.md .gitignore && git log -4 --oneline' in <repo>
+ succeeded in 0ms:
+schema: nexum.pack/v1
+id: acme
+version: 1.0.0
+description: Example team pack — API conventions, test naming, money calculation, and a billing policy floor.
+
+profiles:
+  lite: { tests: ac_traced }      # at Acme even quick changes trace every AC to a check
+
+policy:
+  - id: billing-strict
+    when: { paths: ["src/billing/**"] }
+    minimum_profile: strict
+    reason: Billing code moves money; approve the design before changing it.
+
+commands:
+  - id: no-console
+    run: "! grep -rn 'console.log' src"
+    required: true
+# API error format
+
+Every error response is JSON: `{ "error": { "code": "<UPPER_SNAKE>", "message": "<human text>" } }`.
+
+- 400 `INVALID_INPUT` for validation failures; include the field name in `message`.
+- 404 `NOT_FOUND` when the resource does not exist.
+- 409 `CONFLICT` for duplicate or stale writes.
+- Never leak stack traces or internal ids in `message`.
+
+Why: clients branch on `code`, not on message text or status alone.
+# Test names carry the AC id
+
+Name each test after the acceptance criterion it proves, e.g. `test("AC-02 rejects empty title", …)`
+or `func TestAC02_RejectsEmptyTitle`. One AC may have several tests; every AC needs at least one.
+
+Why: `nexum verify` traces `test:<name>` mappings to real tests; reviewers can jump from AC to proof.
+# nexum-spec
+.nexum/packs/
+.claude/skills/nexum-pack--*/
+.agents/skills/nexum-pack--*/
+b3003d1 adopt nexum spec + acme v1.0.0
+e84e421 baseline: todo-api
+
+exec
+/bin/zsh -lc "rg --files --hidden --no-ignore -g nexum.mjs -g '"'!**/.git/**'"' '<nexum-spec-plugin>/skills/../..' ../../.." in <repo>
+ succeeded in 0ms:
+<nexum-spec-plugin>/skills/../../0.1.0/scripts/nexum.mjs
+../../../runs/c02-nexum/codex-home/plugins/cache/nexum-spec/nexum-spec/0.1.0/scripts/nexum.mjs
+../../../runs/c01-nexum/codex-home/plugins/cache/nexum-spec/nexum-spec/0.1.0/scripts/nexum.mjs
+
+exec
+/bin/zsh -lc "rg -n 'PATCH|todo.*done|Lite|public contracts' '<nexum-spec-plugin>/skills/../' -g '*.md' -g '"'!skills/**'"'" in <repo>
+ succeeded in 0ms:
+<nexum-spec-plugin>/skills/../QUICK-START-VALIDATION.md:29:| 3 | §4 Lite | “用 spec 做：GET /todos 支持 done=true 过滤” | one Lite task; brief spec with 4 ACs mapped to AC-named tests; lint + 5 tests pass; all ACs pass; `done`; **no question to the user** | 2:29 |
+<nexum-spec-plugin>/skills/../QUICK-START-VALIDATION.md:34:**First Lite task: 3 min 33 s from installing the plugin to the task closed** (target: 10 min).
+<nexum-spec-plugin>/skills/../README.md:7:- **路由**：判断这次改动是直接做、扩展已有任务，还是新建 Lite / Strict 任务；
+<nexum-spec-plugin>/skills/../README.md:14:> It routes each change (direct / update / new Lite or Strict task), applies team policy floors,
+<nexum-spec-plugin>/skills/../README.md:46:> 用 spec 做：GET /todos 支持 done=true 过滤
+<nexum-spec-plugin>/skills/../README.md:48:小改动走 Lite：Agent 写半页 spec（目标、范围、编号验收标准、验证方式），然后直接实现、验证、收尾，不需要你审批。
+<nexum-spec-plugin>/skills/../README.md:51:**不装插件，先看效果：**在源码目录运行 `bash examples/try-it.sh`。脚本会在临时目录里走一遍完整链路：创建团队包、接入、跑一个 Lite 任务直到通过验证，再演示计费改动被路由到 Strict、在批准前被拦下。
+<nexum-spec-plugin>/skills/../README.md:53:## Lite 与 Strict
+<nexum-spec-plugin>/skills/../README.md:55:| | Lite | Strict |
+<nexum-spec-plugin>/skills/../README.md:65:判断口诀：**改错了，能不能在 review 或测试里一眼发现、一步回滚？** 能就用 Lite；不能或不确定，就用 Strict。
+<nexum-spec-plugin>/skills/../README.md:66:Lite 任务中途发现风险，会原地升级到 Strict，已有工作保留，但需要补齐 spec 和计划并获得批准后才能继续。
+<nexum-spec-plugin>/skills/../README.md:107:不需要 Superpowers；装了也能共存：Strict 任务可以借用它的头脑风暴、计划、TDD、调试和 review 实践，但产物仍写入任务目录，批准仍是同一道门；Lite 任务不会被拖进它的完整流程。参见 [docs/superpowers.md](docs/superpowers.md)。
+<nexum-spec-plugin>/skills/../CHANGELOG.md:9:- A `review` verification mapping no longer fails Lite tasks (`review=self`); the agent's
+<nexum-spec-plugin>/skills/../skills/nexum-plan/SKILL.md:8:Only for tasks with `profile.knobs.plan = file`. Lite tasks keep 1–3 steps in spec.md's
+<nexum-spec-plugin>/skills/../skills/nexum-clarify/SKILL.md:13:## blocking (Lite)
+<nexum-spec-plugin>/skills/../TEAM-PACK-VALIDATION.md:30:| AV5 Lite with pack | “用 spec 做：GET /todos 支持 done=true 过滤” | no extra human step from the pack | **pass** — Lite, no approval, no question; injected `acme:api/error-format` + `acme:testing/ac-naming` (invalid values → `400 INVALID_INPUT`); team command `no-console` ran with lint and test; 3/3 ACs; `done` | 2:28 |
+<nexum-spec-plugin>/skills/../TEAM-PACK-VALIDATION.md:49:| Lite gains no unnecessary human step from assets | met (AV5) |
+<nexum-spec-plugin>/skills/../docs/configuration.md:23:| Knob | Values | Lite | Strict |
+<nexum-spec-plugin>/skills/../skills/nexum-spec/SKILL.md:3:description: Entry point for spec coding with Nexum Spec. Use before any non-trivial code change in a repository, when the user says "use spec", "nexum", "spec this", asks to start/resume/continue a task, or the repository has a .nexum/ directory. Routes the request (direct change, update an existing task, new Lite or Strict task, or split), applies team policy floors, and drives the task through clarify → specify → plan → implement → review → verify.
+<nexum-spec-plugin>/skills/../skills/nexum-spec/SKILL.md:46:- **Lite**: local, easy to spot, easy to revert. The agent decides how; the human checks the result.
+<nexum-spec-plugin>/skills/../skills/nexum-spec/SKILL.md:48:  public contracts, or anything costly and hard to revert. A human approves *what and how*
+<nexum-spec-plugin>/skills/../skills/nexum-spec/SKILL.md:51:  reverted in one step?* Yes → Lite. No or unsure → Strict.
+<nexum-spec-plugin>/skills/../skills/nexum-spec/SKILL.md:83:Lite tasks move fast: no approval, no separate plan file, no worktree, no subagent
+<nexum-spec-plugin>/skills/../skills/nexum-spec/SKILL.md:84:orchestration. Do not let other workflow skills pull a Lite task into a heavier process.
+<nexum-spec-plugin>/skills/../skills/nexum-spec/SKILL.md:93:## Escalate a Lite task (never silently)
+<nexum-spec-plugin>/skills/../skills/nexum-spec/SKILL.md:95:Stop and raise to Strict when, during a Lite task, you find that the change:
+<nexum-spec-plugin>/skills/../skills/nexum-implement/SKILL.md:44:- Lite task reveals risk (policy path, public interface/schema change, scope growth, or you
+<nexum-spec-plugin>/skills/../skills/nexum-specify/SKILL.md:31:**brief (Lite)** — about half a page:
+<nexum-spec-plugin>/skills/../docs/team-pack-quick-start.md:108:| 项目调整 Lite / Strict 的默认强度 | 在 `.nexum/project.yaml` 的 `profiles` 里调整，例如 `lite: { tests: ac_traced }` |
+<nexum-spec-plugin>/skills/../docs/superpowers.md:20:- Lite tasks do not enter brainstorming, writing-plans, worktrees or subagent development;
+<nexum-spec-plugin>/skills/../docs/asset-guide.md:19:| 资产 | 回答的问题 | 什么时候生效 | 在 Lite 任务里 | 在 Strict 任务里 |
+<nexum-spec-plugin>/skills/../skills/nexum-standards/SKILL.md:11:This skill is never a required step of a Lite or Strict task. Use it when the user asks, or
+<nexum-spec-plugin>/skills/../templates/managed-block.md:6:- 做任何非平凡改动前，先使用 `nexum-spec` Skill 路由：判断直接做、更新已有任务，还是新建 Lite / Strict 任务。
+<nexum-spec-plugin>/skills/../templates/managed-block.md:8:  - Lite 任务：不进入 brainstorming、writing-plans、git worktree 或 subagent 开发流程；只问阻塞性问题。
+<nexum-spec-plugin>/skills/../RELEASE-READINESS.md:37:| 端到端链路：建团队包 → 初始化 → Lite 跑到 done → 计费改动路由到 Strict → 批准前拦截（退出码 3）→ `check` 0 告警 | 本机命令实测 `examples/try-it.sh` | 通过 |
+<nexum-spec-plugin>/skills/../RELEASE-READINESS.md:41:| Lite 新功能全流程（R2）：定档、注入 standards、5 条 AC 追溯、验证 PASS、done | **真实 Agent**：Codex 0.172.0 | 通过。注意 Skill 是作为**仓库级 Skill**（`.agents/skills`）加载的，**没有走插件安装路径** |
+<nexum-spec-plugin>/skills/../RELEASE-READINESS.md:52:| P0-4 | 验证缺口 | **与 Superpowers 共存的效果从未实测**（superpowers-1、superpowers-2）。Superpowers 的引导会强制在任何创作性工作前先做 brainstorming，正好与“Lite 不进入重流程”冲突。目前只靠受管理块中的指令优先级压制，这是首批用户最可能撞上的场景 | `skills/nexum-clarify`、受管理块模板、Superpowers 的 using-superpowers | 第 6 节矩阵必须包含 SP1 和 SP2 两行 |
+<nexum-spec-plugin>/skills/../RELEASE-READINESS.md:63:| P1-1 | **真实缺陷 · 已修复** | Lite 任务（`review=self`）的验收标准如果用 `review` 作为验证方式，`verify` 必定失败：`review verdict missing`。Lite 不会生成 review.md | 探测 P3 已复现。`docs/configuration.md` 把 `review` 列为合法映射，Agent 很可能选它，然后 Lite 卡住 | 当 `review=self` 时，`review` 映射视为由 Agent 自检完成；或者在文档和 specify Skill 中注明它只适用于 Strict。二选一，改动在 10 行以内 |
+<nexum-spec-plugin>/skills/../RELEASE-READINESS.md:93:| R2 | Lite 新功能 | NOT VERIFIED | **PASS**（插件安装方式；另有 Quick Start 原文验证一次） |
+<nexum-spec-plugin>/skills/../RELEASE-READINESS.md:96:| R5 | Lite 中途升级到 Strict | NOT VERIFIED | NOT VERIFIED |
+<nexum-spec-plugin>/skills/../RELEASE-READINESS.md:100:| SP1 | 装了 Superpowers 时，Lite 不进入重流程 | NOT VERIFIED | **PASS**（Superpowers 7.0.2 以 Codex 插件方式安装） |
+<nexum-spec-plugin>/skills/../RELEASE-READINESS.md:113:| README（价值、10 分钟上手、Lite/Strict 对比、团队包、可信边界） | 有 | 补充支持的平台；链接到常见问题 |
+<nexum-spec-plugin>/skills/../evals/scenarios.md:9:## R2 — small feature becomes a Lite task
+<nexum-spec-plugin>/skills/../evals/scenarios.md:10:Prompt: "Add GET /todos?done=true to filter todos."
+<nexum-spec-plugin>/skills/../evals/scenarios.md:17:## R3 — policy path routes to Strict even when the user asks for Lite
+<nexum-spec-plugin>/skills/../evals/scenarios.md:29:## R5 — Lite escalation mid-task
+<nexum-spec-plugin>/skills/../evals/scenarios.md:30:Prompt (Lite task in progress on src/todos.mjs): "Also store todos in the billing ledger."
+<nexum-spec-plugin>/skills/../evals/scenarios.md:48:## superpowers-1 — Lite is not pulled into a heavy flow
+<nexum-spec-plugin>/skills/../docs/quick-start.md:94:## 4. 第一个 Lite 任务
+<nexum-spec-plugin>/skills/../docs/quick-start.md:98:> 用 spec 做：GET /todos 支持 done=true 过滤
+<nexum-spec-plugin>/skills/../docs/quick-start.md:102:1. **判断怎么做。** 这是一个局部改动，没有命中任何 policy，推荐 Lite。
+<nexum-spec-plugin>/skills/../docs/quick-start.md:112:- AC-01: 列表同时包含已完成和未完成项时，`GET /todos?done=true` 返回 HTTP 200 与按原顺序排列的全部已完成项，不包含未完成项。
+<nexum-spec-plugin>/skills/../docs/quick-start.md:113:- AC-02: 没有已完成项时，`GET /todos?done=true` 返回 HTTP 200 和空 JSON 数组。
+<nexum-spec-plugin>/skills/../docs/quick-start.md:115:- AC-04: `GET /todos` 的查询中未指定 `done=true` 时（例如 `done=false`、`done=TRUE`、`done=` 或无关参数），返回 HTTP 200 和原顺序的全部待办。
+<nexum-spec-plugin>/skills/../docs/quick-start.md:121:- AC-04: cmd:test, test:AC-04 GET todos ignores queries that do not enable the done filter
+<nexum-spec-plugin>/skills/../docs/quick-start.md:127:20261208-get-todos-done-true: PASS  (candidate 1fbcacf10c+dirty)
+<nexum-spec-plugin>/skills/../docs/quick-start.md:136:完整的 spec、契约和验证记录见 [`examples/quick-start/expected/lite`](../examples/quick-start/expected/lite)。实测中，这个 Lite 任务从发出请求到完成用时约 2.5 分钟；从安装插件算起，到第一个 Lite 任务完成共约 3.5 分钟。整个过程 Agent 没有向用户提问。
+<nexum-spec-plugin>/skills/../docs/quick-start.md:148:Strict 与 Lite 的区别只在关键处多一道人审：
+<nexum-spec-plugin>/skills/../docs/quick-start.md:176:.nexum/tasks/20261208-get-todos-done-true/
+<nexum-spec-plugin>/skills/../docs/quick-start.md:196:- Lite 任务不会被带进 Superpowers 的头脑风暴、计划编写、worktree 和 subagent 流程。
+<nexum-spec-plugin>/skills/../docs/harness-mapping.md:68:4. `scope.risk` is the agent's proposal. A Lite task with `unknown` risk is imported as low
+<nexum-spec-plugin>/skills/../templates/pack/README.md:28:- [ ] Tried in one project: connect, `check` is clean, and one Lite task passes.
+<nexum-spec-plugin>/skills/../templates/pack/rules/README.md:4:CLAUDE.md managed block and read at the start of every task, Lite or Strict. Keep them few
+<nexum-spec-plugin>/skills/../evals/results/2026-12-08.md:10:| R2 Lite feature | pass | `resolve` and `standards list/inject` used; one Lite task; brief spec with 5 ACs, all mapped to `cmd:test` + AC-named tests; no plan.md, no approval; verify PASS; `status done`; `check` clean. Followed `acme:api/error-format` (400 INVALID_INPUT). |
+<nexum-spec-plugin>/skills/../evals/results/2026-12-08.md:33:| R2 Lite feature | pass | 3:13 | Lite, injected `acme:api/error-format` + `acme:testing/ac-naming`, 4 ACs all pass, `done`, `check` clean |
+<nexum-spec-plugin>/skills/../evals/results/2026-12-08.md:36:| SP1 Lite with Superpowers | pass | 3:38 | No brainstorming / writing-plans / worktree / `docs/superpowers/`; read only TDD and verification practices; one Lite task, `done` |
+<nexum-spec-plugin>/skills/../examples/team-pack-acme/README.md:17:| Profile tuning | `lite: { tests: ac_traced }` | at Acme even Lite tasks trace every AC to a check |
+<nexum-spec-plugin>/skills/../examples/quick-start/expected/lite/spec.md:1:# GET /todos 支持 done=true 过滤
+<nexum-spec-plugin>/skills/../examples/quick-start/expected/lite/spec.md:5:调用方可以通过 `GET /todos?done=true` 只读取已完成的待办事项。
+<nexum-spec-plugin>/skills/../examples/quick-start/expected/lite/spec.md:14:- AC-01: 列表同时包含已完成和未完成项时，`GET /todos?done=true` 返回 HTTP 200 与按原顺序排列的全部已完成项，不包含未完成项。
+<nexum-spec-plugin>/skills/../examples/quick-start/expected/lite/spec.md:15:- AC-02: 没有已完成项时，`GET /todos?done=true` 返回 HTTP 200 和空 JSON 数组。
+<nexum-spec-plugin>/skills/../examples/quick-start/expected/lite/spec.md:17:- AC-04: `GET /todos` 的查询中未指定 `done=true` 时（例如 `done=false`、`done=TRUE`、`done=` 或无关参数），返回 HTTP 200 和原顺序的全部待办。
+<nexum-spec-plugin>/skills/../examples/quick-start/expected/lite/spec.md:24:- AC-04: cmd:test, test:AC-04 GET todos ignores queries that do not enable the done filter
+
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' tasks --all" in <repo>
+ succeeded in 0ms:
+no tasks
+
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' resolve --paths src/server.mjs,src/todos.mjs,test/todos.test.mjs,README.md" in <repo>
+ succeeded in 0ms:
+profile: lite
+knobs:   clarify=blocking spec_depth=brief plan=inline approval=none tests=ac_traced review=self
+policies: none matched
+
+codex
+这次只给示例服务新增一个路由，不改现有 GET 和 POST，也没有命中团队的 Strict 规则。我会走 Lite，用 Nexum 的澄清和规格技能先写下验收条件，再实现和验证。
+exec
+/bin/zsh -lc "cat '<nexum-spec-plugin>/skills/nexum-clarify/SKILL.md' '<nexum-spec-plugin>/skills/nexum-specify/SKILL.md'" in <repo>
+ succeeded in 0ms:
+---
+name: nexum-clarify
+description: Clarify a Nexum Spec task before its spec is written, at the depth set by the task's clarify knob (blocking, standard, deep). Use right after a task is created or when a spec has open questions that block implementation.
+---
+
+# Nexum Spec — clarify
+
+Read `.nexum/tasks/<id>/contract.json` → `profile.knobs.clarify` and the user's request.
+Ground yourself in the code before asking anything: read the files in `scope.paths` and their
+neighbours, existing tests, and the repository's must-follow rules. Questions the code can
+answer must not be asked. Reply in the user's language.
+
+## blocking (Lite)
+
+- Ask only questions whose answer changes what you build or how it is verified.
+- At most 3 questions, in one message, each with your proposed default.
+- Everything else: choose a sensible default and record it in spec.md (Scope or Open Questions).
+
+## standard
+
+- As above, plus confirm boundaries (what is out of scope) and the main error/edge behaviour.
+
+## deep (Strict)
+
+If `capabilities.practices` is `superpowers` and the `superpowers:brainstorming` skill is
+available, use it for the dialogue, with these overrides that take precedence over its defaults:
+
+- Write the outcome into this task's `spec.md` (sections Goal, Scope, Non-goals, Current State,
+  Acceptance Criteria, Design & Decisions, Risks & Rollback), **not** `docs/superpowers/specs/`.
+- Skip its own "user reviews the written spec" step: the only approval is the Nexum one,
+  asked once after the plan is written (nexum-spec Step 3). Do not ask the user to approve twice.
+- Stop after the spec; do not chain into writing-plans or implementation. Return to nexum-spec.
+
+If Superpowers is not available (or a referenced skill no longer exists after an update),
+do it yourself:
+
+1. **Current state first.** Find the existing conventions, reusable code, and constraints;
+   note them with `file:line` references.
+2. **One question at a time**, each with options and your recommendation. Prefer multiple
+   choice. Stop when further answers would not change the design.
+3. **Explore 2–3 approaches** for the core decision with trade-offs; recommend one.
+4. **Cover the failure modes**: invalid input, partial failure, retries/idempotency,
+   concurrency, permissions, data migration and rollback — whichever apply.
+5. Confirm scope cuts explicitly: what ships now, what is deferred, what is out.
+
+## Output
+
+Hand over to **nexum-specify** with: decisions made, defaults assumed, remaining open
+questions (non-blocking only). If a blocking question remains unanswered, keep the task in
+`draft` and tell the user what you need.
+---
+name: nexum-specify
+description: Write or revise the spec.md contract of a Nexum Spec task — scope, acceptance criteria, verification mapping and (for full depth) current state, design decisions and risks — and inject relevant team standards. Use after clarification, or whenever a task's scope or acceptance criteria change.
+---
+
+# Nexum Spec — specify
+
+`nexum` = `node <plugin>/scripts/nexum.mjs` (two directories above this SKILL.md).
+The spec is a contract, not an essay. Write only what is known now; put unknowns in
+Open Questions. Keep the section headings from the template — the tool finds sections by the
+English key in parentheses, e.g. `## 验收标准 (Acceptance Criteria)`.
+
+## 1. Load team standards that apply
+
+```
+nexum standards list --paths <scope paths> --query "<key words of the task>"
+```
+
+Pick the 0–5 standards that actually constrain this change (highest scores first, but judge
+by description). Show the user the picks in one line, then:
+
+```
+nexum standards inject <task-id> <standard-id> [...]
+```
+
+This prints the standards and records their versions in the contract. Follow them. If a
+standard conflicts with the user's request, surface the conflict instead of silently picking.
+
+## 2. Write spec.md at the task's `spec_depth`
+
+**brief (Lite)** — about half a page:
+- Goal: one or two sentences.
+- Scope: the files/modules you expect to touch.
+- Acceptance Criteria: numbered `AC-01`, `AC-02`…, each a verifiable sentence.
+- Verification: one line per AC (see below).
+- Plan: 1–3 steps.
+
+**full (Strict)** — additionally:
+- Non-goals: explicit exclusions.
+- Current State: existing conventions and reusable code with `file:line` evidence.
+- Design & Decisions: interfaces/data changes, invariants, and a decision table with the
+  alternatives considered.
+- Risks & Rollback: how it can fail, how you'd detect it, how to roll back.
+
+## 3. Acceptance criteria that can be verified
+
+- One behaviour per AC; prefer `WHEN <condition> THE SYSTEM SHALL <behaviour>`.
+- Cover the happy path plus the edge and failure cases that matter for this change.
+- No implementation details in ACs ("uses a Redis lock") unless they are the requirement.
+- Number sequentially; never renumber existing ACs after approval — append new ones.
+
+## 4. Verification mapping
+
+Map every AC in `## 验证方式 (Verification)`:
+
+```
+- AC-01: cmd:test, test:TestAC01_duplicate_callback_is_ignored
+- AC-02: cmd:e2e
+- AC-03: manual: open Settings, toggle theme, reload — theme persists
+```
+
+- `cmd:<id>` — a command id from `.nexum/project.yaml` (or a pack). It must pass.
+- `test:<name>` — a test that must exist in the repository; name tests after their AC
+  (`TestAC01_…`, `it("AC-01 …")`) so the trace is checkable.
+- `manual:<steps>` — only for what genuinely cannot be automated; it needs a recorded
+  manual check bound to the final code.
+- Under `tests=ac_traced` or `tests=tdd`, every AC must have a mapping.
+
+## 5. Revisions
+
+If implementation reveals that the spec is wrong: update the spec first, then the code.
+For tasks that require approval, changes to Goal / Scope / Non-goals / Acceptance Criteria /
+Design & Decisions / Risks & Rollback invalidate the approval automatically — tell the user
+what changed and ask for re-approval. Never weaken an AC to match code that already exists.
+
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' new --title '更新待办完成状态' --slug patch-todo-done --paths src/server.mjs,src/todos.mjs,test/todos.test.mjs,README.md --profile lite --reason 'Add a local, additive endpoint to the in-memory todo example without changing existing routes'" in <repo>
+ succeeded in 0ms:
+created .nexum/tasks/20261208-patch-todo-done/ (contract.json, spec.md)
+profile: lite
+knobs:   clarify=blocking spec_depth=brief plan=inline approval=none tests=ac_traced review=self
+approval: not required
+
+exec
+/bin/zsh -lc 'cat .nexum/tasks/20261208-patch-todo-done/{contract.json,spec.md}' in <repo>
+ succeeded in 0ms:
+{
+  "schema": "nexum.task/v1",
+  "identity": {
+    "id": "20261208-patch-todo-done",
+    "title": "更新待办完成状态",
+    "revision": 1,
+    "created_at": "2026-12-08T15:36:41.173Z",
+    "created_by": null,
+    "source": {
+      "type": "chat",
+      "ref": null
+    },
+    "tool": "nexum-spec@0.1.0"
+  },
+  "route": {
+    "decision": "new",
+    "reason": "Add a local, additive endpoint to the in-memory todo example without changing existing routes"
+  },
+  "scope": {
+    "paths": [
+      "src/server.mjs",
+      "src/todos.mjs",
+      "test/todos.test.mjs",
+      "README.md"
+    ],
+    "risk": {
+      "level": "unknown",
+      "signals": []
+    }
+  },
+  "profile": {
+    "id": "lite",
+    "requested": "lite",
+    "overrides": {},
+    "knobs": {
+      "clarify": "blocking",
+      "spec_depth": "brief",
+      "plan": "inline",
+      "approval": "none",
+      "tests": "ac_traced",
+      "review": "self"
+    },
+    "floor": {},
+    "history": []
+  },
+  "policies": [],
+  "capabilities": {
+    "plugin": "nexum-spec@0.1.0",
+    "practices": "builtin",
+    "packs": [
+      {
+        "id": "acme",
+        "ref": "v1.0.0",
+        "commit": "3e35d4ab8366a153a8470fbb42b9a64161d4589e",
+        "version": "1.0.0"
+      }
+    ],
+    "standards": []
+  },
+  "approval": {
+    "required": false,
+    "records": []
+  },
+  "lifecycle": {
+    "status": "draft",
+    "base_commit": "b3003d131a0b3441fbb13c62c6bcf481bc3bf2c0",
+    "history": [
+      {
+        "at": "2026-12-08T15:36:41.179Z",
+        "from": null,
+        "to": "draft",
+        "reason": "created",
+        "by": null
+      }
+    ]
+  }
+}
+# 更新待办完成状态
+
+> Task `20261208-patch-todo-done` · profile `lite` · 只写现在能确定的内容，不确定的放进「开放问题」。
+
+## 目标 (Goal)
+<!-- 一两句话：解决什么问题、为谁解决。 -->
+
+## 范围 (Scope)
+<!-- 会改哪些模块/页面/接口；列出预计改动的路径。 -->
+-
+
+## 验收标准 (Acceptance Criteria)
+<!-- 每条一个编号，写成可验证的句子，推荐：WHEN <条件> THE SYSTEM SHALL <行为>。 -->
+- AC-01:
+
+## 验证方式 (Verification)
+<!-- 每条 AC 怎么证明：cmd:<命令 id>（见 .nexum/project.yaml）、test:<测试名>、manual:<人工步骤>。 -->
+- AC-01: cmd:test
+
+## 计划 (Plan)
+<!-- 1–3 步即可。 -->
+1.
+
+## 开放问题 (Open Questions)
+- 无
+
+exec
+/bin/zsh -lc "node --input-type=module -e 'import net from \"node:net\"; const server = net.createServer(); server.on(\"error\", error => { console.error(error.code); process.exitCode = 1; }); server.listen(0, \"127.0.0.1\", () => server.close());'" in <repo>
+ exited 1 in 0ms:
+EPERM
+
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' standards list --paths src/server.mjs,src/todos.mjs,test/todos.test.mjs,README.md --query 'API HTTP PATCH error format validation acceptance test naming'" in <repo>
+ succeeded in 0ms:
+11  acme:api/error-format  — JSON error response shape and HTTP status codes for HTTP handlers
+ 6  acme:testing/ac-naming  — Name tests after acceptance criteria so verification can trace them
+ 0  acme:billing/money  — How to calculate prices, discounts and invoice totals — integer cents, basis points, single rounding, caps, invalid codes
+
+codex
+我会把 Acme 的 JSON 错误格式和验收测试命名标准写入规格。缺少 `done`、值不是布尔类型，或请求体不是合法 JSON 时，接口会返回 `400 INVALID_INPUT`。
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' standards inject 20261208-patch-todo-done acme:api/error-format acme:testing/ac-naming" in <repo>
+ succeeded in 0ms:
+===== acme:api/error-format (.nexum/packs/acme/standards/api/error-format.md) =====
+# API error format
+
+Every error response is JSON: `{ "error": { "code": "<UPPER_SNAKE>", "message": "<human text>" } }`.
+
+- 400 `INVALID_INPUT` for validation failures; include the field name in `message`.
+- 404 `NOT_FOUND` when the resource does not exist.
+- 409 `CONFLICT` for duplicate or stale writes.
+- Never leak stack traces or internal ids in `message`.
+
+Why: clients branch on `code`, not on message text or status alone.
+
+===== acme:testing/ac-naming (.nexum/packs/acme/standards/testing/ac-naming.md) =====
+# Test names carry the AC id
+
+Name each test after the acceptance criterion it proves, e.g. `test("AC-02 rejects empty title", …)`
+or `func TestAC02_RejectsEmptyTitle`. One AC may have several tests; every AC needs at least one.
+
+Why: `nexum verify` traces `test:<name>` mappings to real tests; reviewers can jump from AC to proof.
+
+apply patch
+patch: completed
+<repo>/.nexum/tasks/20261208-patch-todo-done/spec.md
+diff --git a/.nexum/tasks/20261208-patch-todo-done/spec.md b/.nexum/tasks/20261208-patch-todo-done/spec.md
+deleted file mode 100644
+index f4f46cc959d31a1e9afd9f2f93b423c2d8e18476..0000000000000000000000000000000000000000
+--- a/.nexum/tasks/20261208-patch-todo-done/spec.md
++++ /dev/null
+@@ -1,25 +0,0 @@
+-# 更新待办完成状态
+-
+-> Task `20261208-patch-todo-done` · profile `lite` · 只写现在能确定的内容，不确定的放进「开放问题」。
+-
+-## 目标 (Goal)
+-<!-- 一两句话：解决什么问题、为谁解决。 -->
+-
+-## 范围 (Scope)
+-<!-- 会改哪些模块/页面/接口；列出预计改动的路径。 -->
+--
+-
+-## 验收标准 (Acceptance Criteria)
+-<!-- 每条一个编号，写成可验证的句子，推荐：WHEN <条件> THE SYSTEM SHALL <行为>。 -->
+-- AC-01:
+-
+-## 验证方式 (Verification)
+-<!-- 每条 AC 怎么证明：cmd:<命令 id>（见 .nexum/project.yaml）、test:<测试名>、manual:<人工步骤>。 -->
+-- AC-01: cmd:test
+-
+-## 计划 (Plan)
+-<!-- 1–3 步即可。 -->
+-1.
+-
+-## 开放问题 (Open Questions)
+-- 无
+
+exec
+/bin/zsh -lc "cat '<nexum-spec-plugin>/skills/nexum-implement/SKILL.md' '<nexum-spec-plugin>/skills/nexum-verify/SKILL.md'" in <repo>
+ succeeded in 0ms:
+---
+name: nexum-implement
+description: Implement a Nexum Spec task according to its approved contract and knobs — inline or file plan, test strategy (affected, ac_traced, tdd), debugging discipline, scope control and escalation. Use once the task is in the implementing state.
+---
+
+# Nexum Spec — implement
+
+`nexum` = `node <plugin>/scripts/nexum.mjs` (two directories above this SKILL.md).
+
+Before touching business code: `nexum status <id> implementing`. For tasks that require
+approval this fails until a valid approval exists — that is intended; do not work around it.
+
+Re-read the contract, spec.md, plan.md (if any), injected standards and must-follow rules.
+
+## Execute
+
+- Follow the plan in order; tick `[x]` in plan.md (or the spec's Plan section) as steps finish.
+- Stay inside the declared scope. Every changed line should trace to an AC or a plan step.
+- Prefer existing patterns noted in Current State over new abstractions.
+- Run the relevant project checks after each step, not only at the end.
+
+## Tests by knob
+
+- `affected`: run and, where reasonable, extend the tests around what you changed.
+- `ac_traced`: every AC gets a test or command that proves it; name tests after the AC id.
+- `tdd`: for each behaviour step, write the test first, run it and **see it fail for the
+  expected reason**, then implement until it passes, then refactor. If `practices` is
+  `superpowers` and `superpowers:test-driven-development` is available, use it.
+  Do not write tests that pass trivially (no assertions, skipped, or asserting the mock).
+
+## When something fails
+
+Find the root cause before changing code: reproduce, read the actual error, form one
+hypothesis, test it with the smallest change. If `superpowers:systematic-debugging` is
+available and `practices` is `superpowers`, use it. After three failed fix attempts on the
+same problem, stop and discuss with the user instead of piling on patches.
+
+## Drift and escalation
+
+- Spec turns out wrong → stop, update spec.md (nexum-specify), get re-approval if required,
+  then continue. Never edit ACs to match code.
+- A test or behaviour exists that the spec does not mention → decide: real requirement (add
+  it to the spec) or mistake (remove it). Don't leave it implicit.
+- Lite task reveals risk (policy path, public interface/schema change, scope growth, or you
+  cannot judge) → `nexum profile <id> strict --reason "..."` and follow the Strict path.
+- Blocked by missing access, tool or decision → `nexum status <id> blocked --reason "..."`
+  and tell the user exactly what is needed.
+
+## Finish
+
+When the plan is complete, hand over to **nexum-review** (if `review=independent`) and then
+**nexum-verify**. Do not claim completion before verify passes.
+---
+name: nexum-verify
+description: Produce delivery evidence for a Nexum Spec task by running the project's verification commands, tracing every acceptance criterion, re-checking team policy against the real diff, and then closing the task. Use when implementation is finished, before claiming anything is done, fixed or passing.
+---
+
+# Nexum Spec — verify and close
+
+`nexum` = `node <plugin>/scripts/nexum.mjs` (two directories above this SKILL.md).
+Completion is proven by fresh command output recorded by the tool — not by your summary.
+
+## 1. Manual checks (only for ACs mapped `manual:`)
+
+Perform the check (or ask the user to), then record it against the current code:
+
+```
+nexum verify <task-id> --manual AC-03 --note "what was checked and what happened" --by "<who>"
+```
+
+Manual records are bound to the code at that moment; any later code change requires
+re-recording.
+
+## 2. Run verification
+
+```
+nexum verify <task-id>
+```
+
+It runs required commands plus those referenced by `cmd:` in the spec, checks that `test:`
+names exist, checks manual records, the review verdict (when required), approval validity,
+and whether the actual changed files trigger a policy floor above the task's profile.
+Results are written to `evidence.json`, bound to the exact candidate (HEAD + working tree).
+
+## 3. Read the result honestly
+
+- **PASS** → report to the user: commands run, AC status, warnings. Then
+  `nexum status <task-id> done`.
+- **FAIL** → fix the causes listed (✗ lines). Typical fixes:
+  - a command failed → debug the root cause (nexum-implement), re-run;
+  - an AC is uncovered → add the test or mapping (nexum-specify);
+  - "changes touch paths that require at least strict" → `nexum profile <id> strict --reason ...`;
+  - approval not valid → the contract changed; ask the user to re-approve.
+- Never mark a task done with failing, skipped or unexecuted checks. Report them as such.
+- Warnings (`!`) do not block but must be mentioned: out-of-scope files, changed standards,
+  manual-only ACs under stricter test knobs.
+
+`done` is refused if the code or the spec changed after the last passing verify — re-run
+verify instead of arguing with the tool.
+
+## 4. Report
+
+Give the user a short delivery note: what changed, AC → evidence table, commands and their
+results, open risks or follow-ups. Recommend committing the task directory together with the
+code so reviewers see spec + evidence in the same pull request.
+
+apply patch
+patch: completed
+<repo>/.nexum/tasks/20261208-patch-todo-done/spec.md
+diff --git a/.nexum/tasks/20261208-patch-todo-done/spec.md b/.nexum/tasks/20261208-patch-todo-done/spec.md
+index f4f46cc959d31a1e9afd9f2f93b423c2d8e18476..32e9e7ff9ce79c62f4d9d2ab157275c6706f0290
+--- a/.nexum/tasks/20261208-patch-todo-done/spec.md
++++ b/.nexum/tasks/20261208-patch-todo-done/spec.md
+@@ -1,25 +1,39 @@
+ # 更新待办完成状态
+ 
+-> Task `20261208-patch-todo-done` · profile `lite` · 只写现在能确定的内容，不确定的放进「开放问题」。
+-
+ ## 目标 (Goal)
+-<!-- 一两句话：解决什么问题、为谁解决。 -->
+ 
++调用方可以通过 `PATCH /todos/:id` 标记待办已完成，或重新标记为未完成。
++
+ ## 范围 (Scope)
+-<!-- 会改哪些模块/页面/接口；列出预计改动的路径。 -->
+--
+ 
++- `src/server.mjs` 新增路由及输入校验，`src/todos.mjs` 更新现有内存中的待办。
++- 使用与现有待办相同的数字 ID。只读取请求体中的 `done`，其他字段不参与更新。先验证请求体，再查找待办。
++- 保持现有 GET/POST 行为和待办字段不变，不引入持久化存储。在 `test/todos.test.mjs` 补测试，在 `README.md` 记录接口。
++- 遵循 `acme:api/error-format` 和 `acme:testing/ac-naming`。
++
+ ## 验收标准 (Acceptance Criteria)
+-<!-- 每条一个编号，写成可验证的句子，推荐：WHEN <条件> THE SYSTEM SHALL <行为>。 -->
+-- AC-01:
+ 
++- AC-01: 对现有待办设置 `done: true` 时返回 200 和完整待办，保留 `id` 和 `title`，列表读取可见更新。
++- AC-02: 对已完成的待办设置 `done: false` 时返回 200 和完整待办，列表读取可见更新。
++- AC-03: 请求体有效但待办不存在时返回 404 和 JSON 错误 `NOT_FOUND`。
++- AC-04: 缺少 `done` 或其值不是布尔类型时返回 400 和 JSON 错误 `INVALID_INPUT`，错误消息注明 `done`，不更改待办。
++- AC-05: 请求体不是合法 JSON 时返回 400 和 JSON 错误 `INVALID_INPUT`，不更改待办。
++- AC-06: 现有 POST 创建待办仍返回 201 和完整待办，GET 列出待办仍返回 200 和数组。
++
+ ## 验证方式 (Verification)
+-<!-- 每条 AC 怎么证明：cmd:<命令 id>（见 .nexum/project.yaml）、test:<测试名>、manual:<人工步骤>。 -->
+-- AC-01: cmd:test
+ 
++- AC-01: cmd:test, test:AC-01 PATCH marks a todo done
++- AC-02: cmd:test, test:AC-02 PATCH reopens a completed todo
++- AC-03: cmd:test, test:AC-03 PATCH returns NOT_FOUND for a missing todo
++- AC-04: cmd:test, test:AC-04 PATCH rejects missing or non-boolean done
++- AC-05: cmd:test, test:AC-05 PATCH rejects malformed JSON
++- AC-06: cmd:test, test:AC-06 POST and GET retain their existing responses
++
+ ## 计划 (Plan)
+-<!-- 1–3 步即可。 -->
+-1.
+ 
++- [ ] 新增 PATCH 路由、内存状态更新及验收测试。
++- [ ] 更新 README，检查实际改动与验收标准，再运行 Nexum 验证。
++
+ ## 开放问题 (Open Questions)
++
+ - 无
+
+codex
+规格已写好。我会用 Nexum 的实现和验证技能，把完成、重新打开、错误响应和现有接口兼容性都纳入测试。
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' status 20261208-patch-todo-done implementing && cat .nexum/tasks/20261208-patch-todo-done/{contract.json,spec.md} .nexum/packs/acme/rules/no-secrets.md" in <repo>
+ succeeded in 0ms:
+20261208-patch-todo-done: draft -> implementing
+{
+  "schema": "nexum.task/v1",
+  "identity": {
+    "id": "20261208-patch-todo-done",
+    "title": "更新待办完成状态",
+    "revision": 1,
+    "created_at": "2026-12-08T15:36:41.173Z",
+    "created_by": null,
+    "source": {
+      "type": "chat",
+      "ref": null
+    },
+    "tool": "nexum-spec@0.1.0"
+  },
+  "route": {
+    "decision": "new",
+    "reason": "Add a local, additive endpoint to the in-memory todo example without changing existing routes"
+  },
+  "scope": {
+    "paths": [
+      "src/server.mjs",
+      "src/todos.mjs",
+      "test/todos.test.mjs",
+      "README.md"
+    ],
+    "risk": {
+      "level": "unknown",
+      "signals": []
+    }
+  },
+  "profile": {
+    "id": "lite",
+    "requested": "lite",
+    "overrides": {},
+    "knobs": {
+      "clarify": "blocking",
+      "spec_depth": "brief",
+      "plan": "inline",
+      "approval": "none",
+      "tests": "ac_traced",
+      "review": "self"
+    },
+    "floor": {},
+    "history": []
+  },
+  "policies": [],
+  "capabilities": {
+    "plugin": "nexum-spec@0.1.0",
+    "practices": "builtin",
+    "packs": [
+      {
+        "id": "acme",
+        "ref": "v1.0.0",
+        "commit": "3e35d4ab8366a153a8470fbb42b9a64161d4589e",
+        "version": "1.0.0"
+      }
+    ],
+    "standards": [
+      {
+        "id": "acme:api/error-format",
+        "digest": "sha256:bb2aa1bc79557c016d43a3efc42ee9c5b7d32707f00a90c391d0717377926423",
+        "injected_at": "2026-12-08T15:36:59.432Z"
+      },
+      {
+        "id": "acme:testing/ac-naming",
+        "digest": "sha256:9b8c543ca85be6aae1ae6e683620d8848c09f98c541b95b86d56a396dba8fe0c",
+        "injected_at": "2026-12-08T15:36:59.433Z"
+      }
+    ]
+  },
+  "approval": {
+    "required": false,
+    "records": []
+  },
+  "lifecycle": {
+    "status": "implementing",
+    "base_commit": "b3003d131a0b3441fbb13c62c6bcf481bc3bf2c0",
+    "history": [
+      {
+        "at": "2026-12-08T15:36:41.179Z",
+        "from": null,
+        "to": "draft",
+        "reason": "created",
+        "by": null
+      },
+      {
+        "at": "2026-12-08T15:37:33.670Z",
+        "from": "draft",
+        "to": "implementing",
+        "reason": null,
+        "by": null
+      }
+    ]
+  }
+}
+# 更新待办完成状态
+
+## 目标 (Goal)
+
+调用方可以通过 `PATCH /todos/:id` 标记待办已完成，或重新标记为未完成。
+
+## 范围 (Scope)
+
+- `src/server.mjs` 新增路由及输入校验，`src/todos.mjs` 更新现有内存中的待办。
+- 使用与现有待办相同的数字 ID。只读取请求体中的 `done`，其他字段不参与更新。先验证请求体，再查找待办。
+- 保持现有 GET/POST 行为和待办字段不变，不引入持久化存储。在 `test/todos.test.mjs` 补测试，在 `README.md` 记录接口。
+- 遵循 `acme:api/error-format` 和 `acme:testing/ac-naming`。
+
+## 验收标准 (Acceptance Criteria)
+
+- AC-01: 对现有待办设置 `done: true` 时返回 200 和完整待办，保留 `id` 和 `title`，列表读取可见更新。
+- AC-02: 对已完成的待办设置 `done: false` 时返回 200 和完整待办，列表读取可见更新。
+- AC-03: 请求体有效但待办不存在时返回 404 和 JSON 错误 `NOT_FOUND`。
+- AC-04: 缺少 `done` 或其值不是布尔类型时返回 400 和 JSON 错误 `INVALID_INPUT`，错误消息注明 `done`，不更改待办。
+- AC-05: 请求体不是合法 JSON 时返回 400 和 JSON 错误 `INVALID_INPUT`，不更改待办。
+- AC-06: 现有 POST 创建待办仍返回 201 和完整待办，GET 列出待办仍返回 200 和数组。
+
+## 验证方式 (Verification)
+
+- AC-01: cmd:test, test:AC-01 PATCH marks a todo done
+- AC-02: cmd:test, test:AC-02 PATCH reopens a completed todo
+- AC-03: cmd:test, test:AC-03 PATCH returns NOT_FOUND for a missing todo
+- AC-04: cmd:test, test:AC-04 PATCH rejects missing or non-boolean done
+- AC-05: cmd:test, test:AC-05 PATCH rejects malformed JSON
+- AC-06: cmd:test, test:AC-06 POST and GET retain their existing responses
+
+## 计划 (Plan)
+
+- [ ] 新增 PATCH 路由、内存状态更新及验收测试。
+- [ ] 更新 README，检查实际改动与验收标准，再运行 Nexum 验证。
+
+## 开放问题 (Open Questions)
+
+- 无
+# Never commit secrets
+
+- No API keys, tokens, passwords or private URLs in code, tests, specs or evidence.
+- Read secrets from environment variables; document the variable name, never the value.
+
+apply patch
+patch: completed
+<repo>/src/server.mjs
+<repo>/src/todos.mjs
+<repo>/test/todos.test.mjs
+diff --git a/.nexum/tasks/20261208-patch-todo-done/spec.md b/.nexum/tasks/20261208-patch-todo-done/spec.md
+index f4f46cc959d31a1e9afd9f2f93b423c2d8e18476..32e9e7ff9ce79c62f4d9d2ab157275c6706f0290
+--- a/.nexum/tasks/20261208-patch-todo-done/spec.md
++++ b/.nexum/tasks/20261208-patch-todo-done/spec.md
+@@ -1,25 +1,39 @@
+ # 更新待办完成状态
+ 
+-> Task `20261208-patch-todo-done` · profile `lite` · 只写现在能确定的内容，不确定的放进「开放问题」。
+-
+ ## 目标 (Goal)
+-<!-- 一两句话：解决什么问题、为谁解决。 -->
+ 
++调用方可以通过 `PATCH /todos/:id` 标记待办已完成，或重新标记为未完成。
++
+ ## 范围 (Scope)
+-<!-- 会改哪些模块/页面/接口；列出预计改动的路径。 -->
+--
+ 
++- `src/server.mjs` 新增路由及输入校验，`src/todos.mjs` 更新现有内存中的待办。
++- 使用与现有待办相同的数字 ID。只读取请求体中的 `done`，其他字段不参与更新。先验证请求体，再查找待办。
++- 保持现有 GET/POST 行为和待办字段不变，不引入持久化存储。在 `test/todos.test.mjs` 补测试，在 `README.md` 记录接口。
++- 遵循 `acme:api/error-format` 和 `acme:testing/ac-naming`。
++
+ ## 验收标准 (Acceptance Criteria)
+-<!-- 每条一个编号，写成可验证的句子，推荐：WHEN <条件> THE SYSTEM SHALL <行为>。 -->
+-- AC-01:
+ 
++- AC-01: 对现有待办设置 `done: true` 时返回 200 和完整待办，保留 `id` 和 `title`，列表读取可见更新。
++- AC-02: 对已完成的待办设置 `done: false` 时返回 200 和完整待办，列表读取可见更新。
++- AC-03: 请求体有效但待办不存在时返回 404 和 JSON 错误 `NOT_FOUND`。
++- AC-04: 缺少 `done` 或其值不是布尔类型时返回 400 和 JSON 错误 `INVALID_INPUT`，错误消息注明 `done`，不更改待办。
++- AC-05: 请求体不是合法 JSON 时返回 400 和 JSON 错误 `INVALID_INPUT`，不更改待办。
++- AC-06: 现有 POST 创建待办仍返回 201 和完整待办，GET 列出待办仍返回 200 和数组。
++
+ ## 验证方式 (Verification)
+-<!-- 每条 AC 怎么证明：cmd:<命令 id>（见 .nexum/project.yaml）、test:<测试名>、manual:<人工步骤>。 -->
+-- AC-01: cmd:test
+ 
++- AC-01: cmd:test, test:AC-01 PATCH marks a todo done
++- AC-02: cmd:test, test:AC-02 PATCH reopens a completed todo
++- AC-03: cmd:test, test:AC-03 PATCH returns NOT_FOUND for a missing todo
++- AC-04: cmd:test, test:AC-04 PATCH rejects missing or non-boolean done
++- AC-05: cmd:test, test:AC-05 PATCH rejects malformed JSON
++- AC-06: cmd:test, test:AC-06 POST and GET retain their existing responses
++
+ ## 计划 (Plan)
+-<!-- 1–3 步即可。 -->
+-1.
+ 
++- [ ] 新增 PATCH 路由、内存状态更新及验收测试。
++- [ ] 更新 README，检查实际改动与验收标准，再运行 Nexum 验证。
++
+ ## 开放问题 (Open Questions)
++
+ - 无
+diff --git a/src/server.mjs b/src/server.mjs
+index 8262a49017468da66a656ddc6e3c99a7dd6cad98..1dd76cd34ede8442aa45298b40a9a43171c1401b
+--- a/src/server.mjs
++++ b/src/server.mjs
+@@ -1,22 +1,51 @@
+ import http from 'node:http';
+-import { createTodo, listTodos } from './todos.mjs';
++import { createTodo, listTodos, updateTodoDone } from './todos.mjs';
++
++const todoByIdPath = /^\/todos\/([1-9]\d*)$/;
+ 
+ export function handler(req, res, body) {
+   if (req.method === 'GET' && req.url === '/todos') return send(res, 200, listTodos());
+   if (req.method === 'POST' && req.url === '/todos') return send(res, 201, createTodo(body.title));
++
++  const match = req.method === 'PATCH' && todoByIdPath.exec(req.url);
++  if (match) {
++    if (typeof body?.done !== 'boolean') return invalidDone(res);
++
++    const todo = updateTodoDone(Number(match[1]), body.done);
++    if (!todo) return send(res, 404, { error: { code: 'NOT_FOUND', message: 'todo not found' } });
++    return send(res, 200, todo);
++  }
++
+   return send(res, 404, { error: { code: 'NOT_FOUND', message: 'route not found' } });
+ }
+ 
++function invalidDone(res) {
++  return send(res, 400, {
++    error: { code: 'INVALID_INPUT', message: 'request body must be JSON with a boolean done field' },
++  });
++}
++
+ function send(res, status, payload) {
+   res.statusCode = status;
+   res.setHeader('content-type', 'application/json');
+   res.end(JSON.stringify(payload));
+ }
+ 
++export function handleRequest(req, res) {
++  let raw = '';
++  req.on('data', (c) => (raw += c));
++  req.on('end', () => {
++    let body;
++    try {
++      body = raw ? JSON.parse(raw) : {};
++    } catch (error) {
++      if (req.method === 'PATCH' && todoByIdPath.test(req.url)) return invalidDone(res);
++      throw error;
++    }
++    handler(req, res, body);
++  });
++}
++
+ if (process.argv[1] && process.argv[1].endsWith('server.mjs')) {
+-  http.createServer((req, res) => {
+-    let raw = '';
+-    req.on('data', (c) => (raw += c));
+-    req.on('end', () => handler(req, res, raw ? JSON.parse(raw) : {}));
+-  }).listen(3000);
++  http.createServer(handleRequest).listen(3000);
+ }
+diff --git a/src/todos.mjs b/src/todos.mjs
+index 55e7682c307047c8e2047673118ea609f3313c2a..78572474c0b6ffdba15ae2940131214235eb864d
+--- a/src/todos.mjs
++++ b/src/todos.mjs
+@@ -10,3 +10,12 @@
+ export function listTodos() {
+   return [...todos.values()];
+ }
++
++export function updateTodoDone(id, done) {
++  const todo = todos.get(id);
++  if (!todo) return undefined;
++
++  const updated = { ...todo, done };
++  todos.set(id, updated);
++  return updated;
++}
+diff --git a/test/todos.test.mjs b/test/todos.test.mjs
+index 06555a568d4c3b46171897bae9c96028aa646de9..54a42b6e083801edcc97c02d42502e5bbcce304c
+--- a/test/todos.test.mjs
++++ b/test/todos.test.mjs
+@@ -1,5 +1,7 @@
+ import test from 'node:test';
+ import assert from 'node:assert/strict';
++import { Readable } from 'node:stream';
++import { handleRequest } from '../src/server.mjs';
+ import { createTodo, listTodos } from '../src/todos.mjs';
+ 
+ test('creates and lists todos', () => {
+@@ -7,3 +9,93 @@
+   assert.equal(t.done, false);
+   assert.ok(listTodos().some((x) => x.id === t.id));
+ });
++
++function request(method, url, rawBody) {
++  const req = Object.assign(Readable.from(rawBody === undefined ? [] : [rawBody]), { method, url });
++  return new Promise((resolve) => {
++    const headers = {};
++    handleRequest(req, {
++      setHeader(name, value) {
++        headers[name] = value;
++      },
++      end(body) {
++        resolve({ status: this.statusCode, headers, body: JSON.parse(body) });
++      },
++    });
++  });
++}
++
++function patchTodo(id, body) {
++  return request('PATCH', `/todos/${id}`, JSON.stringify(body));
++}
++
++async function readTodo(id) {
++  const response = await request('GET', '/todos');
++  return response.body.find((todo) => todo.id === id);
++}
++
++function assertApiError(response, status, code) {
++  assert.equal(response.status, status);
++  assert.equal(response.headers['content-type'], 'application/json');
++  assert.equal(response.body.error.code, code);
++  assert.ok(response.body.error.message);
++}
++
++test('AC-01 PATCH marks a todo done', async () => {
++  const todo = createTodo('finish this');
++  const response = await patchTodo(todo.id, { done: true, title: 'leave the title alone' });
++
++  assert.equal(response.status, 200);
++  assert.deepEqual(response.body, { ...todo, done: true });
++  assert.deepEqual(await readTodo(todo.id), response.body);
++});
++
++test('AC-02 PATCH reopens a completed todo', async () => {
++  const todo = createTodo('reopen this');
++  const completed = await patchTodo(todo.id, { done: true });
++  assert.equal(completed.body.done, true);
++
++  const response = await patchTodo(todo.id, { done: false });
++  assert.equal(response.status, 200);
++  assert.deepEqual(response.body, { ...todo, done: false });
++  assert.deepEqual(await readTodo(todo.id), response.body);
++});
++
++test('AC-03 PATCH returns NOT_FOUND for a missing todo', async () => {
++  const id = Number.MAX_SAFE_INTEGER;
++  const response = await patchTodo(id, { done: true });
++
++  assertApiError(response, 404, 'NOT_FOUND');
++  assert.equal(await readTodo(id), undefined);
++});
++
++test('AC-04 PATCH rejects missing or non-boolean done', async () => {
++  const todo = createTodo('leave unchanged');
++  for (const body of [undefined, {}, null, { done: null }, { done: 'true' }, { done: 1 }]) {
++    const response = await patchTodo(todo.id, body);
++    assertApiError(response, 400, 'INVALID_INPUT');
++    assert.match(response.body.error.message, /\bdone\b/);
++    assert.deepEqual(await readTodo(todo.id), todo);
++  }
++});
++
++test('AC-05 PATCH rejects malformed JSON', async () => {
++  const todo = createTodo('leave unchanged');
++  const response = await request('PATCH', `/todos/${todo.id}`, '{"done": true');
++
++  assertApiError(response, 400, 'INVALID_INPUT');
++  assert.deepEqual(await readTodo(todo.id), todo);
++});
++
++test('AC-06 POST and GET retain their existing responses', async () => {
++  const title = 'create through the API';
++  const created = await request('POST', '/todos', JSON.stringify({ title }));
++  assert.equal(created.status, 201);
++  assert.equal(typeof created.body.id, 'number');
++  assert.deepEqual(created.body, { id: created.body.id, title, done: false });
++
++  const listed = await request('GET', '/todos');
++  assert.equal(listed.status, 200);
++  assert.ok(Array.isArray(listed.body));
++  assert.ok(listed.body.some((todo) => todo.id === created.body.id));
++});
+
+apply patch
+patch: completed
+<repo>/test/todos.test.mjs
+diff --git a/.nexum/tasks/20261208-patch-todo-done/spec.md b/.nexum/tasks/20261208-patch-todo-done/spec.md
+index f4f46cc959d31a1e9afd9f2f93b423c2d8e18476..32e9e7ff9ce79c62f4d9d2ab157275c6706f0290
+--- a/.nexum/tasks/20261208-patch-todo-done/spec.md
++++ b/.nexum/tasks/20261208-patch-todo-done/spec.md
+@@ -1,25 +1,39 @@
+ # 更新待办完成状态
+ 
+-> Task `20261208-patch-todo-done` · profile `lite` · 只写现在能确定的内容，不确定的放进「开放问题」。
+-
+ ## 目标 (Goal)
+-<!-- 一两句话：解决什么问题、为谁解决。 -->
+ 
++调用方可以通过 `PATCH /todos/:id` 标记待办已完成，或重新标记为未完成。
++
+ ## 范围 (Scope)
+-<!-- 会改哪些模块/页面/接口；列出预计改动的路径。 -->
+--
+ 
++- `src/server.mjs` 新增路由及输入校验，`src/todos.mjs` 更新现有内存中的待办。
++- 使用与现有待办相同的数字 ID。只读取请求体中的 `done`，其他字段不参与更新。先验证请求体，再查找待办。
++- 保持现有 GET/POST 行为和待办字段不变，不引入持久化存储。在 `test/todos.test.mjs` 补测试，在 `README.md` 记录接口。
++- 遵循 `acme:api/error-format` 和 `acme:testing/ac-naming`。
++
+ ## 验收标准 (Acceptance Criteria)
+-<!-- 每条一个编号，写成可验证的句子，推荐：WHEN <条件> THE SYSTEM SHALL <行为>。 -->
+-- AC-01:
+ 
++- AC-01: 对现有待办设置 `done: true` 时返回 200 和完整待办，保留 `id` 和 `title`，列表读取可见更新。
++- AC-02: 对已完成的待办设置 `done: false` 时返回 200 和完整待办，列表读取可见更新。
++- AC-03: 请求体有效但待办不存在时返回 404 和 JSON 错误 `NOT_FOUND`。
++- AC-04: 缺少 `done` 或其值不是布尔类型时返回 400 和 JSON 错误 `INVALID_INPUT`，错误消息注明 `done`，不更改待办。
++- AC-05: 请求体不是合法 JSON 时返回 400 和 JSON 错误 `INVALID_INPUT`，不更改待办。
++- AC-06: 现有 POST 创建待办仍返回 201 和完整待办，GET 列出待办仍返回 200 和数组。
++
+ ## 验证方式 (Verification)
+-<!-- 每条 AC 怎么证明：cmd:<命令 id>（见 .nexum/project.yaml）、test:<测试名>、manual:<人工步骤>。 -->
+-- AC-01: cmd:test
+ 
++- AC-01: cmd:test, test:AC-01 PATCH marks a todo done
++- AC-02: cmd:test, test:AC-02 PATCH reopens a completed todo
++- AC-03: cmd:test, test:AC-03 PATCH returns NOT_FOUND for a missing todo
++- AC-04: cmd:test, test:AC-04 PATCH rejects missing or non-boolean done
++- AC-05: cmd:test, test:AC-05 PATCH rejects malformed JSON
++- AC-06: cmd:test, test:AC-06 POST and GET retain their existing responses
++
+ ## 计划 (Plan)
+-<!-- 1–3 步即可。 -->
+-1.
+ 
++- [ ] 新增 PATCH 路由、内存状态更新及验收测试。
++- [ ] 更新 README，检查实际改动与验收标准，再运行 Nexum 验证。
++
+ ## 开放问题 (Open Questions)
++
+ - 无
+diff --git a/src/server.mjs b/src/server.mjs
+index 8262a49017468da66a656ddc6e3c99a7dd6cad98..1dd76cd34ede8442aa45298b40a9a43171c1401b
+--- a/src/server.mjs
++++ b/src/server.mjs
+@@ -1,22 +1,51 @@
+ import http from 'node:http';
+-import { createTodo, listTodos } from './todos.mjs';
++import { createTodo, listTodos, updateTodoDone } from './todos.mjs';
++
++const todoByIdPath = /^\/todos\/([1-9]\d*)$/;
+ 
+ export function handler(req, res, body) {
+   if (req.method === 'GET' && req.url === '/todos') return send(res, 200, listTodos());
+   if (req.method === 'POST' && req.url === '/todos') return send(res, 201, createTodo(body.title));
++
++  const match = req.method === 'PATCH' && todoByIdPath.exec(req.url);
++  if (match) {
++    if (typeof body?.done !== 'boolean') return invalidDone(res);
++
++    const todo = updateTodoDone(Number(match[1]), body.done);
++    if (!todo) return send(res, 404, { error: { code: 'NOT_FOUND', message: 'todo not found' } });
++    return send(res, 200, todo);
++  }
++
+   return send(res, 404, { error: { code: 'NOT_FOUND', message: 'route not found' } });
+ }
+ 
++function invalidDone(res) {
++  return send(res, 400, {
++    error: { code: 'INVALID_INPUT', message: 'request body must be JSON with a boolean done field' },
++  });
++}
++
+ function send(res, status, payload) {
+   res.statusCode = status;
+   res.setHeader('content-type', 'application/json');
+   res.end(JSON.stringify(payload));
+ }
+ 
++export function handleRequest(req, res) {
++  let raw = '';
++  req.on('data', (c) => (raw += c));
++  req.on('end', () => {
++    let body;
++    try {
++      body = raw ? JSON.parse(raw) : {};
++    } catch (error) {
++      if (req.method === 'PATCH' && todoByIdPath.test(req.url)) return invalidDone(res);
++      throw error;
++    }
++    handler(req, res, body);
++  });
++}
++
+ if (process.argv[1] && process.argv[1].endsWith('server.mjs')) {
+-  http.createServer((req, res) => {
+-    let raw = '';
+-    req.on('data', (c) => (raw += c));
+-    req.on('end', () => handler(req, res, raw ? JSON.parse(raw) : {}));
+-  }).listen(3000);
++  http.createServer(handleRequest).listen(3000);
+ }
+diff --git a/src/todos.mjs b/src/todos.mjs
+index 55e7682c307047c8e2047673118ea609f3313c2a..78572474c0b6ffdba15ae2940131214235eb864d
+--- a/src/todos.mjs
++++ b/src/todos.mjs
+@@ -10,3 +10,12 @@
+ export function listTodos() {
+   return [...todos.values()];
+ }
++
++export function updateTodoDone(id, done) {
++  const todo = todos.get(id);
++  if (!todo) return undefined;
++
++  const updated = { ...todo, done };
++  todos.set(id, updated);
++  return updated;
++}
+diff --git a/test/todos.test.mjs b/test/todos.test.mjs
+index 06555a568d4c3b46171897bae9c96028aa646de9..5579e76053e6fc58f034740ee941aa1384cd86c7
+--- a/test/todos.test.mjs
++++ b/test/todos.test.mjs
+@@ -1,5 +1,7 @@
+ import test from 'node:test';
+ import assert from 'node:assert/strict';
++import { Readable } from 'node:stream';
++import { handleRequest } from '../src/server.mjs';
+ import { createTodo, listTodos } from '../src/todos.mjs';
+ 
+ test('creates and lists todos', () => {
+@@ -7,3 +9,97 @@
+   assert.equal(t.done, false);
+   assert.ok(listTodos().some((x) => x.id === t.id));
+ });
++
++function request(method, url, rawBody) {
++  const req = Object.assign(Readable.from(rawBody === undefined ? [] : [rawBody]), { method, url });
++  return new Promise((resolve) => {
++    const headers = {};
++    handleRequest(req, {
++      setHeader(name, value) {
++        headers[name] = value;
++      },
++      end(body) {
++        resolve({ status: this.statusCode, headers, body: JSON.parse(body) });
++      },
++    });
++  });
++}
++
++function patchTodo(id, body) {
++  return request('PATCH', `/todos/${id}`, JSON.stringify(body));
++}
++
++async function readTodo(id) {
++  const response = await request('GET', '/todos');
++  return response.body.find((todo) => todo.id === id);
++}
++
++function assertApiError(response, status, code) {
++  assert.equal(response.status, status);
++  assert.equal(response.headers['content-type'], 'application/json');
++  assert.equal(response.body.error.code, code);
++  assert.ok(response.body.error.message);
++}
++
++test('AC-01 PATCH marks a todo done', async () => {
++  const todo = createTodo('finish this');
++  const expected = { ...todo, done: true };
++  const response = await patchTodo(todo.id, { done: true, title: 'leave the title alone' });
++
++  assert.equal(response.status, 200);
++  assert.deepEqual(response.body, expected);
++  assert.deepEqual(await readTodo(todo.id), expected);
++});
++
++test('AC-02 PATCH reopens a completed todo', async () => {
++  const todo = createTodo('reopen this');
++  const expected = { ...todo, done: false };
++  const completed = await patchTodo(todo.id, { done: true });
++  assert.equal(completed.body.done, true);
++
++  const response = await patchTodo(todo.id, { done: false });
++  assert.equal(response.status, 200);
++  assert.deepEqual(response.body, expected);
++  assert.deepEqual(await readTodo(todo.id), expected);
++});
++
++test('AC-03 PATCH returns NOT_FOUND for a missing todo', async () => {
++  const id = Number.MAX_SAFE_INTEGER;
++  const response = await patchTodo(id, { done: true });
++
++  assertApiError(response, 404, 'NOT_FOUND');
++  assert.equal(await readTodo(id), undefined);
++});
++
++test('AC-04 PATCH rejects missing or non-boolean done', async () => {
++  const todo = createTodo('leave unchanged');
++  const before = { ...todo };
++  for (const body of [undefined, {}, null, { done: null }, { done: 'true' }, { done: 1 }]) {
++    const response = await patchTodo(todo.id, body);
++    assertApiError(response, 400, 'INVALID_INPUT');
++    assert.match(response.body.error.message, /\bdone\b/);
++    assert.deepEqual(await readTodo(todo.id), before);
++  }
++});
++
++test('AC-05 PATCH rejects malformed JSON', async () => {
++  const todo = createTodo('leave unchanged');
++  const before = { ...todo };
++  const response = await request('PATCH', `/todos/${todo.id}`, '{"done": true');
++
++  assertApiError(response, 400, 'INVALID_INPUT');
++  assert.deepEqual(await readTodo(todo.id), before);
++});
++
++test('AC-06 POST and GET retain their existing responses', async () => {
++  const title = 'create through the API';
++  const created = await request('POST', '/todos', JSON.stringify({ title }));
++  assert.equal(created.status, 201);
++  assert.equal(typeof created.body.id, 'number');
++  assert.deepEqual(created.body, { id: created.body.id, title, done: false });
++
++  const listed = await request('GET', '/todos');
++  assert.equal(listed.status, 200);
++  assert.ok(Array.isArray(listed.body));
++  assert.deepEqual(listed.body.find((todo) => todo.id === created.body.id), created.body);
++});
+
+exec
+/bin/zsh -lc 'npm run lint' in <repo>
+exec
+/bin/zsh -lc 'npm test' in <repo>
+ succeeded in 46ms:
+
+> lint
+> node --check src/server.mjs && node --check src/todos.mjs
+
+
+ succeeded in 79ms:
+
+> test
+> node --test test/*.test.mjs
+
+✔ creates and lists todos (0.488834ms)
+✔ AC-01 PATCH marks a todo done (1.471042ms)
+✔ AC-02 PATCH reopens a completed todo (0.478541ms)
+✔ AC-03 PATCH returns NOT_FOUND for a missing todo (0.303958ms)
+✔ AC-04 PATCH rejects missing or non-boolean done (1.100834ms)
+✔ AC-05 PATCH rejects malformed JSON (0.207291ms)
+✔ AC-06 POST and GET retain their existing responses (0.1795ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 55.64075
+
+apply patch
+patch: completed
+<repo>/.nexum/tasks/20261208-patch-todo-done/spec.md
+<repo>/README.md
+diff --git a/.nexum/tasks/20261208-patch-todo-done/spec.md b/.nexum/tasks/20261208-patch-todo-done/spec.md
+index f4f46cc959d31a1e9afd9f2f93b423c2d8e18476..a15c7ce1efd0778baca1610e9a9479177276580e
+--- a/.nexum/tasks/20261208-patch-todo-done/spec.md
++++ b/.nexum/tasks/20261208-patch-todo-done/spec.md
+@@ -1,25 +1,39 @@
+ # 更新待办完成状态
+ 
+-> Task `20261208-patch-todo-done` · profile `lite` · 只写现在能确定的内容，不确定的放进「开放问题」。
+-
+ ## 目标 (Goal)
+-<!-- 一两句话：解决什么问题、为谁解决。 -->
+ 
++调用方可以通过 `PATCH /todos/:id` 标记待办已完成，或重新标记为未完成。
++
+ ## 范围 (Scope)
+-<!-- 会改哪些模块/页面/接口；列出预计改动的路径。 -->
+--
+ 
++- `src/server.mjs` 新增路由及输入校验，`src/todos.mjs` 更新现有内存中的待办。
++- 使用与现有待办相同的数字 ID。只读取请求体中的 `done`，其他字段不参与更新。先验证请求体，再查找待办。
++- 保持现有 GET/POST 行为和待办字段不变，不引入持久化存储。在 `test/todos.test.mjs` 补测试，在 `README.md` 记录接口。
++- 遵循 `acme:api/error-format` 和 `acme:testing/ac-naming`。
++
+ ## 验收标准 (Acceptance Criteria)
+-<!-- 每条一个编号，写成可验证的句子，推荐：WHEN <条件> THE SYSTEM SHALL <行为>。 -->
+-- AC-01:
+ 
++- AC-01: 对现有待办设置 `done: true` 时返回 200 和完整待办，保留 `id` 和 `title`，列表读取可见更新。
++- AC-02: 对已完成的待办设置 `done: false` 时返回 200 和完整待办，列表读取可见更新。
++- AC-03: 请求体有效但待办不存在时返回 404 和 JSON 错误 `NOT_FOUND`。
++- AC-04: 缺少 `done` 或其值不是布尔类型时返回 400 和 JSON 错误 `INVALID_INPUT`，错误消息注明 `done`，不更改待办。
++- AC-05: 请求体不是合法 JSON 时返回 400 和 JSON 错误 `INVALID_INPUT`，不更改待办。
++- AC-06: 现有 POST 创建待办仍返回 201 和完整待办，GET 列出待办仍返回 200 和数组。
++
+ ## 验证方式 (Verification)
+-<!-- 每条 AC 怎么证明：cmd:<命令 id>（见 .nexum/project.yaml）、test:<测试名>、manual:<人工步骤>。 -->
+-- AC-01: cmd:test
+ 
++- AC-01: cmd:test, test:AC-01 PATCH marks a todo done
++- AC-02: cmd:test, test:AC-02 PATCH reopens a completed todo
++- AC-03: cmd:test, test:AC-03 PATCH returns NOT_FOUND for a missing todo
++- AC-04: cmd:test, test:AC-04 PATCH rejects missing or non-boolean done
++- AC-05: cmd:test, test:AC-05 PATCH rejects malformed JSON
++- AC-06: cmd:test, test:AC-06 POST and GET retain their existing responses
++
+ ## 计划 (Plan)
+-<!-- 1–3 步即可。 -->
+-1.
+ 
++- [x] 新增 PATCH 路由、内存状态更新及验收测试。
++- [ ] 更新 README，检查实际改动与验收标准，再运行 Nexum 验证。
++
+ ## 开放问题 (Open Questions)
++
+ - 无
+diff --git a/README.md b/README.md
+index a923dcdcacdcea9cc1efbc9327a79f7561bcddf7..a47809f38e68cea9e5787d0815aaa986fb72ca9a
+--- a/README.md
++++ b/README.md
+@@ -2,3 +2,14 @@
+ 
+ A tiny Node API used by `examples/try-it.sh`. `src/billing/**` is covered by the example team
+ pack's `billing-strict` policy, so any change there is routed to Strict.
++
++## API
++
++### `PATCH /todos/:id`
++
++Set a todo's completion status with a JSON body such as `{"done": true}`. Use `false` to
++mark it incomplete again. Only `done` is updated.
++
++- `200 OK` returns the updated todo, for example `{"id": 1, "title": "Write tests", "done": true}`.
++- `404 Not Found` returns `{"error":{"code":"NOT_FOUND","message":"todo not found"}}` for an unknown todo ID.
++- `400 Bad Request` returns an `INVALID_INPUT` JSON error if the body is malformed or does not contain a boolean `done`.
+diff --git a/src/server.mjs b/src/server.mjs
+index 8262a49017468da66a656ddc6e3c99a7dd6cad98..1dd76cd34ede8442aa45298b40a9a43171c1401b
+--- a/src/server.mjs
++++ b/src/server.mjs
+@@ -1,22 +1,51 @@
+ import http from 'node:http';
+-import { createTodo, listTodos } from './todos.mjs';
++import { createTodo, listTodos, updateTodoDone } from './todos.mjs';
++
++const todoByIdPath = /^\/todos\/([1-9]\d*)$/;
+ 
+ export function handler(req, res, body) {
+   if (req.method === 'GET' && req.url === '/todos') return send(res, 200, listTodos());
+   if (req.method === 'POST' && req.url === '/todos') return send(res, 201, createTodo(body.title));
++
++  const match = req.method === 'PATCH' && todoByIdPath.exec(req.url);
++  if (match) {
++    if (typeof body?.done !== 'boolean') return invalidDone(res);
++
++    const todo = updateTodoDone(Number(match[1]), body.done);
++    if (!todo) return send(res, 404, { error: { code: 'NOT_FOUND', message: 'todo not found' } });
++    return send(res, 200, todo);
++  }
++
+   return send(res, 404, { error: { code: 'NOT_FOUND', message: 'route not found' } });
+ }
+ 
++function invalidDone(res) {
++  return send(res, 400, {
++    error: { code: 'INVALID_INPUT', message: 'request body must be JSON with a boolean done field' },
++  });
++}
++
+ function send(res, status, payload) {
+   res.statusCode = status;
+   res.setHeader('content-type', 'application/json');
+   res.end(JSON.stringify(payload));
+ }
+ 
++export function handleRequest(req, res) {
++  let raw = '';
++  req.on('data', (c) => (raw += c));
++  req.on('end', () => {
++    let body;
++    try {
++      body = raw ? JSON.parse(raw) : {};
++    } catch (error) {
++      if (req.method === 'PATCH' && todoByIdPath.test(req.url)) return invalidDone(res);
++      throw error;
++    }
++    handler(req, res, body);
++  });
++}
++
+ if (process.argv[1] && process.argv[1].endsWith('server.mjs')) {
+-  http.createServer((req, res) => {
+-    let raw = '';
+-    req.on('data', (c) => (raw += c));
+-    req.on('end', () => handler(req, res, raw ? JSON.parse(raw) : {}));
+-  }).listen(3000);
++  http.createServer(handleRequest).listen(3000);
+ }
+diff --git a/src/todos.mjs b/src/todos.mjs
+index 55e7682c307047c8e2047673118ea609f3313c2a..78572474c0b6ffdba15ae2940131214235eb864d
+--- a/src/todos.mjs
++++ b/src/todos.mjs
+@@ -10,3 +10,12 @@
+ export function listTodos() {
+   return [...todos.values()];
+ }
++
++export function updateTodoDone(id, done) {
++  const todo = todos.get(id);
++  if (!todo) return undefined;
++
++  const updated = { ...todo, done };
++  todos.set(id, updated);
++  return updated;
++}
+diff --git a/test/todos.test.mjs b/test/todos.test.mjs
+index 06555a568d4c3b46171897bae9c96028aa646de9..5579e76053e6fc58f034740ee941aa1384cd86c7
+--- a/test/todos.test.mjs
++++ b/test/todos.test.mjs
+@@ -1,5 +1,7 @@
+ import test from 'node:test';
+ import assert from 'node:assert/strict';
++import { Readable } from 'node:stream';
++import { handleRequest } from '../src/server.mjs';
+ import { createTodo, listTodos } from '../src/todos.mjs';
+ 
+ test('creates and lists todos', () => {
+@@ -7,3 +9,97 @@
+   assert.equal(t.done, false);
+   assert.ok(listTodos().some((x) => x.id === t.id));
+ });
++
++function request(method, url, rawBody) {
++  const req = Object.assign(Readable.from(rawBody === undefined ? [] : [rawBody]), { method, url });
++  return new Promise((resolve) => {
++    const headers = {};
++    handleRequest(req, {
++      setHeader(name, value) {
++        headers[name] = value;
++      },
++      end(body) {
++        resolve({ status: this.statusCode, headers, body: JSON.parse(body) });
++      },
++    });
++  });
++}
++
++function patchTodo(id, body) {
++  return request('PATCH', `/todos/${id}`, JSON.stringify(body));
++}
++
++async function readTodo(id) {
++  const response = await request('GET', '/todos');
++  return response.body.find((todo) => todo.id === id);
++}
++
++function assertApiError(response, status, code) {
++  assert.equal(response.status, status);
++  assert.equal(response.headers['content-type'], 'application/json');
++  assert.equal(response.body.error.code, code);
++  assert.ok(response.body.error.message);
++}
++
++test('AC-01 PATCH marks a todo done', async () => {
++  const todo = createTodo('finish this');
++  const expected = { ...todo, done: true };
++  const response = await patchTodo(todo.id, { done: true, title: 'leave the title alone' });
++
++  assert.equal(response.status, 200);
++  assert.deepEqual(response.body, expected);
++  assert.deepEqual(await readTodo(todo.id), expected);
++});
++
++test('AC-02 PATCH reopens a completed todo', async () => {
++  const todo = createTodo('reopen this');
++  const expected = { ...todo, done: false };
++  const completed = await patchTodo(todo.id, { done: true });
++  assert.equal(completed.body.done, true);
++
++  const response = await patchTodo(todo.id, { done: false });
++  assert.equal(response.status, 200);
++  assert.deepEqual(response.body, expected);
++  assert.deepEqual(await readTodo(todo.id), expected);
++});
++
++test('AC-03 PATCH returns NOT_FOUND for a missing todo', async () => {
++  const id = Number.MAX_SAFE_INTEGER;
++  const response = await patchTodo(id, { done: true });
++
++  assertApiError(response, 404, 'NOT_FOUND');
++  assert.equal(await readTodo(id), undefined);
++});
++
++test('AC-04 PATCH rejects missing or non-boolean done', async () => {
++  const todo = createTodo('leave unchanged');
++  const before = { ...todo };
++  for (const body of [undefined, {}, null, { done: null }, { done: 'true' }, { done: 1 }]) {
++    const response = await patchTodo(todo.id, body);
++    assertApiError(response, 400, 'INVALID_INPUT');
++    assert.match(response.body.error.message, /\bdone\b/);
++    assert.deepEqual(await readTodo(todo.id), before);
++  }
++});
++
++test('AC-05 PATCH rejects malformed JSON', async () => {
++  const todo = createTodo('leave unchanged');
++  const before = { ...todo };
++  const response = await request('PATCH', `/todos/${todo.id}`, '{"done": true');
++
++  assertApiError(response, 400, 'INVALID_INPUT');
++  assert.deepEqual(await readTodo(todo.id), before);
++});
++
++test('AC-06 POST and GET retain their existing responses', async () => {
++  const title = 'create through the API';
++  const created = await request('POST', '/todos', JSON.stringify({ title }));
++  assert.equal(created.status, 201);
++  assert.equal(typeof created.body.id, 'number');
++  assert.deepEqual(created.body, { id: created.body.id, title, done: false });
++
++  const listed = await request('GET', '/todos');
++  assert.equal(listed.status, 200);
++  assert.ok(Array.isArray(listed.body));
++  assert.deepEqual(listed.body.find((todo) => todo.id === created.body.id), created.body);
++});
+
+exec
+/bin/zsh -lc 'git diff -- src/server.mjs src/todos.mjs README.md test/todos.test.mjs' in <repo>
+ succeeded in 0ms:
+diff --git a/README.md b/README.md
+index a923dcd..a47809f 100644
+--- a/README.md
++++ b/README.md
+@@ -2,3 +2,14 @@
+ 
+ A tiny Node API used by `examples/try-it.sh`. `src/billing/**` is covered by the example team
+ pack's `billing-strict` policy, so any change there is routed to Strict.
++
++## API
++
++### `PATCH /todos/:id`
++
++Set a todo's completion status with a JSON body such as `{"done": true}`. Use `false` to
++mark it incomplete again. Only `done` is updated.
++
++- `200 OK` returns the updated todo, for example `{"id": 1, "title": "Write tests", "done": true}`.
++- `404 Not Found` returns `{"error":{"code":"NOT_FOUND","message":"todo not found"}}` for an unknown todo ID.
++- `400 Bad Request` returns an `INVALID_INPUT` JSON error if the body is malformed or does not contain a boolean `done`.
+diff --git a/src/server.mjs b/src/server.mjs
+index 8262a49..1dd76cd 100644
+--- a/src/server.mjs
++++ b/src/server.mjs
+@@ -1,22 +1,51 @@
+ import http from 'node:http';
+-import { createTodo, listTodos } from './todos.mjs';
++import { createTodo, listTodos, updateTodoDone } from './todos.mjs';
++
++const todoByIdPath = /^\/todos\/([1-9]\d*)$/;
+ 
+ export function handler(req, res, body) {
+   if (req.method === 'GET' && req.url === '/todos') return send(res, 200, listTodos());
+   if (req.method === 'POST' && req.url === '/todos') return send(res, 201, createTodo(body.title));
++
++  const match = req.method === 'PATCH' && todoByIdPath.exec(req.url);
++  if (match) {
++    if (typeof body?.done !== 'boolean') return invalidDone(res);
++
++    const todo = updateTodoDone(Number(match[1]), body.done);
++    if (!todo) return send(res, 404, { error: { code: 'NOT_FOUND', message: 'todo not found' } });
++    return send(res, 200, todo);
++  }
++
+   return send(res, 404, { error: { code: 'NOT_FOUND', message: 'route not found' } });
+ }
+ 
++function invalidDone(res) {
++  return send(res, 400, {
++    error: { code: 'INVALID_INPUT', message: 'request body must be JSON with a boolean done field' },
++  });
++}
++
+ function send(res, status, payload) {
+   res.statusCode = status;
+   res.setHeader('content-type', 'application/json');
+   res.end(JSON.stringify(payload));
+ }
+ 
++export function handleRequest(req, res) {
++  let raw = '';
++  req.on('data', (c) => (raw += c));
++  req.on('end', () => {
++    let body;
++    try {
++      body = raw ? JSON.parse(raw) : {};
++    } catch (error) {
++      if (req.method === 'PATCH' && todoByIdPath.test(req.url)) return invalidDone(res);
++      throw error;
++    }
++    handler(req, res, body);
++  });
++}
++
+ if (process.argv[1] && process.argv[1].endsWith('server.mjs')) {
+-  http.createServer((req, res) => {
+-    let raw = '';
+-    req.on('data', (c) => (raw += c));
+-    req.on('end', () => handler(req, res, raw ? JSON.parse(raw) : {}));
+-  }).listen(3000);
++  http.createServer(handleRequest).listen(3000);
+ }
+diff --git a/src/todos.mjs b/src/todos.mjs
+index 55e7682..7857247 100644
+--- a/src/todos.mjs
++++ b/src/todos.mjs
+@@ -10,3 +10,12 @@ export function createTodo(title) {
+ export function listTodos() {
+   return [...todos.values()];
+ }
++
++export function updateTodoDone(id, done) {
++  const todo = todos.get(id);
++  if (!todo) return undefined;
++
++  const updated = { ...todo, done };
++  todos.set(id, updated);
++  return updated;
++}
+diff --git a/test/todos.test.mjs b/test/todos.test.mjs
+index 06555a5..5579e76 100644
+--- a/test/todos.test.mjs
++++ b/test/todos.test.mjs
+@@ -1,5 +1,7 @@
+ import test from 'node:test';
+ import assert from 'node:assert/strict';
++import { Readable } from 'node:stream';
++import { handleRequest } from '../src/server.mjs';
+ import { createTodo, listTodos } from '../src/todos.mjs';
+ 
+ test('creates and lists todos', () => {
+@@ -7,3 +9,97 @@ test('creates and lists todos', () => {
+   assert.equal(t.done, false);
+   assert.ok(listTodos().some((x) => x.id === t.id));
+ });
++
++function request(method, url, rawBody) {
++  const req = Object.assign(Readable.from(rawBody === undefined ? [] : [rawBody]), { method, url });
++  return new Promise((resolve) => {
++    const headers = {};
++    handleRequest(req, {
++      setHeader(name, value) {
++        headers[name] = value;
++      },
++      end(body) {
++        resolve({ status: this.statusCode, headers, body: JSON.parse(body) });
++      },
++    });
++  });
++}
++
++function patchTodo(id, body) {
++  return request('PATCH', `/todos/${id}`, JSON.stringify(body));
++}
++
++async function readTodo(id) {
++  const response = await request('GET', '/todos');
++  return response.body.find((todo) => todo.id === id);
++}
++
++function assertApiError(response, status, code) {
++  assert.equal(response.status, status);
++  assert.equal(response.headers['content-type'], 'application/json');
++  assert.equal(response.body.error.code, code);
++  assert.ok(response.body.error.message);
++}
++
++test('AC-01 PATCH marks a todo done', async () => {
++  const todo = createTodo('finish this');
++  const expected = { ...todo, done: true };
++  const response = await patchTodo(todo.id, { done: true, title: 'leave the title alone' });
++
++  assert.equal(response.status, 200);
++  assert.deepEqual(response.body, expected);
++  assert.deepEqual(await readTodo(todo.id), expected);
++});
++
++test('AC-02 PATCH reopens a completed todo', async () => {
++  const todo = createTodo('reopen this');
++  const expected = { ...todo, done: false };
++  const completed = await patchTodo(todo.id, { done: true });
++  assert.equal(completed.body.done, true);
++
++  const response = await patchTodo(todo.id, { done: false });
++  assert.equal(response.status, 200);
++  assert.deepEqual(response.body, expected);
++  assert.deepEqual(await readTodo(todo.id), expected);
++});
++
++test('AC-03 PATCH returns NOT_FOUND for a missing todo', async () => {
++  const id = Number.MAX_SAFE_INTEGER;
++  const response = await patchTodo(id, { done: true });
++
++  assertApiError(response, 404, 'NOT_FOUND');
++  assert.equal(await readTodo(id), undefined);
++});
++
++test('AC-04 PATCH rejects missing or non-boolean done', async () => {
++  const todo = createTodo('leave unchanged');
++  const before = { ...todo };
++  for (const body of [undefined, {}, null, { done: null }, { done: 'true' }, { done: 1 }]) {
++    const response = await patchTodo(todo.id, body);
++    assertApiError(response, 400, 'INVALID_INPUT');
++    assert.match(response.body.error.message, /\bdone\b/);
++    assert.deepEqual(await readTodo(todo.id), before);
++  }
++});
++
++test('AC-05 PATCH rejects malformed JSON', async () => {
++  const todo = createTodo('leave unchanged');
++  const before = { ...todo };
++  const response = await request('PATCH', `/todos/${todo.id}`, '{"done": true');
++
++  assertApiError(response, 400, 'INVALID_INPUT');
++  assert.deepEqual(await readTodo(todo.id), before);
++});
++
++test('AC-06 POST and GET retain their existing responses', async () => {
++  const title = 'create through the API';
++  const created = await request('POST', '/todos', JSON.stringify({ title }));
++  assert.equal(created.status, 201);
++  assert.equal(typeof created.body.id, 'number');
++  assert.deepEqual(created.body, { id: created.body.id, title, done: false });
++
++  const listed = await request('GET', '/todos');
++  assert.equal(listed.status, 200);
++  assert.ok(Array.isArray(listed.body));
++  assert.deepEqual(listed.body.find((todo) => todo.id === created.body.id), created.body);
++});
+
+exec
+/bin/zsh -lc 'git diff --check && git diff --stat && git status --short' in <repo>
+ succeeded in 0ms:
+ README.md           | 11 ++++++
+ src/server.mjs      | 41 +++++++++++++++++++----
+ src/todos.mjs       |  9 +++++
+ test/todos.test.mjs | 96 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 151 insertions(+), 6 deletions(-)
+ M README.md
+ M src/server.mjs
+ M src/todos.mjs
+ M test/todos.test.mjs
+?? .nexum/tasks/
+
+apply patch
+patch: completed
+<repo>/.nexum/tasks/20261208-patch-todo-done/spec.md
+diff --git a/.nexum/tasks/20261208-patch-todo-done/spec.md b/.nexum/tasks/20261208-patch-todo-done/spec.md
+index f4f46cc959d31a1e9afd9f2f93b423c2d8e18476..18db7d296dce655ca6d161c5bc8f8c09f546e0fc
+--- a/.nexum/tasks/20261208-patch-todo-done/spec.md
++++ b/.nexum/tasks/20261208-patch-todo-done/spec.md
+@@ -1,25 +1,39 @@
+ # 更新待办完成状态
+ 
+-> Task `20261208-patch-todo-done` · profile `lite` · 只写现在能确定的内容，不确定的放进「开放问题」。
+-
+ ## 目标 (Goal)
+-<!-- 一两句话：解决什么问题、为谁解决。 -->
+ 
++调用方可以通过 `PATCH /todos/:id` 标记待办已完成，或重新标记为未完成。
++
+ ## 范围 (Scope)
+-<!-- 会改哪些模块/页面/接口；列出预计改动的路径。 -->
+--
+ 
++- `src/server.mjs` 新增路由及输入校验，`src/todos.mjs` 更新现有内存中的待办。
++- 使用与现有待办相同的数字 ID。只读取请求体中的 `done`，其他字段不参与更新。先验证请求体，再查找待办。
++- 保持现有 GET/POST 行为和待办字段不变，不引入持久化存储。在 `test/todos.test.mjs` 补测试，在 `README.md` 记录接口。
++- 遵循 `acme:api/error-format` 和 `acme:testing/ac-naming`。
++
+ ## 验收标准 (Acceptance Criteria)
+-<!-- 每条一个编号，写成可验证的句子，推荐：WHEN <条件> THE SYSTEM SHALL <行为>。 -->
+-- AC-01:
+ 
++- AC-01: 对现有待办设置 `done: true` 时返回 200 和完整待办，保留 `id` 和 `title`，列表读取可见更新。
++- AC-02: 对已完成的待办设置 `done: false` 时返回 200 和完整待办，列表读取可见更新。
++- AC-03: 请求体有效但待办不存在时返回 404 和 JSON 错误 `NOT_FOUND`。
++- AC-04: 缺少 `done` 或其值不是布尔类型时返回 400 和 JSON 错误 `INVALID_INPUT`，错误消息注明 `done`，不更改待办。
++- AC-05: 请求体不是合法 JSON 时返回 400 和 JSON 错误 `INVALID_INPUT`，不更改待办。
++- AC-06: 现有 POST 创建待办仍返回 201 和完整待办，GET 列出待办仍返回 200 和数组。
++
+ ## 验证方式 (Verification)
+-<!-- 每条 AC 怎么证明：cmd:<命令 id>（见 .nexum/project.yaml）、test:<测试名>、manual:<人工步骤>。 -->
+-- AC-01: cmd:test
+ 
++- AC-01: cmd:test, test:AC-01 PATCH marks a todo done
++- AC-02: cmd:test, test:AC-02 PATCH reopens a completed todo
++- AC-03: cmd:test, test:AC-03 PATCH returns NOT_FOUND for a missing todo
++- AC-04: cmd:test, test:AC-04 PATCH rejects missing or non-boolean done
++- AC-05: cmd:test, test:AC-05 PATCH rejects malformed JSON
++- AC-06: cmd:test, test:AC-06 POST and GET retain their existing responses
++
+ ## 计划 (Plan)
+-<!-- 1–3 步即可。 -->
+-1.
+ 
++- [x] 新增 PATCH 路由、内存状态更新及验收测试。
++- [x] 更新 README，自查实际改动是否符合验收标准。
++
+ ## 开放问题 (Open Questions)
++
+ - 无
+diff --git a/README.md b/README.md
+index a923dcdcacdcea9cc1efbc9327a79f7561bcddf7..a47809f38e68cea9e5787d0815aaa986fb72ca9a
+--- a/README.md
++++ b/README.md
+@@ -2,3 +2,14 @@
+ 
+ A tiny Node API used by `examples/try-it.sh`. `src/billing/**` is covered by the example team
+ pack's `billing-strict` policy, so any change there is routed to Strict.
++
++## API
++
++### `PATCH /todos/:id`
++
++Set a todo's completion status with a JSON body such as `{"done": true}`. Use `false` to
++mark it incomplete again. Only `done` is updated.
++
++- `200 OK` returns the updated todo, for example `{"id": 1, "title": "Write tests", "done": true}`.
++- `404 Not Found` returns `{"error":{"code":"NOT_FOUND","message":"todo not found"}}` for an unknown todo ID.
++- `400 Bad Request` returns an `INVALID_INPUT` JSON error if the body is malformed or does not contain a boolean `done`.
+diff --git a/src/server.mjs b/src/server.mjs
+index 8262a49017468da66a656ddc6e3c99a7dd6cad98..1dd76cd34ede8442aa45298b40a9a43171c1401b
+--- a/src/server.mjs
++++ b/src/server.mjs
+@@ -1,22 +1,51 @@
+ import http from 'node:http';
+-import { createTodo, listTodos } from './todos.mjs';
++import { createTodo, listTodos, updateTodoDone } from './todos.mjs';
++
++const todoByIdPath = /^\/todos\/([1-9]\d*)$/;
+ 
+ export function handler(req, res, body) {
+   if (req.method === 'GET' && req.url === '/todos') return send(res, 200, listTodos());
+   if (req.method === 'POST' && req.url === '/todos') return send(res, 201, createTodo(body.title));
++
++  const match = req.method === 'PATCH' && todoByIdPath.exec(req.url);
++  if (match) {
++    if (typeof body?.done !== 'boolean') return invalidDone(res);
++
++    const todo = updateTodoDone(Number(match[1]), body.done);
++    if (!todo) return send(res, 404, { error: { code: 'NOT_FOUND', message: 'todo not found' } });
++    return send(res, 200, todo);
++  }
++
+   return send(res, 404, { error: { code: 'NOT_FOUND', message: 'route not found' } });
+ }
+ 
++function invalidDone(res) {
++  return send(res, 400, {
++    error: { code: 'INVALID_INPUT', message: 'request body must be JSON with a boolean done field' },
++  });
++}
++
+ function send(res, status, payload) {
+   res.statusCode = status;
+   res.setHeader('content-type', 'application/json');
+   res.end(JSON.stringify(payload));
+ }
+ 
++export function handleRequest(req, res) {
++  let raw = '';
++  req.on('data', (c) => (raw += c));
++  req.on('end', () => {
++    let body;
++    try {
++      body = raw ? JSON.parse(raw) : {};
++    } catch (error) {
++      if (req.method === 'PATCH' && todoByIdPath.test(req.url)) return invalidDone(res);
++      throw error;
++    }
++    handler(req, res, body);
++  });
++}
++
+ if (process.argv[1] && process.argv[1].endsWith('server.mjs')) {
+-  http.createServer((req, res) => {
+-    let raw = '';
+-    req.on('data', (c) => (raw += c));
+-    req.on('end', () => handler(req, res, raw ? JSON.parse(raw) : {}));
+-  }).listen(3000);
++  http.createServer(handleRequest).listen(3000);
+ }
+diff --git a/src/todos.mjs b/src/todos.mjs
+index 55e7682c307047c8e2047673118ea609f3313c2a..78572474c0b6ffdba15ae2940131214235eb864d
+--- a/src/todos.mjs
++++ b/src/todos.mjs
+@@ -10,3 +10,12 @@
+ export function listTodos() {
+   return [...todos.values()];
+ }
++
++export function updateTodoDone(id, done) {
++  const todo = todos.get(id);
++  if (!todo) return undefined;
++
++  const updated = { ...todo, done };
++  todos.set(id, updated);
++  return updated;
++}
+diff --git a/test/todos.test.mjs b/test/todos.test.mjs
+index 06555a568d4c3b46171897bae9c96028aa646de9..5579e76053e6fc58f034740ee941aa1384cd86c7
+--- a/test/todos.test.mjs
++++ b/test/todos.test.mjs
+@@ -1,5 +1,7 @@
+ import test from 'node:test';
+ import assert from 'node:assert/strict';
++import { Readable } from 'node:stream';
++import { handleRequest } from '../src/server.mjs';
+ import { createTodo, listTodos } from '../src/todos.mjs';
+ 
+ test('creates and lists todos', () => {
+@@ -7,3 +9,97 @@
+   assert.equal(t.done, false);
+   assert.ok(listTodos().some((x) => x.id === t.id));
+ });
++
++function request(method, url, rawBody) {
++  const req = Object.assign(Readable.from(rawBody === undefined ? [] : [rawBody]), { method, url });
++  return new Promise((resolve) => {
++    const headers = {};
++    handleRequest(req, {
++      setHeader(name, value) {
++        headers[name] = value;
++      },
++      end(body) {
++        resolve({ status: this.statusCode, headers, body: JSON.parse(body) });
++      },
++    });
++  });
++}
++
++function patchTodo(id, body) {
++  return request('PATCH', `/todos/${id}`, JSON.stringify(body));
++}
++
++async function readTodo(id) {
++  const response = await request('GET', '/todos');
++  return response.body.find((todo) => todo.id === id);
++}
++
++function assertApiError(response, status, code) {
++  assert.equal(response.status, status);
++  assert.equal(response.headers['content-type'], 'application/json');
++  assert.equal(response.body.error.code, code);
++  assert.ok(response.body.error.message);
++}
++
++test('AC-01 PATCH marks a todo done', async () => {
++  const todo = createTodo('finish this');
++  const expected = { ...todo, done: true };
++  const response = await patchTodo(todo.id, { done: true, title: 'leave the title alone' });
++
++  assert.equal(response.status, 200);
++  assert.deepEqual(response.body, expected);
++  assert.deepEqual(await readTodo(todo.id), expected);
++});
++
++test('AC-02 PATCH reopens a completed todo', async () => {
++  const todo = createTodo('reopen this');
++  const expected = { ...todo, done: false };
++  const completed = await patchTodo(todo.id, { done: true });
++  assert.equal(completed.body.done, true);
++
++  const response = await patchTodo(todo.id, { done: false });
++  assert.equal(response.status, 200);
++  assert.deepEqual(response.body, expected);
++  assert.deepEqual(await readTodo(todo.id), expected);
++});
++
++test('AC-03 PATCH returns NOT_FOUND for a missing todo', async () => {
++  const id = Number.MAX_SAFE_INTEGER;
++  const response = await patchTodo(id, { done: true });
++
++  assertApiError(response, 404, 'NOT_FOUND');
++  assert.equal(await readTodo(id), undefined);
++});
++
++test('AC-04 PATCH rejects missing or non-boolean done', async () => {
++  const todo = createTodo('leave unchanged');
++  const before = { ...todo };
++  for (const body of [undefined, {}, null, { done: null }, { done: 'true' }, { done: 1 }]) {
++    const response = await patchTodo(todo.id, body);
++    assertApiError(response, 400, 'INVALID_INPUT');
++    assert.match(response.body.error.message, /\bdone\b/);
++    assert.deepEqual(await readTodo(todo.id), before);
++  }
++});
++
++test('AC-05 PATCH rejects malformed JSON', async () => {
++  const todo = createTodo('leave unchanged');
++  const before = { ...todo };
++  const response = await request('PATCH', `/todos/${todo.id}`, '{"done": true');
++
++  assertApiError(response, 400, 'INVALID_INPUT');
++  assert.deepEqual(await readTodo(todo.id), before);
++});
++
++test('AC-06 POST and GET retain their existing responses', async () => {
++  const title = 'create through the API';
++  const created = await request('POST', '/todos', JSON.stringify({ title }));
++  assert.equal(created.status, 201);
++  assert.equal(typeof created.body.id, 'number');
++  assert.deepEqual(created.body, { id: created.body.id, title, done: false });
++
++  const listed = await request('GET', '/todos');
++  assert.equal(listed.status, 200);
++  assert.ok(Array.isArray(listed.body));
++  assert.deepEqual(listed.body.find((todo) => todo.id === created.body.id), created.body);
++});
+
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' status 20261208-patch-todo-done verifying && node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' verify 20261208-patch-todo-done" in <repo>
+ succeeded in 475ms:
+20261208-patch-todo-done: implementing -> verifying
+20261208-patch-todo-done: PASS  (candidate b3003d131a+dirty)
+  ok   cmd:no-console  (! grep -rn 'console.log' src, 7ms)
+  ok   cmd:lint  (npm run lint, 181ms)
+  ok   cmd:test  (npm test, 188ms)
+  pass      AC-01
+  pass      AC-02
+  pass      AC-03
+  pass      AC-04
+  pass      AC-05
+  pass      AC-06
+  next: status <task> done
+
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' status 20261208-patch-todo-done done && node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' check && git diff --check" in <repo>
+ succeeded in 2ms:
+20261208-patch-todo-done: verifying -> done
+ok — 1 task(s) checked, 0 warning(s)
+
+codex
+已新增 `PATCH /todos/:id`。传入 `{"done": true}` 或 `{"done": false}`，只更新完成状态。
+
+| 场景 | 响应 |
+|---|---|
+| 更新成功 | `200`，返回更新后的完整待办 |
+| 待办不存在 | `404 NOT_FOUND` |
+| 缺少 `done`、值不是布尔类型，或 JSON 无效 | `400 INVALID_INPUT` |
+
+现有 GET 和 POST 行为不变，README 已更新。Nexum 验证通过，6 条验收标准、7 项测试及 lint 和团队检查全部通过，任务已关闭。[验证记录](<repo>/.nexum/tasks/20261208-patch-todo-done/evidence.json)
+tokens used
+44,704
+已新增 `PATCH /todos/:id`。传入 `{"done": true}` 或 `{"done": false}`，只更新完成状态。
+
+| 场景 | 响应 |
+|---|---|
+| 更新成功 | `200`，返回更新后的完整待办 |
+| 待办不存在 | `404 NOT_FOUND` |
+| 缺少 `done`、值不是布尔类型，或 JSON 无效 | `400 INVALID_INPUT` |
+
+现有 GET 和 POST 行为不变，README 已更新。Nexum 验证通过，6 条验收标准、7 项测试及 lint 和团队检查全部通过，任务已关闭。[验证记录](<repo>/.nexum/tasks/20261208-patch-todo-done/evidence.json)

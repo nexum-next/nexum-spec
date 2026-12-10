@@ -1,0 +1,195 @@
+diff --git a/src/billing/lifecycle.mjs b/src/billing/lifecycle.mjs
+new file mode 100644
+index 0000000..005d4e0
+--- /dev/null
++++ b/src/billing/lifecycle.mjs
+@@ -0,0 +1,65 @@
++import { invoiceTotal } from './invoice.mjs';
++
++function isNonNegativeSafeInteger(value) {
++  return Number.isSafeInteger(value) && value >= 0;
++}
++
++function requireStatus(invoice, expected) {
++  if (invoice.status !== expected) {
++    throw new Error(`Invalid invoice status: expected ${expected}, got ${invoice.status}`);
++  }
++}
++
++export function createInvoice(lines) {
++  if (!Array.isArray(lines)) {
++    throw new Error('Invoice lines must be an array');
++  }
++
++  const snapshot = Array.from(lines, (line) => {
++    const copy = { ...line };
++    if (!isNonNegativeSafeInteger(copy.qty) || !isNonNegativeSafeInteger(copy.unitCents)) {
++      throw new Error('Invoice line qty and unitCents must be non-negative safe integers');
++    }
++    return copy;
++  });
++
++  const totalCents = invoiceTotal(snapshot);
++  if (!isNonNegativeSafeInteger(totalCents)) {
++    throw new Error('Invoice total must be a non-negative safe integer in cents');
++  }
++
++  return { lines: snapshot, totalCents, status: 'draft', payments: [] };
++}
++
++export function issue(invoice) {
++  requireStatus(invoice, 'draft');
++  return { ...invoice, status: 'issued' };
++}
++
++export function recordPayment(invoice, paymentId, amountCents) {
++  const previous = invoice.status === 'paid'
++    ? invoice.payments.find((payment) => payment.paymentId === paymentId)
++    : undefined;
++
++  if (!previous) requireStatus(invoice, 'issued');
++  if (!isNonNegativeSafeInteger(amountCents) || amountCents !== invoice.totalCents) {
++    throw new Error('Payment amountCents must equal the invoice total in cents');
++  }
++  if (previous) {
++    if (amountCents !== previous.amountCents) {
++      throw new Error('Payment amountCents conflicts with the recorded payment');
++    }
++    return invoice;
++  }
++
++  return {
++    ...invoice,
++    status: 'paid',
++    payments: [...invoice.payments, { paymentId, amountCents }],
++  };
++}
++
++export function voidInvoice(invoice) {
++  requireStatus(invoice, 'issued');
++  return { ...invoice, status: 'void' };
++}
+diff --git a/test/billing-lifecycle.test.mjs b/test/billing-lifecycle.test.mjs
+new file mode 100644
+index 0000000..ccac941
+--- /dev/null
++++ b/test/billing-lifecycle.test.mjs
+@@ -0,0 +1,118 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++import { createInvoice, issue, recordPayment, voidInvoice } from '../src/billing/lifecycle.mjs';
++
++const lines = [{ qty: 2, unitCents: 125 }, { qty: 3, unitCents: 25 }];
++
++test('AC-01 creates a draft with the existing invoice total', () => {
++  const draft = createInvoice(lines);
++  assert.deepEqual(draft, { lines, totalCents: 325, status: 'draft', payments: [] });
++  assert.equal(draft.totalCents, invoiceTotal(lines));
++});
++
++test('AC-02 issues a draft', () => {
++  const draft = createInvoice(lines);
++  assert.deepEqual(issue(draft), { ...draft, status: 'issued' });
++});
++
++test('AC-03 records the exact total including zero', () => {
++  for (const [items, amountCents] of [[lines, 325], [[], 0]]) {
++    const issued = issue(createInvoice(items));
++    const paymentId = 'payment-1';
++    assert.deepEqual(recordPayment(issued, paymentId, amountCents), {
++      ...issued,
++      status: 'paid',
++      payments: [{ paymentId, amountCents }],
++    });
++  }
++});
++
++test('AC-04 leaves an exact payment replay unchanged', () => {
++  const paid = recordPayment(issue(createInvoice(lines)), 'payment-1', 325);
++  const replayed = recordPayment(paid, 'payment-1', 325);
++  const replayedAgain = recordPayment(replayed, 'payment-1', 325);
++  assert.equal(replayedAgain.status, 'paid');
++  assert.deepEqual(replayedAgain.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-05 voids an issued invoice', () => {
++  const issued = issue(createInvoice(lines));
++  assert.deepEqual(voidInvoice(issued), { ...issued, status: 'void' });
++});
++
++test('AC-06 rejects all disallowed state transitions', () => {
++  const draft = createInvoice(lines);
++  const issued = issue(draft);
++  const paid = recordPayment(issued, 'payment-1', 325);
++  const voided = voidInvoice(issued);
++  const invalidStatus = /invalid invoice status/i;
++
++  for (const invoice of [issued, paid, voided]) {
++    assert.throws(() => issue(invoice), invalidStatus, `issue from ${invoice.status}`);
++  }
++  for (const invoice of [draft, paid, voided]) {
++    assert.throws(() => voidInvoice(invoice), invalidStatus, `void from ${invoice.status}`);
++    assert.throws(() => recordPayment(invoice, 'payment-2', 325), invalidStatus,
++      `new payment from ${invoice.status}`);
++  }
++});
++
++test('AC-07 rejects mismatched or invalid payment amounts', () => {
++  const issued = issue(createInvoice(lines));
++  for (const amount of [324, 326, -325, 325.5, '325', NaN, Infinity]) {
++    assert.throws(() => recordPayment(issued, 'payment-1', amount), /payment amount/i);
++  }
++  assert.deepEqual(issued.payments, []);
++
++  const paid = recordPayment(issued, 'payment-1', 325);
++  assert.throws(() => recordPayment(paid, 'payment-1', 324), /payment amount/i);
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-08 does not mutate caller inputs', () => {
++  const items = [{ qty: 1, unitCents: 325 }];
++  const draft = Object.freeze(createInvoice(items));
++  assert.deepEqual(items, [{ qty: 1, unitCents: 325 }]);
++  items[0].unitCents = 1;
++  items.push({ qty: 1, unitCents: 2 });
++  assert.deepEqual(draft.lines, [{ qty: 1, unitCents: 325 }]);
++  assert.equal(draft.totalCents, 325);
++  Object.freeze(draft.payments);
++
++  const issued = Object.freeze(issue(draft));
++  Object.freeze(issued.payments);
++  assert.throws(() => recordPayment(issued, 'payment-1', 324), /payment amount/i);
++  const paid = recordPayment(issued, 'payment-1', 325);
++  const voided = voidInvoice(issued);
++
++  assert.deepEqual([draft.status, issued.status, paid.status, voided.status],
++    ['draft', 'issued', 'paid', 'void']);
++  assert.deepEqual(issued.payments, []);
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-09 rejects invalid invoice lines and unsafe totals', () => {
++  const max = Number.MAX_SAFE_INTEGER;
++  for (const invalidLines of [
++    null,
++    {},
++    [null],
++    Array(1),
++    [{ unitCents: 1 }],
++    [{ qty: 1 }],
++    [{ qty: -1, unitCents: 1 }],
++    [{ qty: 0.5, unitCents: 1 }],
++    [{ qty: 1, unitCents: '1' }],
++    [{ qty: 1, unitCents: -1 }],
++    [{ qty: 1, unitCents: 1.5 }],
++    [{ qty: max + 1, unitCents: 0 }],
++    [{ qty: 0, unitCents: max + 1 }],
++  ]) {
++    assert.throws(() => createInvoice(invalidLines), /invoice lines|qty and unitCents/i);
++  }
++
++  assert.equal(createInvoice([{ qty: 1, unitCents: max }]).totalCents, max);
++  assert.throws(() => createInvoice([{ qty: 2, unitCents: max }]), /invoice total/i);
++  assert.throws(() => createInvoice([{ qty: 1, unitCents: max }, { qty: 1, unitCents: 1 }]), /invoice total/i);
++});

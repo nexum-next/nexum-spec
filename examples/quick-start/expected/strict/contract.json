@@ -1,0 +1,105 @@
+{
+  "schema": "nexum.task/v1",
+  "identity": {
+    "id": "20261208-10",
+    "title": "账单支持 10% 折扣码",
+    "revision": 1,
+    "created_at": "2026-12-08T15:15:27.396Z",
+    "created_by": null,
+    "source": {
+      "type": "chat",
+      "ref": null
+    },
+    "tool": "nexum-spec@0.1.0"
+  },
+  "route": {
+    "decision": "new",
+    "reason": "用户指定 Strict，账单折扣影响应付金额"
+  },
+  "scope": {
+    "paths": [
+      "src/billing/invoice.mjs",
+      "test/invoice.test.mjs"
+    ],
+    "risk": {
+      "level": "high",
+      "signals": []
+    }
+  },
+  "profile": {
+    "id": "strict",
+    "requested": "strict",
+    "overrides": {},
+    "knobs": {
+      "clarify": "deep",
+      "spec_depth": "full",
+      "plan": "file",
+      "approval": "before_code",
+      "tests": "tdd",
+      "review": "independent"
+    },
+    "floor": {},
+    "history": []
+  },
+  "policies": [],
+  "capabilities": {
+    "plugin": "nexum-spec@0.1.0",
+    "practices": "builtin",
+    "packs": [],
+    "standards": []
+  },
+  "approval": {
+    "required": true,
+    "records": [
+      {
+        "by": "dev",
+        "at": "2026-12-08T15:24:16.754Z",
+        "spec_digest": "sha256:e0a6e5d2e0ef664f9e1f003486c4817b76ebb4c901cf93511fce11502dc6b0ca",
+        "plan_digest": "sha256:fe752ec0ddfcfd18933d24288407e254b42d71961b53a8028c95a492aa3eb51f",
+        "note": null,
+        "kind": "conversation"
+      }
+    ]
+  },
+  "lifecycle": {
+    "status": "done",
+    "base_commit": "4a91c4c9199c069ecacf734a48835149213edc9f",
+    "history": [
+      {
+        "at": "2026-12-08T15:15:27.403Z",
+        "from": null,
+        "to": "draft",
+        "reason": "created",
+        "by": null
+      },
+      {
+        "at": "2026-12-08T15:24:16.755Z",
+        "from": "draft",
+        "to": "approved",
+        "reason": "approved",
+        "by": "dev"
+      },
+      {
+        "at": "2026-12-08T15:24:16.799Z",
+        "from": "approved",
+        "to": "implementing",
+        "reason": null,
+        "by": null
+      },
+      {
+        "at": "2026-12-08T15:26:47.267Z",
+        "from": "implementing",
+        "to": "verifying",
+        "reason": "verify run",
+        "by": null
+      },
+      {
+        "at": "2026-12-08T15:26:47.306Z",
+        "from": "verifying",
+        "to": "done",
+        "reason": null,
+        "by": null
+      }
+    ]
+  }
+}

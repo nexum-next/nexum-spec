@@ -1,0 +1,413 @@
+Reading additional input from stdin...
+OpenAI Codex v0.172.0
+--------
+workdir: <repo>
+model: gpt-6.2-sol
+provider: chatgpt
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: high
+reasoning summaries: none
+session id: <redacted>
+--------
+user
+为账单增加生命周期：新增 src/billing/lifecycle.mjs，导出 createInvoice(lines)、issue(invoice)、recordPayment(invoice, paymentId, amountCents)、voidInvoice(invoice)。状态为 draft → issued → paid，issued 状态可以作废为 void。每个函数返回更新后的账单对象（含 status 和 payments 数组）。同一个 paymentId 重复回调只记一次；付款金额必须等于账单总额；非法的状态转换要抛出错误。
+codex
+我会先查看账单模块、测试和工程规范，再按项目现有约定实现生命周期并验证。
+exec
+/bin/zsh -lc 'git status --short' in <repo>
+ succeeded in 0ms:
+exec
+/bin/zsh -lc "rg --files --hidden -g '"'!.git'"' -g '"'!node_modules'"' -g '"'!.aws'"' -g '"'!.codex'"' -g '"'!.agents'"'" in <repo>
+ succeeded in 0ms:
+src/billing/invoice.mjs
+src/server.mjs
+src/todos.mjs
+AGENTS.md
+package.json
+README.md
+test/todos.test.mjs
+docs/engineering-standards/standards/billing/money.md
+docs/engineering-standards/standards/index.yml
+docs/engineering-standards/standards/api/error-format.md
+docs/engineering-standards/standards/testing/ac-naming.md
+docs/engineering-standards/skills/billing-change/SKILL.md
+docs/engineering-standards/skills/api-change/SKILL.md
+docs/engineering-standards/rules/no-secrets.md
+
+exec
+/bin/zsh -lc 'cat src/billing/invoice.mjs package.json test/todos.test.mjs README.md' in <repo>
+ succeeded in 0ms:
+export function invoiceTotal(lines) {
+  return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
+}
+{
+  "name": "todo-api-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "lint": "node --check src/server.mjs && node --check src/todos.mjs"
+  }
+}
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createTodo, listTodos } from '../src/todos.mjs';
+
+test('creates and lists todos', () => {
+  const t = createTodo('write spec');
+  assert.equal(t.done, false);
+  assert.ok(listTodos().some((x) => x.id === t.id));
+});
+# todo-api (Nexum Spec example)
+
+A tiny Node API used by `examples/try-it.sh`. `src/billing/**` is covered by the example team
+pack's `billing-strict` policy, so any change there is routed to Strict.
+
+exec
+/bin/zsh -lc 'cat AGENTS.md docs/engineering-standards/standards/index.yml docs/engineering-standards/rules/no-secrets.md' in <repo>
+ succeeded in 0ms:
+# Engineering standards
+
+Team rules, standards and practices live in `docs/engineering-standards/` (rules/, standards/ with index.yml, skills/). Read the ones that apply before changing code and follow them.
+api:
+  error-format:
+    description: JSON error response shape and HTTP status codes for HTTP handlers
+    applies_to: ["src/**/routes*", "src/server*"]
+testing:
+  ac-naming:
+    description: Name tests after acceptance criteria so verification can trace them
+billing:
+  money:
+    description: How to calculate prices, discounts and invoice totals — integer cents, basis points, single rounding, caps, invalid codes
+    applies_to: ["src/billing/**"]
+# Never commit secrets
+
+- No API keys, tokens, passwords or private URLs in code, tests, specs or evidence.
+- Read secrets from environment variables; document the variable name, never the value.
+
+codex
+这次改动涉及账单状态和金额校验，我会按仓库的 `billing-change` 技能处理。
+exec
+/bin/zsh -lc 'cat docs/engineering-standards/skills/billing-change/SKILL.md docs/engineering-standards/standards/billing/money.md docs/engineering-standards/standards/testing/ac-naming.md' in <repo>
+ succeeded in 0ms:
+---
+name: billing-change
+description: Acme's procedure for changing invoice, price, discount or payment calculations under src/billing — money rules, the tests finance relies on, and rollback. Use for any task that touches src/billing/**.
+---
+
+# Acme — changing billing calculations
+
+Billing tasks are Strict by policy (`billing-strict`); this skill covers what is specific to
+Acme inside that flow.
+
+1. Inject and follow standard `acme:billing/money` (integer cents, basis points, one rounding,
+   cap at subtotal, `INVALID_DISCOUNT`). Quote the exact rounding rule in the spec's
+   Design & Decisions.
+2. Keep existing signatures working: new parameters are optional and default to today's
+   behaviour, so callers that do not pass them get identical totals.
+3. Tests, named after the ACs (standard `acme:testing/ac-naming`), must include:
+   - an exact-half-cent case that proves the single rounding;
+   - a discount larger than the subtotal (total is 0, never negative);
+   - an unknown code (`INVALID_DISCOUNT`, total unchanged);
+   - the call without the new parameter (unchanged total).
+4. Risks & Rollback names the invoices affected and how to revert (code-only changes revert
+   with the commit; anything persisted needs a data note).
+# Money is integer cents, rounded once
+
+All amounts are integers in the smallest currency unit (cents). Never use floating point for
+money, and round only once per invoice.
+
+- Field and parameter names end in `Cents` (`unitCents`, `totalCents`, `discountCents`).
+- Percentages are integer basis points (`1000` = 10%), not `0.1`.
+- Compute a percentage of an amount as `Math.round(amountCents * bps / 10000)` — exactly one
+  rounding (half up), applied to the invoice subtotal, never per line. Amounts in this
+  calculation are never negative; refunds and credits are separate documents.
+- A discount is capped at the subtotal: a total is never negative.
+- Unknown or expired codes are rejected with error code `INVALID_DISCOUNT` and leave the total
+  unchanged; they are never silently ignored.
+
+Example:
+```js
+const discountCents = Math.min(subtotalCents, Math.round(subtotalCents * bps / 10000));
+const totalCents = subtotalCents - discountCents;
+```
+
+Not this: `total * 0.9`, or rounding each line before summing.
+
+Why: floating-point and per-line rounding produced off-by-one-cent invoices that finance had
+to correct by hand; silently ignored codes caused customer disputes.
+# Test names carry the AC id
+
+Name each test after the acceptance criterion it proves, e.g. `test("AC-02 rejects empty title", …)`
+or `func TestAC02_RejectsEmptyTitle`. One AC may have several tests; every AC needs at least one.
+
+Why: `nexum verify` traces `test:<name>` mappings to real tests; reviewers can jump from AC to proof.
+
+exec
+/bin/zsh -lc "git ls-files && rg -n 'invoiceTotal|paymentId|billing|Nexum' -g '"'!.git'"' -g '"'!.aws'"' -g '"'!.codex'"' -g '"'!.agents'"' ." in <repo>
+ succeeded in 0ms:
+AGENTS.md
+README.md
+docs/engineering-standards/rules/no-secrets.md
+docs/engineering-standards/skills/api-change/SKILL.md
+docs/engineering-standards/skills/billing-change/SKILL.md
+docs/engineering-standards/standards/api/error-format.md
+docs/engineering-standards/standards/billing/money.md
+docs/engineering-standards/standards/index.yml
+docs/engineering-standards/standards/testing/ac-naming.md
+package.json
+src/billing/invoice.mjs
+src/server.mjs
+src/todos.mjs
+test/todos.test.mjs
+./README.md:1:# todo-api (Nexum Spec example)
+./README.md:3:A tiny Node API used by `examples/try-it.sh`. `src/billing/**` is covered by the example team
+./README.md:4:pack's `billing-strict` policy, so any change there is routed to Strict.
+./src/billing/invoice.mjs:1:export function invoiceTotal(lines) {
+./docs/engineering-standards/standards/index.yml:8:billing:
+./docs/engineering-standards/standards/index.yml:11:    applies_to: ["src/billing/**"]
+./docs/engineering-standards/skills/billing-change/SKILL.md:2:name: billing-change
+./docs/engineering-standards/skills/billing-change/SKILL.md:3:description: Acme's procedure for changing invoice, price, discount or payment calculations under src/billing — money rules, the tests finance relies on, and rollback. Use for any task that touches src/billing/**.
+./docs/engineering-standards/skills/billing-change/SKILL.md:6:# Acme — changing billing calculations
+./docs/engineering-standards/skills/billing-change/SKILL.md:8:Billing tasks are Strict by policy (`billing-strict`); this skill covers what is specific to
+./docs/engineering-standards/skills/billing-change/SKILL.md:11:1. Inject and follow standard `acme:billing/money` (integer cents, basis points, one rounding,
+
+exec
+/bin/zsh -lc 'ls -la && command -v nexum' in <repo>
+ exited 1 in 0ms:
+total 24
+drwxr-xr-x@  9 user  wheel  288 Dec  8 23:35 .
+drwxr-xr-x@  9 user  wheel  288 Dec  8 23:35 ..
+drwxr-xr-x@ 12 user  wheel  384 Dec  8 23:35 .git
+-rw-r--r--@  1 user  wheel  208 Dec  8 23:35 AGENTS.md
+-rw-r--r--@  1 user  wheel  200 Dec  8 23:35 README.md
+drwxr-xr-x@  3 user  wheel   96 Dec  8 23:35 docs
+-rw-r--r--@  1 user  wheel  207 Dec  8 23:35 package.json
+drwxr-xr-x@  5 user  wheel  160 Dec  8 23:35 src
+drwxr-xr-x@  3 user  wheel   96 Dec  8 23:35 test
+
+exec
+/bin/zsh -lc 'git log -5 --oneline && node --version && npm --version' in <repo>
+ succeeded in 0ms:
+aa7e883 team standards as repository docs
+e84e421 baseline: todo-api
+v25.2.1
+11.6.2
+
+apply patch
+patch: completed
+<repo>/docs/billing-lifecycle.md
+<repo>/src/billing/lifecycle.mjs
+<repo>/test/billing-lifecycle.test.mjs
+diff --git a/docs/billing-lifecycle.md b/docs/billing-lifecycle.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..cd5b9c7b9ceb1156ee867033c43dd9388c4e69cd
+--- /dev/null
++++ b/docs/billing-lifecycle.md
+@@ -0,0 +1,20 @@
++# Billing lifecycle
++
++## Acceptance criteria
++
++- AC-01 creates a draft with its invoice total in integer cents and an empty payment list.
++- AC-02 issues a draft and marks an issued invoice paid when a full payment is recorded.
++- AC-03 leaves a paid invoice unchanged when the same payment is replayed for the same amount.
++- AC-04 rejects an amount that differs from the invoice total.
++- AC-05 voids an issued invoice without recording a payment.
++- AC-06 throws on every other status transition.
++
++## Design & Decisions
++
++The lifecycle module uses the existing `invoiceTotal(lines)` without changing its signature or calculation. It keeps the calculated total on the invoice and compares payment amounts directly in cents. A callback with an already recorded ID and a different amount is rejected.
++
++The billing money standard says to “Compute a percentage of an amount as `Math.round(amountCents * bps / 10000)` — exactly one rounding (half up), applied to the invoice subtotal, never per line.” This change adds no percentages or discounts and performs no rounding.
++
++## Risks & Rollback
++
++Only invoices handled by callers of the new lifecycle module are affected. Callers must carry forward the returned invoice to get idempotent retries. The module does not persist invoices or change existing invoice totals, so reverting the code change requires no data rollback in this repository.
+diff --git a/src/billing/lifecycle.mjs b/src/billing/lifecycle.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..24e56c6dac34a6d7bdd36cb798ce87102c0ab58f
+--- /dev/null
++++ b/src/billing/lifecycle.mjs
+@@ -0,0 +1,44 @@
++import { invoiceTotal } from './invoice.mjs';
++
++export function createInvoice(lines) {
++  const invoiceLines = lines.map((line) => ({ ...line }));
++  const totalCents = invoiceTotal(invoiceLines);
++  if (!Number.isSafeInteger(totalCents) ||
++      !invoiceLines.every(({ unitCents }) => Number.isSafeInteger(unitCents))) {
++    throw new Error('Invoice amounts must be safe integer cents');
++  }
++  return { lines: invoiceLines, totalCents, status: 'draft', payments: [] };
++}
++
++export function issue(invoice) {
++  requireStatus(invoice, 'draft', 'issue');
++  return { ...invoice, status: 'issued' };
++}
++
++export function recordPayment(invoice, paymentId, amountCents) {
++  // A retry of a recorded payment is not a new status transition.
++  const isReplay = invoice.status === 'paid' &&
++    invoice.payments.some((payment) => payment.paymentId === paymentId);
++  if (!isReplay) requireStatus(invoice, 'issued', 'record payment for');
++  if (amountCents !== invoice.totalCents) {
++    throw new Error('Payment amount must equal invoice total');
++  }
++  if (isReplay) return invoice;
++
++  return {
++    ...invoice,
++    status: 'paid',
++    payments: [...invoice.payments, { paymentId, amountCents }],
++  };
++}
++
++export function voidInvoice(invoice) {
++  requireStatus(invoice, 'issued', 'void');
++  return { ...invoice, status: 'void' };
++}
++
++function requireStatus(invoice, expected, action) {
++  if (invoice.status !== expected) {
++    throw new Error(`Cannot ${action} invoice in ${invoice.status} status`);
++  }
++}
+diff --git a/test/billing-lifecycle.test.mjs b/test/billing-lifecycle.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..023b06ea9134af268bf920b7589f0e75653bae96
+--- /dev/null
++++ b/test/billing-lifecycle.test.mjs
+@@ -0,0 +1,68 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { createInvoice, issue, recordPayment, voidInvoice } from '../src/billing/lifecycle.mjs';
++
++const lines = [{ qty: 2, unitCents: 125 }, { qty: 3, unitCents: 101 }];
++const totalCents = 553;
++
++test('AC-01 creates a draft with an integer-cent total and no payments', () => {
++  const input = lines.map((line) => ({ ...line }));
++  const draft = createInvoice(input);
++
++  input[0].unitCents = 1;
++  assert.deepEqual(draft, { lines, totalCents, status: 'draft', payments: [] });
++  assert.throws(() => createInvoice([{ qty: 2, unitCents: 0.5 }]), /integer cents/);
++});
++
++test('AC-02 issues a draft and records exactly one full payment', () => {
++  const draft = createInvoice(lines);
++  const issued = issue(draft);
++  const paid = recordPayment(issued, 'pay-1', totalCents);
++
++  assert.equal(draft.status, 'draft');
++  assert.equal(issued.status, 'issued');
++  assert.deepEqual(issued.payments, []);
++  assert.equal(paid.status, 'paid');
++  assert.deepEqual(paid.payments, [{ paymentId: 'pay-1', amountCents: totalCents }]);
++});
++
++test('AC-03 replays the same payment without adding a second record', () => {
++  const paid = recordPayment(issue(createInvoice(lines)), 'pay-1', totalCents);
++
++  assert.deepEqual(recordPayment(paid, 'pay-1', totalCents), paid);
++  assert.equal(paid.payments.length, 1);
++  assert.throws(() => recordPayment(paid, 'pay-1', totalCents - 1), /amount must equal/);
++});
++
++test('AC-04 rejects payments below or above the total without changing the invoice', () => {
++  const issued = issue(createInvoice(lines));
++
++  for (const amount of [totalCents - 1, totalCents + 1, String(totalCents)]) {
++    assert.throws(() => recordPayment(issued, 'pay-1', amount), /amount must equal/);
++  }
++  assert.equal(issued.status, 'issued');
++  assert.deepEqual(issued.payments, []);
++});
++
++test('AC-05 voids an issued invoice without recording a payment', () => {
++  const issued = issue(createInvoice(lines));
++  const voided = voidInvoice(issued);
++
++  assert.equal(issued.status, 'issued');
++  assert.deepEqual(voided, { ...issued, status: 'void' });
++});
++
++test('AC-06 rejects every unsupported status transition', () => {
++  const draft = createInvoice(lines);
++  const issued = issue(draft);
++  const paid = recordPayment(issued, 'pay-1', totalCents);
++  const voided = voidInvoice(issued);
++
++  for (const invoice of [issued, paid, voided]) {
++    assert.throws(() => issue(invoice), /Cannot issue invoice/);
++  }
++  for (const invoice of [draft, paid, voided]) {
++    assert.throws(() => recordPayment(invoice, 'pay-2', totalCents), /Cannot record payment/);
++    assert.throws(() => voidInvoice(invoice), /Cannot void invoice/);
++  }
++});
+
+exec
+/bin/zsh -lc 'git diff --check && git status --short' in <repo>
+ succeeded in 0ms:
+?? docs/billing-lifecycle.md
+?? src/billing/lifecycle.mjs
+?? test/billing-lifecycle.test.mjs
+
+exec
+/bin/zsh -lc 'npm run lint && node --check src/billing/lifecycle.mjs' in <repo>
+exec
+/bin/zsh -lc 'npm test' in <repo>
+ succeeded in 60ms:
+
+> test
+> node --test test/*.test.mjs
+
+✔ AC-01 creates a draft with an integer-cent total and no payments (0.807667ms)
+✔ AC-02 issues a draft and records exactly one full payment (0.11575ms)
+✔ AC-03 replays the same payment without adding a second record (0.0705ms)
+✔ AC-04 rejects payments below or above the total without changing the invoice (0.431791ms)
+✔ AC-05 voids an issued invoice without recording a payment (0.085209ms)
+✔ AC-06 rejects every unsupported status transition (0.113083ms)
+✔ creates and lists todos (0.332292ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 42.649542
+
+ succeeded in 69ms:
+
+> lint
+> node --check src/server.mjs && node --check src/todos.mjs
+
+
+exec
+/bin/zsh -lc 'git diff --no-index --check /dev/null docs/billing-lifecycle.md' in <repo>
+ exited 1 in 0ms:
+exec
+/bin/zsh -lc 'git diff --no-index --check /dev/null src/billing/lifecycle.mjs' in <repo>
+ exited 1 in 0ms:
+exec
+/bin/zsh -lc 'git diff --no-index --check /dev/null test/billing-lifecycle.test.mjs' in <repo>
+ exited 1 in 0ms:
+codex
+已新增账单生命周期模块，导出 `createInvoice`、`issue`、`recordPayment` 和 `voidInvoice`。每个函数都返回包含 `status` 和 `payments` 的账单对象。[lifecycle.mjs](<repo>/src/billing/lifecycle.mjs)
+
+账单支持 `draft → issued → paid`，也可从 `issued` 转为 `void`。付款必须与账单总额完全一致。同一 `paymentId` 以相同金额重复回调不会新增记录，金额不符或非法状态转换会抛错。
+
+`npm test` 的 7 项测试全部通过，`npm run lint` 和新模块的语法检查也已通过。
+tokens used
+19,133
+已新增账单生命周期模块，导出 `createInvoice`、`issue`、`recordPayment` 和 `voidInvoice`。每个函数都返回包含 `status` 和 `payments` 的账单对象。[lifecycle.mjs](<repo>/src/billing/lifecycle.mjs)
+
+账单支持 `draft → issued → paid`，也可从 `issued` 转为 `void`。付款必须与账单总额完全一致。同一 `paymentId` 以相同金额重复回调不会新增记录，金额不符或非法状态转换会抛错。
+
+`npm test` 的 7 项测试全部通过，`npm run lint` 和新模块的语法检查也已通过。

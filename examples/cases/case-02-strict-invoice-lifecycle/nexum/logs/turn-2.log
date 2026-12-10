@@ -1,0 +1,2095 @@
+OpenAI Codex v0.172.0
+--------
+workdir: <repo>
+model: gpt-6.2-sol
+provider: chatgpt
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: high
+reasoning summaries: none
+session id: <redacted>
+--------
+user
+同意你的方案（批准人：dev），请按方案完成；过程中有不确定的地方按你的推荐处理。
+codex
+我会记录 dev 的批准，用 Nexum Implement 按计划先写验收测试，再实现账单状态转换和付款校验。
+exec
+/bin/zsh -lc "cat '<nexum-spec-plugin>/skills/nexum-implement/SKILL.md' '<nexum-spec-plugin>/skills/nexum-review/SKILL.md' '<nexum-spec-plugin>/skills/nexum-verify/SKILL.md'" in <repo>
+ succeeded in 0ms:
+---
+name: nexum-implement
+description: Implement a Nexum Spec task according to its approved contract and knobs — inline or file plan, test strategy (affected, ac_traced, tdd), debugging discipline, scope control and escalation. Use once the task is in the implementing state.
+---
+
+# Nexum Spec — implement
+
+`nexum` = `node <plugin>/scripts/nexum.mjs` (two directories above this SKILL.md).
+
+Before touching business code: `nexum status <id> implementing`. For tasks that require
+approval this fails until a valid approval exists — that is intended; do not work around it.
+
+Re-read the contract, spec.md, plan.md (if any), injected standards and must-follow rules.
+
+## Execute
+
+- Follow the plan in order; tick `[x]` in plan.md (or the spec's Plan section) as steps finish.
+- Stay inside the declared scope. Every changed line should trace to an AC or a plan step.
+- Prefer existing patterns noted in Current State over new abstractions.
+- Run the relevant project checks after each step, not only at the end.
+
+## Tests by knob
+
+- `affected`: run and, where reasonable, extend the tests around what you changed.
+- `ac_traced`: every AC gets a test or command that proves it; name tests after the AC id.
+- `tdd`: for each behaviour step, write the test first, run it and **see it fail for the
+  expected reason**, then implement until it passes, then refactor. If `practices` is
+  `superpowers` and `superpowers:test-driven-development` is available, use it.
+  Do not write tests that pass trivially (no assertions, skipped, or asserting the mock).
+
+## When something fails
+
+Find the root cause before changing code: reproduce, read the actual error, form one
+hypothesis, test it with the smallest change. If `superpowers:systematic-debugging` is
+available and `practices` is `superpowers`, use it. After three failed fix attempts on the
+same problem, stop and discuss with the user instead of piling on patches.
+
+## Drift and escalation
+
+- Spec turns out wrong → stop, update spec.md (nexum-specify), get re-approval if required,
+  then continue. Never edit ACs to match code.
+- A test or behaviour exists that the spec does not mention → decide: real requirement (add
+  it to the spec) or mistake (remove it). Don't leave it implicit.
+- Lite task reveals risk (policy path, public interface/schema change, scope growth, or you
+  cannot judge) → `nexum profile <id> strict --reason "..."` and follow the Strict path.
+- Blocked by missing access, tool or decision → `nexum status <id> blocked --reason "..."`
+  and tell the user exactly what is needed.
+
+## Finish
+
+When the plan is complete, hand over to **nexum-review** (if `review=independent`) and then
+**nexum-verify**. Do not claim completion before verify passes.
+---
+name: nexum-review
+description: Independent read-only review of a Nexum Spec task's implementation against its contract, producing review.md with a pass / fail / cannot_verify verdict. Use when a task's review knob is "independent" (Strict), or when the user asks for a review of a task.
+---
+
+# Nexum Spec — independent review
+
+The review must be independent of the implementation context and must not modify the
+working tree.
+
+## How to run it
+
+- If the host supports subagents (e.g. Claude Code's Task tool, Codex subagents), dispatch a
+  fresh reviewer with only: the task's spec.md, plan.md, injected standards, must-follow
+  rules, and the diff since `lifecycle.base_commit` (`git diff <base_commit>` plus untracked
+  files). Tell it to read code but never edit files.
+- If `practices` is `superpowers` and `superpowers:requesting-code-review` is available, you
+  may use it, but the result must still be written to this task's review.md in the format
+  below.
+- Without subagents, review it yourself in a separate pass: re-read the spec first, then the
+  diff, as if someone else wrote it.
+
+## What to check
+
+1. **Spec compliance** — for each AC: implemented? tested as mapped? Anything built that the
+   spec does not ask for (scope creep)? Any spec item silently dropped?
+2. **Design conformance** — matches Design & Decisions and the existing conventions in
+   Current State; injected standards and must-follow rules respected.
+3. **Correctness risks** — error handling, edge cases, concurrency, idempotency, security,
+   data migration and rollback — whichever apply.
+4. **Test quality** — tests fail without the change, assert behaviour (not mocks), and match
+   the AC names.
+
+## Write review.md
+
+```markdown
+Verdict: pass            # pass | fail | cannot_verify
+- Reviewer: <subagent / model / person>
+- Candidate: <HEAD sha> + <dirty?>
+
+## 规格符合性 (Spec Compliance)
+## 代码质量 (Code Quality)
+## 发现 (Findings)
+| # | 严重度 | 位置 | 问题 | 处理 |
+```
+
+- `fail` if any finding is blocking (would cause wrong behaviour, data loss, security issue,
+  or an AC not met). Fix, then review again.
+- `cannot_verify` when the evidence is insufficient to judge — say what is missing. Never guess.
+- Non-blocking findings may stay open with a stated disposition.
+
+Any code change after the review requires a fresh review before the final verify.
+---
+name: nexum-verify
+description: Produce delivery evidence for a Nexum Spec task by running the project's verification commands, tracing every acceptance criterion, re-checking team policy against the real diff, and then closing the task. Use when implementation is finished, before claiming anything is done, fixed or passing.
+---
+
+# Nexum Spec — verify and close
+
+`nexum` = `node <plugin>/scripts/nexum.mjs` (two directories above this SKILL.md).
+Completion is proven by fresh command output recorded by the tool — not by your summary.
+
+## 1. Manual checks (only for ACs mapped `manual:`)
+
+Perform the check (or ask the user to), then record it against the current code:
+
+```
+nexum verify <task-id> --manual AC-03 --note "what was checked and what happened" --by "<who>"
+```
+
+Manual records are bound to the code at that moment; any later code change requires
+re-recording.
+
+## 2. Run verification
+
+```
+nexum verify <task-id>
+```
+
+It runs required commands plus those referenced by `cmd:` in the spec, checks that `test:`
+names exist, checks manual records, the review verdict (when required), approval validity,
+and whether the actual changed files trigger a policy floor above the task's profile.
+Results are written to `evidence.json`, bound to the exact candidate (HEAD + working tree).
+
+## 3. Read the result honestly
+
+- **PASS** → report to the user: commands run, AC status, warnings. Then
+  `nexum status <task-id> done`.
+- **FAIL** → fix the causes listed (✗ lines). Typical fixes:
+  - a command failed → debug the root cause (nexum-implement), re-run;
+  - an AC is uncovered → add the test or mapping (nexum-specify);
+  - "changes touch paths that require at least strict" → `nexum profile <id> strict --reason ...`;
+  - approval not valid → the contract changed; ask the user to re-approve.
+- Never mark a task done with failing, skipped or unexecuted checks. Report them as such.
+- Warnings (`!`) do not block but must be mentioned: out-of-scope files, changed standards,
+  manual-only ACs under stricter test knobs.
+
+`done` is refused if the code or the spec changed after the last passing verify — re-run
+verify instead of arguing with the tool.
+
+## 4. Report
+
+Give the user a short delivery note: what changed, AC → evidence table, commands and their
+results, open risks or follow-ups. Recommend committing the task directory together with the
+code so reviewers see spec + evidence in the same pull request.
+
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/scripts/nexum.mjs' tasks --all && git status --short --untracked-files=all && cat '.nexum/tasks/20261208-invoice-lifecycle/spec.md' '.nexum/tasks/20261208-invoice-lifecycle/plan.md' '.nexum/tasks/20261208-invoice-lifecycle/review.md'" in <repo>
+ succeeded in 0ms:
+draft        strict  20261208-invoice-lifecycle  approval=missing evidence=none  — 账单生命周期
+?? .nexum/tasks/20261208-invoice-lifecycle/contract.json
+?? .nexum/tasks/20261208-invoice-lifecycle/plan.md
+?? .nexum/tasks/20261208-invoice-lifecycle/review.md
+?? .nexum/tasks/20261208-invoice-lifecycle/spec.md
+# 账单生命周期
+
+> Task `20261208-invoice-lifecycle` · profile `strict`
+
+## 目标 (Goal)
+
+为账单增加可验证的状态转换。只有已签发的账单才能登记一次全额付款或作废，付款回调重试不能重复入账。
+
+## 范围 (Scope)
+
+- 新增 `src/billing/lifecycle.mjs`，导出 `createInvoice(lines)`、`issue(invoice)`、`recordPayment(invoice, paymentId, amountCents)`、`voidInvoice(invoice)`。
+- 新增 `test/billing-lifecycle.test.mjs`，覆盖所有状态、金额校验、重试和不修改入参的行为。
+
+## 非目标 (Non-goals)
+
+- 不修改 `invoiceTotal(lines)`、现有账单调用方或 HTTP API，也不新增折扣、退款、部分付款或分期付款。
+- 不接入支付渠道或持久化，不迁移已有账单。本模块只在传入的账单快照内去重，不提供跨进程或并行更新的原子性保证。
+
+## 现状 (Current State)
+
+- `src/billing/invoice.mjs:1–3` 已按 `qty * unitCents` 对明细求和，但没有生命周期或金额输入校验。
+- `test/todos.test.mjs:1–3` 使用 `node:test` 和 `node:assert/strict`。`package.json:5–7` 的测试命令发现 `test/*.test.mjs`，现有 lint 只检查两个既有模块。
+- 团队规范为 `acme:billing/money` 和 `acme:testing/ac-naming`。仓库无折扣入口，本次不引入折扣，因此不新增半分舍入、折扣封顶和未知折扣码测试。
+
+## 验收标准 (Acceptance Criteria)
+
+- AC-01: 用合法明细创建账单时，返回含 `lines`、`totalCents`、`status: 'draft'` 和空 `payments` 的对象，总额等于现有 `invoiceTotal(lines)`。
+- AC-02: 对 `draft` 调用 `issue`，返回 `issued` 账单，保留总额和空付款数组。
+- AC-03: 对 `issued` 登记与总额严格相等的整数分付款，返回 `paid` 账单，且仅含一条 `{ paymentId, amountCents }` 记录。零元账单接受零分付款。
+- AC-04: 对 `paid` 重放相同付款 ID 和相同金额，返回状态及付款列表不变的账单，不新增记录。
+- AC-05: 对 `issued` 调用 `voidInvoice`，返回 `void` 账单，保留总额和空付款数组。
+- AC-06: 在当前状态不允许的操作一律抛出错误，包括再次签发或作废、在 `draft` 或 `void` 上付款、在 `paid` 上登记新 ID，以及作废 `paid` 账单。AC-04 的重放不是状态转换。
+- AC-07: 对 `issued` 支付非整数分或不等于总额的金额，或在 `paid` 上用已登记 ID 重放不同金额，均抛出错误且不产生记录。金额不做类型转换。
+- AC-08: 转换或付款登记不原地修改传入的账单或付款数组，失败不改变原账单。创建时保留明细快照，不修改传入的明细。
+- AC-09: 明细不是数组、条目缺少合法数量或单价、或总额超出非负安全整数范围时，创建抛出错误。
+
+## 设计与决策 (Design & Decisions)
+
+| # | 决策 | 备选 | 理由 |
+|---|---|---|---|
+| D-1 | 创建时复制明细并复用 `invoiceTotal` 固定 `totalCents`，数量和单价均为非负安全整数，允许零值及空数组 | 付款时重算；另写计价公式 | 固定待收金额，避免输入修改导致对账差异，也不改变既有计价接口 |
+| D-2 | 各操作返回更新后的账单，付款时构建新数组，原账单不变 | 原地更新；引入持久化状态机 | 便于调用方检查和保存结果，无需新增存储 |
+| D-3 | 对同一张已付款账单，按原值比较 `paymentId`，仅接受同 ID、同金额的重放；同 ID 金额冲突报错 | 不看金额直接忽略重复 ID；拒绝所有终态回调 | 允许正常重试，同时发现对账冲突。调用方提供稳定 ID 并传入上次返回的最新账单 |
+| D-4 | 禁止未列出的转换，校验失败时抛出有可读消息的 `Error` | 静默保留原状态或引入新的错误码体系 | 暴露调用错误，本模块没有 HTTP 错误码契约 |
+
+本次没有百分比计算，不额外舍入。团队约定的精确舍入规则为 `Math.round(amountCents * bps / 10000)`，每张账单以小计为基准只舍入一次、半分向上，不逐项舍入。若将来加入折扣，折扣不得超过小计，未知或过期折扣码必须返回 `INVALID_DISCOUNT` 并且不改变总额。
+
+## 风险与回退 (Risks & Rollback)
+
+- 只影响接入新模块后创建的账单。用状态矩阵、金额与重放测试检查重复入账、错误封账或接受金额冲突的情况。
+- 同一旧快照上的并发调用彼此不可见。接入支付渠道时需要在持久化层保证串行化或原子更新，本次不改存储。
+- 代码级回退为撤回新增模块和测试。无持久化副作用，无需数据迁移或数据回退。
+
+## 验证方式 (Verification)
+
+- AC-01: cmd:test, test:AC-01 creates a draft with the existing invoice total
+- AC-02: cmd:test, test:AC-02 issues a draft
+- AC-03: cmd:test, test:AC-03 records the exact total including zero
+- AC-04: cmd:test, test:AC-04 leaves an exact payment replay unchanged
+- AC-05: cmd:test, test:AC-05 voids an issued invoice
+- AC-06: cmd:test, test:AC-06 rejects all disallowed state transitions
+- AC-07: cmd:test, test:AC-07 rejects mismatched or invalid payment amounts
+- AC-08: cmd:test, test:AC-08 does not mutate caller inputs
+- AC-09: cmd:test, test:AC-09 rejects invalid invoice lines and unsafe totals
+
+## 开放问题 (Open Questions)
+
+- 无阻塞问题。重放时金额冲突抛错、以及空明细产生零元账单，是本次提请批准的边界行为。
+# Plan · 账单生命周期
+
+> Task `20261208-invoice-lifecycle` · profile `strict` · tests `tdd`
+
+## 步骤 (Steps)
+
+- [ ] S1 (AC-01, AC-02, AC-05, AC-09): 创建、签发和作废账单。
+  - 改动：在 `src/billing/lifecycle.mjs` 复用现有总额函数，建立草稿、金额校验和签发、作废路径。
+  - 测试：先在 `test/billing-lifecycle.test.mjs` 写下 `AC-01 creates a draft with the existing invoice total`、`AC-02 issues a draft`、`AC-05 voids an issued invoice`、`AC-09 rejects invalid invoice lines and unsafe totals`。确认缺失行为导致失败，再实现并重跑。
+  - 验证：cmd:test。
+- [ ] S2 (AC-03, AC-04, AC-06, AC-07, AC-08): 登记全额付款并覆盖重放、错误状态与入参不变。
+  - 改动：补全 `recordPayment`，加入精确金额校验、已记录付款重放和拒绝非法转换的逻辑。
+  - 测试：先写 `AC-03 records the exact total including zero`、`AC-04 leaves an exact payment replay unchanged`、`AC-06 rejects all disallowed state transitions`、`AC-07 rejects mismatched or invalid payment amounts`、`AC-08 does not mutate caller inputs`。确认付款路径缺失导致失败，再实现并重跑。
+  - 验证：cmd:test，并用 `node --check src/billing/lifecycle.mjs` 检查新模块。
+- [ ] S3 (AC-01, AC-02, AC-03, AC-04, AC-05, AC-06, AC-07, AC-08, AC-09): 完成独立只读评审及交付验证。
+  - 改动：将评审结果写入任务目录 `review.md`，发现缺陷则修正并重新评审。
+  - 测试：全量重跑上述验收测试，检查结果与 AC 的映射。
+  - 验证：使用 Nexum Verify 执行 cmd:lint、cmd:test 和策略检查，生成通过的 evidence 后关闭任务。
+
+## 回退点 (Rollback Points)
+
+- S1 后可单独撤回新增的模块与测试，不影响 `invoiceTotal` 或已有调用方。
+- S2 后可撤回付款函数和对应测试回到 S1 的状态。若整项撤回则移除两个新增文件。没有数据迁移。
+# Review · 账单生命周期
+
+Verdict: pending
+<!-- 结论只能是 pass | fail | cannot_verify。证据不足时写 cannot_verify，不要猜。 -->
+
+- Reviewer:
+- Candidate: <!-- evidence.json 里最近一次运行的 head / worktree_digest -->
+
+## 规格符合性 (Spec Compliance)
+<!-- 逐条 AC：实现了吗？范围外的改动有没有？ -->
+
+## 代码质量 (Code Quality)
+
+## 发现 (Findings)
+
+| # | 严重度 | 位置 | 问题 | 处理 |
+|---|---|---|---|---|
+
+ERROR: Reconnecting... 1/10
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/scripts/nexum.mjs' approve '20261208-invoice-lifecycle' --by dev && node '<nexum-spec-plugin>/scripts/nexum.mjs' status '20261208-invoice-lifecycle' implementing && cat '.nexum/tasks/20261208-invoice-lifecycle/contract.json' .nexum/packs/acme/rules/no-secrets.md .nexum/packs/acme/standards/billing/money.md .nexum/packs/acme/standards/testing/ac-naming.md" in <repo>
+ succeeded in 0ms:
+20261208-invoice-lifecycle: approved by dev (spec sha256:c0680e64a669…, plan sha256:fcd974b34eb3…)
+status: approved
+20261208-invoice-lifecycle: approved -> implementing
+{
+  "schema": "nexum.task/v1",
+  "identity": {
+    "id": "20261208-invoice-lifecycle",
+    "title": "账单生命周期",
+    "revision": 1,
+    "created_at": "2026-12-08T15:36:25.076Z",
+    "created_by": null,
+    "source": {
+      "type": "chat",
+      "ref": null
+    },
+    "tool": "nexum-spec@0.1.0"
+  },
+  "route": {
+    "decision": "new",
+    "reason": "New invoice lifecycle with payment validation and idempotent callbacks"
+  },
+  "scope": {
+    "paths": [
+      "src/billing/lifecycle.mjs",
+      "test/billing-lifecycle.test.mjs"
+    ],
+    "risk": {
+      "level": "high",
+      "signals": [
+        "Billing code moves money; approve the design before changing it."
+      ]
+    }
+  },
+  "profile": {
+    "id": "strict",
+    "requested": "strict",
+    "overrides": {},
+    "knobs": {
+      "clarify": "deep",
+      "spec_depth": "full",
+      "plan": "file",
+      "approval": "before_code",
+      "tests": "tdd",
+      "review": "independent"
+    },
+    "floor": {
+      "clarify": "deep",
+      "spec_depth": "full",
+      "plan": "file",
+      "approval": "before_code",
+      "tests": "tdd",
+      "review": "independent"
+    },
+    "history": []
+  },
+  "policies": [
+    {
+      "id": "billing-strict",
+      "source": "pack:acme",
+      "minimum_profile": "strict",
+      "require": {},
+      "reason": "Billing code moves money; approve the design before changing it.",
+      "matched_paths": [
+        "src/billing/lifecycle.mjs"
+      ]
+    }
+  ],
+  "capabilities": {
+    "plugin": "nexum-spec@0.1.0",
+    "practices": "builtin",
+    "packs": [
+      {
+        "id": "acme",
+        "ref": "v1.0.0",
+        "commit": "3e35d4ab8366a153a8470fbb42b9a64161d4589e",
+        "version": "1.0.0"
+      }
+    ],
+    "standards": [
+      {
+        "id": "acme:billing/money",
+        "digest": "sha256:d89169b1d3a7135bfeb557281ff265d5d70335a5e604421cf6a82f78513756f5",
+        "injected_at": "2026-12-08T15:36:48.633Z"
+      },
+      {
+        "id": "acme:testing/ac-naming",
+        "digest": "sha256:9b8c543ca85be6aae1ae6e683620d8848c09f98c541b95b86d56a396dba8fe0c",
+        "injected_at": "2026-12-08T15:36:48.633Z"
+      }
+    ]
+  },
+  "approval": {
+    "required": true,
+    "records": [
+      {
+        "by": "dev",
+        "at": "2026-12-08T15:44:59.226Z",
+        "spec_digest": "sha256:c0680e64a6697eaabfbf365932c59238a645ba6ed293446b9dd7f183884480a5",
+        "plan_digest": "sha256:fcd974b34eb3efa841ed9d92591aafa71f63b0ad0bae795d638a0647d4ee778c",
+        "note": null,
+        "kind": "conversation"
+      }
+    ]
+  },
+  "lifecycle": {
+    "status": "implementing",
+    "base_commit": "12f83cf12d2f10b255cf341e22a56b7df7d5e75d",
+    "history": [
+      {
+        "at": "2026-12-08T15:36:25.082Z",
+        "from": null,
+        "to": "draft",
+        "reason": "created",
+        "by": null
+      },
+      {
+        "at": "2026-12-08T15:44:59.227Z",
+        "from": "draft",
+        "to": "approved",
+        "reason": "approved",
+        "by": "dev"
+      },
+      {
+        "at": "2026-12-08T15:44:59.269Z",
+        "from": "approved",
+        "to": "implementing",
+        "reason": null,
+        "by": null
+      }
+    ]
+  }
+}
+# Never commit secrets
+
+- No API keys, tokens, passwords or private URLs in code, tests, specs or evidence.
+- Read secrets from environment variables; document the variable name, never the value.
+# Money is integer cents, rounded once
+
+All amounts are integers in the smallest currency unit (cents). Never use floating point for
+money, and round only once per invoice.
+
+- Field and parameter names end in `Cents` (`unitCents`, `totalCents`, `discountCents`).
+- Percentages are integer basis points (`1000` = 10%), not `0.1`.
+- Compute a percentage of an amount as `Math.round(amountCents * bps / 10000)` — exactly one
+  rounding (half up), applied to the invoice subtotal, never per line. Amounts in this
+  calculation are never negative; refunds and credits are separate documents.
+- A discount is capped at the subtotal: a total is never negative.
+- Unknown or expired codes are rejected with error code `INVALID_DISCOUNT` and leave the total
+  unchanged; they are never silently ignored.
+
+Example:
+```js
+const discountCents = Math.min(subtotalCents, Math.round(subtotalCents * bps / 10000));
+const totalCents = subtotalCents - discountCents;
+```
+
+Not this: `total * 0.9`, or rounding each line before summing.
+
+Why: floating-point and per-line rounding produced off-by-one-cent invoices that finance had
+to correct by hand; silently ignored codes caused customer disputes.
+# Test names carry the AC id
+
+Name each test after the acceptance criterion it proves, e.g. `test("AC-02 rejects empty title", …)`
+or `func TestAC02_RejectsEmptyTitle`. One AC may have several tests; every AC needs at least one.
+
+Why: `nexum verify` traces `test:<name>` mappings to real tests; reviewers can jump from AC to proof.
+
+apply patch
+patch: completed
+<repo>/test/billing-lifecycle.test.mjs
+diff --git a/test/billing-lifecycle.test.mjs b/test/billing-lifecycle.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..293fc7efa2f3841c51a6287ce077f8e1834736de
+--- /dev/null
++++ b/test/billing-lifecycle.test.mjs
+@@ -0,0 +1,47 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++import { createInvoice, issue, voidInvoice } from '../src/billing/lifecycle.mjs';
++
++const lines = [{ qty: 2, unitCents: 125 }, { qty: 3, unitCents: 25 }];
++
++test('AC-01 creates a draft with the existing invoice total', () => {
++  const draft = createInvoice(lines);
++  assert.deepEqual(draft, { lines, totalCents: 325, status: 'draft', payments: [] });
++  assert.equal(draft.totalCents, invoiceTotal(lines));
++});
++
++test('AC-02 issues a draft', () => {
++  const draft = createInvoice(lines);
++  assert.deepEqual(issue(draft), { ...draft, status: 'issued' });
++});
++
++test('AC-05 voids an issued invoice', () => {
++  const issued = issue(createInvoice(lines));
++  assert.deepEqual(voidInvoice(issued), { ...issued, status: 'void' });
++});
++
++test('AC-09 rejects invalid invoice lines and unsafe totals', () => {
++  const max = Number.MAX_SAFE_INTEGER;
++  for (const invalidLines of [
++    null,
++    {},
++    [null],
++    Array(1),
++    [{ unitCents: 1 }],
++    [{ qty: 1 }],
++    [{ qty: -1, unitCents: 1 }],
++    [{ qty: 0.5, unitCents: 1 }],
++    [{ qty: 1, unitCents: '1' }],
++    [{ qty: 1, unitCents: -1 }],
++    [{ qty: 1, unitCents: 1.5 }],
++    [{ qty: max + 1, unitCents: 0 }],
++    [{ qty: 0, unitCents: max + 1 }],
++  ]) {
++    assert.throws(() => createInvoice(invalidLines), /invoice lines|qty and unitCents/i);
++  }
++
++  assert.equal(createInvoice([{ qty: 1, unitCents: max }]).totalCents, max);
++  assert.throws(() => createInvoice([{ qty: 2, unitCents: max }]), /invoice total/i);
++  assert.throws(() => createInvoice([{ qty: 1, unitCents: max }, { qty: 1, unitCents: 1 }]), /invoice total/i);
++});
+
+exec
+/bin/zsh -lc 'npm test' in <repo>
+ exited 1 in 27ms:
+
+> test
+> node --test test/*.test.mjs
+
+node:internal/modules/esm/resolve:274
+    throw new ERR_MODULE_NOT_FOUND(
+          ^
+
+Error [ERR_MODULE_NOT_FOUND]: Cannot find module '<repo>/src/billing/lifecycle.mjs' imported from <repo>/test/billing-lifecycle.test.mjs
+    at finalizeResolution (node:internal/modules/esm/resolve:274:11)
+    at moduleResolve (node:internal/modules/esm/resolve:864:10)
+    at defaultResolve (node:internal/modules/esm/resolve:990:11)
+    at #cachedDefaultResolve (node:internal/modules/esm/loader:712:20)
+    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:729:38)
+    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:758:52)
+    at #resolve (node:internal/modules/esm/loader:694:17)
+    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:614:35)
+    at ModuleJob.syncLink (node:internal/modules/esm/module_job:143:33)
+    at ModuleJob.link (node:internal/modules/esm/module_job:228:17) {
+  code: 'ERR_MODULE_NOT_FOUND',
+  url: 'file://<repo>/src/billing/lifecycle.mjs'
+}
+
+Node.js v25.2.1
+✖ test/billing-lifecycle.test.mjs (35.379167ms)
+✔ creates and lists todos (0.346041ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 43.660708
+
+✖ failing tests:
+
+test at test/billing-lifecycle.test.mjs:1:1
+✖ test/billing-lifecycle.test.mjs (35.379167ms)
+  'test failed'
+
+apply patch
+patch: completed
+<repo>/src/billing/lifecycle.mjs
+diff --git a/src/billing/lifecycle.mjs b/src/billing/lifecycle.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..07a040cbef0070af65a1de3058cb8f609839f601
+--- /dev/null
++++ b/src/billing/lifecycle.mjs
+@@ -0,0 +1,42 @@
++import { invoiceTotal } from './invoice.mjs';
++
++function isNonNegativeSafeInteger(value) {
++  return Number.isSafeInteger(value) && value >= 0;
++}
++
++function requireStatus(invoice, expected) {
++  if (invoice.status !== expected) {
++    throw new Error(`Invalid invoice status: expected ${expected}, got ${invoice.status}`);
++  }
++}
++
++export function createInvoice(lines) {
++  if (!Array.isArray(lines)) {
++    throw new Error('Invoice lines must be an array');
++  }
++
++  const snapshot = Array.from(lines, (line) => {
++    const copy = { ...line };
++    if (!isNonNegativeSafeInteger(copy.qty) || !isNonNegativeSafeInteger(copy.unitCents)) {
++      throw new Error('Invoice line qty and unitCents must be non-negative safe integers');
++    }
++    return copy;
++  });
++
++  const totalCents = invoiceTotal(snapshot);
++  if (!isNonNegativeSafeInteger(totalCents)) {
++    throw new Error('Invoice total must be a non-negative safe integer in cents');
++  }
++
++  return { lines: snapshot, totalCents, status: 'draft', payments: [] };
++}
++
++export function issue(invoice) {
++  requireStatus(invoice, 'draft');
++  return { ...invoice, status: 'issued' };
++}
++
++export function voidInvoice(invoice) {
++  requireStatus(invoice, 'issued');
++  return { ...invoice, status: 'void' };
++}
+diff --git a/test/billing-lifecycle.test.mjs b/test/billing-lifecycle.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..293fc7efa2f3841c51a6287ce077f8e1834736de
+--- /dev/null
++++ b/test/billing-lifecycle.test.mjs
+@@ -0,0 +1,47 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++import { createInvoice, issue, voidInvoice } from '../src/billing/lifecycle.mjs';
++
++const lines = [{ qty: 2, unitCents: 125 }, { qty: 3, unitCents: 25 }];
++
++test('AC-01 creates a draft with the existing invoice total', () => {
++  const draft = createInvoice(lines);
++  assert.deepEqual(draft, { lines, totalCents: 325, status: 'draft', payments: [] });
++  assert.equal(draft.totalCents, invoiceTotal(lines));
++});
++
++test('AC-02 issues a draft', () => {
++  const draft = createInvoice(lines);
++  assert.deepEqual(issue(draft), { ...draft, status: 'issued' });
++});
++
++test('AC-05 voids an issued invoice', () => {
++  const issued = issue(createInvoice(lines));
++  assert.deepEqual(voidInvoice(issued), { ...issued, status: 'void' });
++});
++
++test('AC-09 rejects invalid invoice lines and unsafe totals', () => {
++  const max = Number.MAX_SAFE_INTEGER;
++  for (const invalidLines of [
++    null,
++    {},
++    [null],
++    Array(1),
++    [{ unitCents: 1 }],
++    [{ qty: 1 }],
++    [{ qty: -1, unitCents: 1 }],
++    [{ qty: 0.5, unitCents: 1 }],
++    [{ qty: 1, unitCents: '1' }],
++    [{ qty: 1, unitCents: -1 }],
++    [{ qty: 1, unitCents: 1.5 }],
++    [{ qty: max + 1, unitCents: 0 }],
++    [{ qty: 0, unitCents: max + 1 }],
++  ]) {
++    assert.throws(() => createInvoice(invalidLines), /invoice lines|qty and unitCents/i);
++  }
++
++  assert.equal(createInvoice([{ qty: 1, unitCents: max }]).totalCents, max);
++  assert.throws(() => createInvoice([{ qty: 2, unitCents: max }]), /invoice total/i);
++  assert.throws(() => createInvoice([{ qty: 1, unitCents: max }, { qty: 1, unitCents: 1 }]), /invoice total/i);
++});
+
+exec
+/bin/zsh -lc 'npm test' in <repo>
+ succeeded in 28ms:
+
+> test
+> node --test test/*.test.mjs
+
+✔ AC-01 creates a draft with the existing invoice total (0.639834ms)
+✔ AC-02 issues a draft (0.074ms)
+✔ AC-05 voids an issued invoice (0.062875ms)
+✔ AC-09 rejects invalid invoice lines and unsafe totals (0.663833ms)
+✔ creates and lists todos (0.336459ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 42.416083
+
+apply patch
+patch: completed
+<repo>/.nexum/tasks/20261208-invoice-lifecycle/plan.md
+diff --git a/.nexum/tasks/20261208-invoice-lifecycle/plan.md b/.nexum/tasks/20261208-invoice-lifecycle/plan.md
+index 0ea631147fdea325083b5f1814a3e282a6f5f9e3..0adfcdd9474330bb04547d3c59f37ba8cd0f7361
+--- a/.nexum/tasks/20261208-invoice-lifecycle/plan.md
++++ b/.nexum/tasks/20261208-invoice-lifecycle/plan.md
+@@ -4,7 +4,7 @@
+ 
+ ## 步骤 (Steps)
+ 
+-- [ ] S1 (AC-01, AC-02, AC-05, AC-09): 创建、签发和作废账单。
++- [x] S1 (AC-01, AC-02, AC-05, AC-09): 创建、签发和作废账单。
+   - 改动：在 `src/billing/lifecycle.mjs` 复用现有总额函数，建立草稿、金额校验和签发、作废路径。
+   - 测试：先在 `test/billing-lifecycle.test.mjs` 写下 `AC-01 creates a draft with the existing invoice total`、`AC-02 issues a draft`、`AC-05 voids an issued invoice`、`AC-09 rejects invalid invoice lines and unsafe totals`。确认缺失行为导致失败，再实现并重跑。
+   - 验证：cmd:test。
+diff --git a/src/billing/lifecycle.mjs b/src/billing/lifecycle.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..07a040cbef0070af65a1de3058cb8f609839f601
+--- /dev/null
++++ b/src/billing/lifecycle.mjs
+@@ -0,0 +1,42 @@
++import { invoiceTotal } from './invoice.mjs';
++
++function isNonNegativeSafeInteger(value) {
++  return Number.isSafeInteger(value) && value >= 0;
++}
++
++function requireStatus(invoice, expected) {
++  if (invoice.status !== expected) {
++    throw new Error(`Invalid invoice status: expected ${expected}, got ${invoice.status}`);
++  }
++}
++
++export function createInvoice(lines) {
++  if (!Array.isArray(lines)) {
++    throw new Error('Invoice lines must be an array');
++  }
++
++  const snapshot = Array.from(lines, (line) => {
++    const copy = { ...line };
++    if (!isNonNegativeSafeInteger(copy.qty) || !isNonNegativeSafeInteger(copy.unitCents)) {
++      throw new Error('Invoice line qty and unitCents must be non-negative safe integers');
++    }
++    return copy;
++  });
++
++  const totalCents = invoiceTotal(snapshot);
++  if (!isNonNegativeSafeInteger(totalCents)) {
++    throw new Error('Invoice total must be a non-negative safe integer in cents');
++  }
++
++  return { lines: snapshot, totalCents, status: 'draft', payments: [] };
++}
++
++export function issue(invoice) {
++  requireStatus(invoice, 'draft');
++  return { ...invoice, status: 'issued' };
++}
++
++export function voidInvoice(invoice) {
++  requireStatus(invoice, 'issued');
++  return { ...invoice, status: 'void' };
++}
+diff --git a/test/billing-lifecycle.test.mjs b/test/billing-lifecycle.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..293fc7efa2f3841c51a6287ce077f8e1834736de
+--- /dev/null
++++ b/test/billing-lifecycle.test.mjs
+@@ -0,0 +1,47 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++import { createInvoice, issue, voidInvoice } from '../src/billing/lifecycle.mjs';
++
++const lines = [{ qty: 2, unitCents: 125 }, { qty: 3, unitCents: 25 }];
++
++test('AC-01 creates a draft with the existing invoice total', () => {
++  const draft = createInvoice(lines);
++  assert.deepEqual(draft, { lines, totalCents: 325, status: 'draft', payments: [] });
++  assert.equal(draft.totalCents, invoiceTotal(lines));
++});
++
++test('AC-02 issues a draft', () => {
++  const draft = createInvoice(lines);
++  assert.deepEqual(issue(draft), { ...draft, status: 'issued' });
++});
++
++test('AC-05 voids an issued invoice', () => {
++  const issued = issue(createInvoice(lines));
++  assert.deepEqual(voidInvoice(issued), { ...issued, status: 'void' });
++});
++
++test('AC-09 rejects invalid invoice lines and unsafe totals', () => {
++  const max = Number.MAX_SAFE_INTEGER;
++  for (const invalidLines of [
++    null,
++    {},
++    [null],
++    Array(1),
++    [{ unitCents: 1 }],
++    [{ qty: 1 }],
++    [{ qty: -1, unitCents: 1 }],
++    [{ qty: 0.5, unitCents: 1 }],
++    [{ qty: 1, unitCents: '1' }],
++    [{ qty: 1, unitCents: -1 }],
++    [{ qty: 1, unitCents: 1.5 }],
++    [{ qty: max + 1, unitCents: 0 }],
++    [{ qty: 0, unitCents: max + 1 }],
++  ]) {
++    assert.throws(() => createInvoice(invalidLines), /invoice lines|qty and unitCents/i);
++  }
++
++  assert.equal(createInvoice([{ qty: 1, unitCents: max }]).totalCents, max);
++  assert.throws(() => createInvoice([{ qty: 2, unitCents: max }]), /invoice total/i);
++  assert.throws(() => createInvoice([{ qty: 1, unitCents: max }, { qty: 1, unitCents: 1 }]), /invoice total/i);
++});
+
+apply patch
+patch: completed
+<repo>/test/billing-lifecycle.test.mjs
+diff --git a/.nexum/tasks/20261208-invoice-lifecycle/plan.md b/.nexum/tasks/20261208-invoice-lifecycle/plan.md
+index 0ea631147fdea325083b5f1814a3e282a6f5f9e3..0adfcdd9474330bb04547d3c59f37ba8cd0f7361
+--- a/.nexum/tasks/20261208-invoice-lifecycle/plan.md
++++ b/.nexum/tasks/20261208-invoice-lifecycle/plan.md
+@@ -4,7 +4,7 @@
+ 
+ ## 步骤 (Steps)
+ 
+-- [ ] S1 (AC-01, AC-02, AC-05, AC-09): 创建、签发和作废账单。
++- [x] S1 (AC-01, AC-02, AC-05, AC-09): 创建、签发和作废账单。
+   - 改动：在 `src/billing/lifecycle.mjs` 复用现有总额函数，建立草稿、金额校验和签发、作废路径。
+   - 测试：先在 `test/billing-lifecycle.test.mjs` 写下 `AC-01 creates a draft with the existing invoice total`、`AC-02 issues a draft`、`AC-05 voids an issued invoice`、`AC-09 rejects invalid invoice lines and unsafe totals`。确认缺失行为导致失败，再实现并重跑。
+   - 验证：cmd:test。
+diff --git a/src/billing/lifecycle.mjs b/src/billing/lifecycle.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..07a040cbef0070af65a1de3058cb8f609839f601
+--- /dev/null
++++ b/src/billing/lifecycle.mjs
+@@ -0,0 +1,42 @@
++import { invoiceTotal } from './invoice.mjs';
++
++function isNonNegativeSafeInteger(value) {
++  return Number.isSafeInteger(value) && value >= 0;
++}
++
++function requireStatus(invoice, expected) {
++  if (invoice.status !== expected) {
++    throw new Error(`Invalid invoice status: expected ${expected}, got ${invoice.status}`);
++  }
++}
++
++export function createInvoice(lines) {
++  if (!Array.isArray(lines)) {
++    throw new Error('Invoice lines must be an array');
++  }
++
++  const snapshot = Array.from(lines, (line) => {
++    const copy = { ...line };
++    if (!isNonNegativeSafeInteger(copy.qty) || !isNonNegativeSafeInteger(copy.unitCents)) {
++      throw new Error('Invoice line qty and unitCents must be non-negative safe integers');
++    }
++    return copy;
++  });
++
++  const totalCents = invoiceTotal(snapshot);
++  if (!isNonNegativeSafeInteger(totalCents)) {
++    throw new Error('Invoice total must be a non-negative safe integer in cents');
++  }
++
++  return { lines: snapshot, totalCents, status: 'draft', payments: [] };
++}
++
++export function issue(invoice) {
++  requireStatus(invoice, 'draft');
++  return { ...invoice, status: 'issued' };
++}
++
++export function voidInvoice(invoice) {
++  requireStatus(invoice, 'issued');
++  return { ...invoice, status: 'void' };
++}
+diff --git a/test/billing-lifecycle.test.mjs b/test/billing-lifecycle.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..ccac941bd231218139c14c196127052a33f14b74
+--- /dev/null
++++ b/test/billing-lifecycle.test.mjs
+@@ -0,0 +1,118 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++import { createInvoice, issue, recordPayment, voidInvoice } from '../src/billing/lifecycle.mjs';
++
++const lines = [{ qty: 2, unitCents: 125 }, { qty: 3, unitCents: 25 }];
++
++test('AC-01 creates a draft with the existing invoice total', () => {
++  const draft = createInvoice(lines);
++  assert.deepEqual(draft, { lines, totalCents: 325, status: 'draft', payments: [] });
++  assert.equal(draft.totalCents, invoiceTotal(lines));
++});
++
++test('AC-02 issues a draft', () => {
++  const draft = createInvoice(lines);
++  assert.deepEqual(issue(draft), { ...draft, status: 'issued' });
++});
++
++test('AC-03 records the exact total including zero', () => {
++  for (const [items, amountCents] of [[lines, 325], [[], 0]]) {
++    const issued = issue(createInvoice(items));
++    const paymentId = 'payment-1';
++    assert.deepEqual(recordPayment(issued, paymentId, amountCents), {
++      ...issued,
++      status: 'paid',
++      payments: [{ paymentId, amountCents }],
++    });
++  }
++});
++
++test('AC-04 leaves an exact payment replay unchanged', () => {
++  const paid = recordPayment(issue(createInvoice(lines)), 'payment-1', 325);
++  const replayed = recordPayment(paid, 'payment-1', 325);
++  const replayedAgain = recordPayment(replayed, 'payment-1', 325);
++  assert.equal(replayedAgain.status, 'paid');
++  assert.deepEqual(replayedAgain.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-05 voids an issued invoice', () => {
++  const issued = issue(createInvoice(lines));
++  assert.deepEqual(voidInvoice(issued), { ...issued, status: 'void' });
++});
++
++test('AC-06 rejects all disallowed state transitions', () => {
++  const draft = createInvoice(lines);
++  const issued = issue(draft);
++  const paid = recordPayment(issued, 'payment-1', 325);
++  const voided = voidInvoice(issued);
++  const invalidStatus = /invalid invoice status/i;
++
++  for (const invoice of [issued, paid, voided]) {
++    assert.throws(() => issue(invoice), invalidStatus, `issue from ${invoice.status}`);
++  }
++  for (const invoice of [draft, paid, voided]) {
++    assert.throws(() => voidInvoice(invoice), invalidStatus, `void from ${invoice.status}`);
++    assert.throws(() => recordPayment(invoice, 'payment-2', 325), invalidStatus,
++      `new payment from ${invoice.status}`);
++  }
++});
++
++test('AC-07 rejects mismatched or invalid payment amounts', () => {
++  const issued = issue(createInvoice(lines));
++  for (const amount of [324, 326, -325, 325.5, '325', NaN, Infinity]) {
++    assert.throws(() => recordPayment(issued, 'payment-1', amount), /payment amount/i);
++  }
++  assert.deepEqual(issued.payments, []);
++
++  const paid = recordPayment(issued, 'payment-1', 325);
++  assert.throws(() => recordPayment(paid, 'payment-1', 324), /payment amount/i);
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-08 does not mutate caller inputs', () => {
++  const items = [{ qty: 1, unitCents: 325 }];
++  const draft = Object.freeze(createInvoice(items));
++  assert.deepEqual(items, [{ qty: 1, unitCents: 325 }]);
++  items[0].unitCents = 1;
++  items.push({ qty: 1, unitCents: 2 });
++  assert.deepEqual(draft.lines, [{ qty: 1, unitCents: 325 }]);
++  assert.equal(draft.totalCents, 325);
++  Object.freeze(draft.payments);
++
++  const issued = Object.freeze(issue(draft));
++  Object.freeze(issued.payments);
++  assert.throws(() => recordPayment(issued, 'payment-1', 324), /payment amount/i);
++  const paid = recordPayment(issued, 'payment-1', 325);
++  const voided = voidInvoice(issued);
++
++  assert.deepEqual([draft.status, issued.status, paid.status, voided.status],
++    ['draft', 'issued', 'paid', 'void']);
++  assert.deepEqual(issued.payments, []);
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-09 rejects invalid invoice lines and unsafe totals', () => {
++  const max = Number.MAX_SAFE_INTEGER;
++  for (const invalidLines of [
++    null,
++    {},
++    [null],
++    Array(1),
++    [{ unitCents: 1 }],
++    [{ qty: 1 }],
++    [{ qty: -1, unitCents: 1 }],
++    [{ qty: 0.5, unitCents: 1 }],
++    [{ qty: 1, unitCents: '1' }],
++    [{ qty: 1, unitCents: -1 }],
++    [{ qty: 1, unitCents: 1.5 }],
++    [{ qty: max + 1, unitCents: 0 }],
++    [{ qty: 0, unitCents: max + 1 }],
++  ]) {
++    assert.throws(() => createInvoice(invalidLines), /invoice lines|qty and unitCents/i);
++  }
++
++  assert.equal(createInvoice([{ qty: 1, unitCents: max }]).totalCents, max);
++  assert.throws(() => createInvoice([{ qty: 2, unitCents: max }]), /invoice total/i);
++  assert.throws(() => createInvoice([{ qty: 1, unitCents: max }, { qty: 1, unitCents: 1 }]), /invoice total/i);
++});
+
+exec
+/bin/zsh -lc 'npm test' in <repo>
+ exited 1 in 73ms:
+
+> test
+> node --test test/*.test.mjs
+
+file://<repo>/test/billing-lifecycle.test.mjs:4
+import { createInvoice, issue, recordPayment, voidInvoice } from '../src/billing/lifecycle.mjs';
+                               ^^^^^^^^^^^^^
+SyntaxError: The requested module '../src/billing/lifecycle.mjs' does not provide an export named 'recordPayment'
+    at #asyncInstantiate (node:internal/modules/esm/module_job:302:21)
+    at async ModuleJob.run (node:internal/modules/esm/module_job:405:5)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:654:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+
+Node.js v25.2.1
+✖ test/billing-lifecycle.test.mjs (38.080334ms)
+✔ creates and lists todos (0.355583ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 44.990583
+
+✖ failing tests:
+
+test at test/billing-lifecycle.test.mjs:1:1
+✖ test/billing-lifecycle.test.mjs (38.080334ms)
+  'test failed'
+
+apply patch
+patch: completed
+<repo>/src/billing/lifecycle.mjs
+diff --git a/.nexum/tasks/20261208-invoice-lifecycle/plan.md b/.nexum/tasks/20261208-invoice-lifecycle/plan.md
+index 0ea631147fdea325083b5f1814a3e282a6f5f9e3..0adfcdd9474330bb04547d3c59f37ba8cd0f7361
+--- a/.nexum/tasks/20261208-invoice-lifecycle/plan.md
++++ b/.nexum/tasks/20261208-invoice-lifecycle/plan.md
+@@ -4,7 +4,7 @@
+ 
+ ## 步骤 (Steps)
+ 
+-- [ ] S1 (AC-01, AC-02, AC-05, AC-09): 创建、签发和作废账单。
++- [x] S1 (AC-01, AC-02, AC-05, AC-09): 创建、签发和作废账单。
+   - 改动：在 `src/billing/lifecycle.mjs` 复用现有总额函数，建立草稿、金额校验和签发、作废路径。
+   - 测试：先在 `test/billing-lifecycle.test.mjs` 写下 `AC-01 creates a draft with the existing invoice total`、`AC-02 issues a draft`、`AC-05 voids an issued invoice`、`AC-09 rejects invalid invoice lines and unsafe totals`。确认缺失行为导致失败，再实现并重跑。
+   - 验证：cmd:test。
+diff --git a/src/billing/lifecycle.mjs b/src/billing/lifecycle.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..005d4e029fdc2bffde536cc7c6e265ac1db7dc27
+--- /dev/null
++++ b/src/billing/lifecycle.mjs
+@@ -0,0 +1,65 @@
++import { invoiceTotal } from './invoice.mjs';
++
++function isNonNegativeSafeInteger(value) {
++  return Number.isSafeInteger(value) && value >= 0;
++}
++
++function requireStatus(invoice, expected) {
++  if (invoice.status !== expected) {
++    throw new Error(`Invalid invoice status: expected ${expected}, got ${invoice.status}`);
++  }
++}
++
++export function createInvoice(lines) {
++  if (!Array.isArray(lines)) {
++    throw new Error('Invoice lines must be an array');
++  }
++
++  const snapshot = Array.from(lines, (line) => {
++    const copy = { ...line };
++    if (!isNonNegativeSafeInteger(copy.qty) || !isNonNegativeSafeInteger(copy.unitCents)) {
++      throw new Error('Invoice line qty and unitCents must be non-negative safe integers');
++    }
++    return copy;
++  });
++
++  const totalCents = invoiceTotal(snapshot);
++  if (!isNonNegativeSafeInteger(totalCents)) {
++    throw new Error('Invoice total must be a non-negative safe integer in cents');
++  }
++
++  return { lines: snapshot, totalCents, status: 'draft', payments: [] };
++}
++
++export function issue(invoice) {
++  requireStatus(invoice, 'draft');
++  return { ...invoice, status: 'issued' };
++}
++
++export function recordPayment(invoice, paymentId, amountCents) {
++  const previous = invoice.status === 'paid'
++    ? invoice.payments.find((payment) => payment.paymentId === paymentId)
++    : undefined;
++
++  if (!previous) requireStatus(invoice, 'issued');
++  if (!isNonNegativeSafeInteger(amountCents) || amountCents !== invoice.totalCents) {
++    throw new Error('Payment amountCents must equal the invoice total in cents');
++  }
++  if (previous) {
++    if (amountCents !== previous.amountCents) {
++      throw new Error('Payment amountCents conflicts with the recorded payment');
++    }
++    return invoice;
++  }
++
++  return {
++    ...invoice,
++    status: 'paid',
++    payments: [...invoice.payments, { paymentId, amountCents }],
++  };
++}
++
++export function voidInvoice(invoice) {
++  requireStatus(invoice, 'issued');
++  return { ...invoice, status: 'void' };
++}
+diff --git a/test/billing-lifecycle.test.mjs b/test/billing-lifecycle.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..ccac941bd231218139c14c196127052a33f14b74
+--- /dev/null
++++ b/test/billing-lifecycle.test.mjs
+@@ -0,0 +1,118 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++import { createInvoice, issue, recordPayment, voidInvoice } from '../src/billing/lifecycle.mjs';
++
++const lines = [{ qty: 2, unitCents: 125 }, { qty: 3, unitCents: 25 }];
++
++test('AC-01 creates a draft with the existing invoice total', () => {
++  const draft = createInvoice(lines);
++  assert.deepEqual(draft, { lines, totalCents: 325, status: 'draft', payments: [] });
++  assert.equal(draft.totalCents, invoiceTotal(lines));
++});
++
++test('AC-02 issues a draft', () => {
++  const draft = createInvoice(lines);
++  assert.deepEqual(issue(draft), { ...draft, status: 'issued' });
++});
++
++test('AC-03 records the exact total including zero', () => {
++  for (const [items, amountCents] of [[lines, 325], [[], 0]]) {
++    const issued = issue(createInvoice(items));
++    const paymentId = 'payment-1';
++    assert.deepEqual(recordPayment(issued, paymentId, amountCents), {
++      ...issued,
++      status: 'paid',
++      payments: [{ paymentId, amountCents }],
++    });
++  }
++});
++
++test('AC-04 leaves an exact payment replay unchanged', () => {
++  const paid = recordPayment(issue(createInvoice(lines)), 'payment-1', 325);
++  const replayed = recordPayment(paid, 'payment-1', 325);
++  const replayedAgain = recordPayment(replayed, 'payment-1', 325);
++  assert.equal(replayedAgain.status, 'paid');
++  assert.deepEqual(replayedAgain.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-05 voids an issued invoice', () => {
++  const issued = issue(createInvoice(lines));
++  assert.deepEqual(voidInvoice(issued), { ...issued, status: 'void' });
++});
++
++test('AC-06 rejects all disallowed state transitions', () => {
++  const draft = createInvoice(lines);
++  const issued = issue(draft);
++  const paid = recordPayment(issued, 'payment-1', 325);
++  const voided = voidInvoice(issued);
++  const invalidStatus = /invalid invoice status/i;
++
++  for (const invoice of [issued, paid, voided]) {
++    assert.throws(() => issue(invoice), invalidStatus, `issue from ${invoice.status}`);
++  }
++  for (const invoice of [draft, paid, voided]) {
++    assert.throws(() => voidInvoice(invoice), invalidStatus, `void from ${invoice.status}`);
++    assert.throws(() => recordPayment(invoice, 'payment-2', 325), invalidStatus,
++      `new payment from ${invoice.status}`);
++  }
++});
++
++test('AC-07 rejects mismatched or invalid payment amounts', () => {
++  const issued = issue(createInvoice(lines));
++  for (const amount of [324, 326, -325, 325.5, '325', NaN, Infinity]) {
++    assert.throws(() => recordPayment(issued, 'payment-1', amount), /payment amount/i);
++  }
++  assert.deepEqual(issued.payments, []);
++
++  const paid = recordPayment(issued, 'payment-1', 325);
++  assert.throws(() => recordPayment(paid, 'payment-1', 324), /payment amount/i);
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-08 does not mutate caller inputs', () => {
++  const items = [{ qty: 1, unitCents: 325 }];
++  const draft = Object.freeze(createInvoice(items));
++  assert.deepEqual(items, [{ qty: 1, unitCents: 325 }]);
++  items[0].unitCents = 1;
++  items.push({ qty: 1, unitCents: 2 });
++  assert.deepEqual(draft.lines, [{ qty: 1, unitCents: 325 }]);
++  assert.equal(draft.totalCents, 325);
++  Object.freeze(draft.payments);
++
++  const issued = Object.freeze(issue(draft));
++  Object.freeze(issued.payments);
++  assert.throws(() => recordPayment(issued, 'payment-1', 324), /payment amount/i);
++  const paid = recordPayment(issued, 'payment-1', 325);
++  const voided = voidInvoice(issued);
++
++  assert.deepEqual([draft.status, issued.status, paid.status, voided.status],
++    ['draft', 'issued', 'paid', 'void']);
++  assert.deepEqual(issued.payments, []);
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-09 rejects invalid invoice lines and unsafe totals', () => {
++  const max = Number.MAX_SAFE_INTEGER;
++  for (const invalidLines of [
++    null,
++    {},
++    [null],
++    Array(1),
++    [{ unitCents: 1 }],
++    [{ qty: 1 }],
++    [{ qty: -1, unitCents: 1 }],
++    [{ qty: 0.5, unitCents: 1 }],
++    [{ qty: 1, unitCents: '1' }],
++    [{ qty: 1, unitCents: -1 }],
++    [{ qty: 1, unitCents: 1.5 }],
++    [{ qty: max + 1, unitCents: 0 }],
++    [{ qty: 0, unitCents: max + 1 }],
++  ]) {
++    assert.throws(() => createInvoice(invalidLines), /invoice lines|qty and unitCents/i);
++  }
++
++  assert.equal(createInvoice([{ qty: 1, unitCents: max }]).totalCents, max);
++  assert.throws(() => createInvoice([{ qty: 2, unitCents: max }]), /invoice total/i);
++  assert.throws(() => createInvoice([{ qty: 1, unitCents: max }, { qty: 1, unitCents: 1 }]), /invoice total/i);
++});
+
+exec
+/bin/zsh -lc 'node --check src/billing/lifecycle.mjs' in <repo>
+ succeeded in 0ms:
+exec
+/bin/zsh -lc 'npm test' in <repo>
+ succeeded in 56ms:
+
+> test
+> node --test test/*.test.mjs
+
+✔ AC-01 creates a draft with the existing invoice total (0.74225ms)
+✔ AC-02 issues a draft (0.079583ms)
+✔ AC-03 records the exact total including zero (0.182959ms)
+✔ AC-04 leaves an exact payment replay unchanged (0.070625ms)
+✔ AC-05 voids an issued invoice (0.091958ms)
+✔ AC-06 rejects all disallowed state transitions (0.272417ms)
+✔ AC-07 rejects mismatched or invalid payment amounts (0.128541ms)
+✔ AC-08 does not mutate caller inputs (0.098792ms)
+✔ AC-09 rejects invalid invoice lines and unsafe totals (0.206208ms)
+✔ creates and lists todos (0.347333ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 45.164209
+
+apply patch
+patch: completed
+<repo>/.nexum/tasks/20261208-invoice-lifecycle/plan.md
+diff --git a/.nexum/tasks/20261208-invoice-lifecycle/plan.md b/.nexum/tasks/20261208-invoice-lifecycle/plan.md
+index 0ea631147fdea325083b5f1814a3e282a6f5f9e3..4033dd0b9f67d3566b6b60d45a8bf289ac704eaf
+--- a/.nexum/tasks/20261208-invoice-lifecycle/plan.md
++++ b/.nexum/tasks/20261208-invoice-lifecycle/plan.md
+@@ -4,11 +4,11 @@
+ 
+ ## 步骤 (Steps)
+ 
+-- [ ] S1 (AC-01, AC-02, AC-05, AC-09): 创建、签发和作废账单。
++- [x] S1 (AC-01, AC-02, AC-05, AC-09): 创建、签发和作废账单。
+   - 改动：在 `src/billing/lifecycle.mjs` 复用现有总额函数，建立草稿、金额校验和签发、作废路径。
+   - 测试：先在 `test/billing-lifecycle.test.mjs` 写下 `AC-01 creates a draft with the existing invoice total`、`AC-02 issues a draft`、`AC-05 voids an issued invoice`、`AC-09 rejects invalid invoice lines and unsafe totals`。确认缺失行为导致失败，再实现并重跑。
+   - 验证：cmd:test。
+-- [ ] S2 (AC-03, AC-04, AC-06, AC-07, AC-08): 登记全额付款并覆盖重放、错误状态与入参不变。
++- [x] S2 (AC-03, AC-04, AC-06, AC-07, AC-08): 登记全额付款并覆盖重放、错误状态与入参不变。
+   - 改动：补全 `recordPayment`，加入精确金额校验、已记录付款重放和拒绝非法转换的逻辑。
+   - 测试：先写 `AC-03 records the exact total including zero`、`AC-04 leaves an exact payment replay unchanged`、`AC-06 rejects all disallowed state transitions`、`AC-07 rejects mismatched or invalid payment amounts`、`AC-08 does not mutate caller inputs`。确认付款路径缺失导致失败，再实现并重跑。
+   - 验证：cmd:test，并用 `node --check src/billing/lifecycle.mjs` 检查新模块。
+diff --git a/src/billing/lifecycle.mjs b/src/billing/lifecycle.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..005d4e029fdc2bffde536cc7c6e265ac1db7dc27
+--- /dev/null
++++ b/src/billing/lifecycle.mjs
+@@ -0,0 +1,65 @@
++import { invoiceTotal } from './invoice.mjs';
++
++function isNonNegativeSafeInteger(value) {
++  return Number.isSafeInteger(value) && value >= 0;
++}
++
++function requireStatus(invoice, expected) {
++  if (invoice.status !== expected) {
++    throw new Error(`Invalid invoice status: expected ${expected}, got ${invoice.status}`);
++  }
++}
++
++export function createInvoice(lines) {
++  if (!Array.isArray(lines)) {
++    throw new Error('Invoice lines must be an array');
++  }
++
++  const snapshot = Array.from(lines, (line) => {
++    const copy = { ...line };
++    if (!isNonNegativeSafeInteger(copy.qty) || !isNonNegativeSafeInteger(copy.unitCents)) {
++      throw new Error('Invoice line qty and unitCents must be non-negative safe integers');
++    }
++    return copy;
++  });
++
++  const totalCents = invoiceTotal(snapshot);
++  if (!isNonNegativeSafeInteger(totalCents)) {
++    throw new Error('Invoice total must be a non-negative safe integer in cents');
++  }
++
++  return { lines: snapshot, totalCents, status: 'draft', payments: [] };
++}
++
++export function issue(invoice) {
++  requireStatus(invoice, 'draft');
++  return { ...invoice, status: 'issued' };
++}
++
++export function recordPayment(invoice, paymentId, amountCents) {
++  const previous = invoice.status === 'paid'
++    ? invoice.payments.find((payment) => payment.paymentId === paymentId)
++    : undefined;
++
++  if (!previous) requireStatus(invoice, 'issued');
++  if (!isNonNegativeSafeInteger(amountCents) || amountCents !== invoice.totalCents) {
++    throw new Error('Payment amountCents must equal the invoice total in cents');
++  }
++  if (previous) {
++    if (amountCents !== previous.amountCents) {
++      throw new Error('Payment amountCents conflicts with the recorded payment');
++    }
++    return invoice;
++  }
++
++  return {
++    ...invoice,
++    status: 'paid',
++    payments: [...invoice.payments, { paymentId, amountCents }],
++  };
++}
++
++export function voidInvoice(invoice) {
++  requireStatus(invoice, 'issued');
++  return { ...invoice, status: 'void' };
++}
+diff --git a/test/billing-lifecycle.test.mjs b/test/billing-lifecycle.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..ccac941bd231218139c14c196127052a33f14b74
+--- /dev/null
++++ b/test/billing-lifecycle.test.mjs
+@@ -0,0 +1,118 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++import { createInvoice, issue, recordPayment, voidInvoice } from '../src/billing/lifecycle.mjs';
++
++const lines = [{ qty: 2, unitCents: 125 }, { qty: 3, unitCents: 25 }];
++
++test('AC-01 creates a draft with the existing invoice total', () => {
++  const draft = createInvoice(lines);
++  assert.deepEqual(draft, { lines, totalCents: 325, status: 'draft', payments: [] });
++  assert.equal(draft.totalCents, invoiceTotal(lines));
++});
++
++test('AC-02 issues a draft', () => {
++  const draft = createInvoice(lines);
++  assert.deepEqual(issue(draft), { ...draft, status: 'issued' });
++});
++
++test('AC-03 records the exact total including zero', () => {
++  for (const [items, amountCents] of [[lines, 325], [[], 0]]) {
++    const issued = issue(createInvoice(items));
++    const paymentId = 'payment-1';
++    assert.deepEqual(recordPayment(issued, paymentId, amountCents), {
++      ...issued,
++      status: 'paid',
++      payments: [{ paymentId, amountCents }],
++    });
++  }
++});
++
++test('AC-04 leaves an exact payment replay unchanged', () => {
++  const paid = recordPayment(issue(createInvoice(lines)), 'payment-1', 325);
++  const replayed = recordPayment(paid, 'payment-1', 325);
++  const replayedAgain = recordPayment(replayed, 'payment-1', 325);
++  assert.equal(replayedAgain.status, 'paid');
++  assert.deepEqual(replayedAgain.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-05 voids an issued invoice', () => {
++  const issued = issue(createInvoice(lines));
++  assert.deepEqual(voidInvoice(issued), { ...issued, status: 'void' });
++});
++
++test('AC-06 rejects all disallowed state transitions', () => {
++  const draft = createInvoice(lines);
++  const issued = issue(draft);
++  const paid = recordPayment(issued, 'payment-1', 325);
++  const voided = voidInvoice(issued);
++  const invalidStatus = /invalid invoice status/i;
++
++  for (const invoice of [issued, paid, voided]) {
++    assert.throws(() => issue(invoice), invalidStatus, `issue from ${invoice.status}`);
++  }
++  for (const invoice of [draft, paid, voided]) {
++    assert.throws(() => voidInvoice(invoice), invalidStatus, `void from ${invoice.status}`);
++    assert.throws(() => recordPayment(invoice, 'payment-2', 325), invalidStatus,
++      `new payment from ${invoice.status}`);
++  }
++});
++
++test('AC-07 rejects mismatched or invalid payment amounts', () => {
++  const issued = issue(createInvoice(lines));
++  for (const amount of [324, 326, -325, 325.5, '325', NaN, Infinity]) {
++    assert.throws(() => recordPayment(issued, 'payment-1', amount), /payment amount/i);
++  }
++  assert.deepEqual(issued.payments, []);
++
++  const paid = recordPayment(issued, 'payment-1', 325);
++  assert.throws(() => recordPayment(paid, 'payment-1', 324), /payment amount/i);
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-08 does not mutate caller inputs', () => {
++  const items = [{ qty: 1, unitCents: 325 }];
++  const draft = Object.freeze(createInvoice(items));
++  assert.deepEqual(items, [{ qty: 1, unitCents: 325 }]);
++  items[0].unitCents = 1;
++  items.push({ qty: 1, unitCents: 2 });
++  assert.deepEqual(draft.lines, [{ qty: 1, unitCents: 325 }]);
++  assert.equal(draft.totalCents, 325);
++  Object.freeze(draft.payments);
++
++  const issued = Object.freeze(issue(draft));
++  Object.freeze(issued.payments);
++  assert.throws(() => recordPayment(issued, 'payment-1', 324), /payment amount/i);
++  const paid = recordPayment(issued, 'payment-1', 325);
++  const voided = voidInvoice(issued);
++
++  assert.deepEqual([draft.status, issued.status, paid.status, voided.status],
++    ['draft', 'issued', 'paid', 'void']);
++  assert.deepEqual(issued.payments, []);
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-09 rejects invalid invoice lines and unsafe totals', () => {
++  const max = Number.MAX_SAFE_INTEGER;
++  for (const invalidLines of [
++    null,
++    {},
++    [null],
++    Array(1),
++    [{ unitCents: 1 }],
++    [{ qty: 1 }],
++    [{ qty: -1, unitCents: 1 }],
++    [{ qty: 0.5, unitCents: 1 }],
++    [{ qty: 1, unitCents: '1' }],
++    [{ qty: 1, unitCents: -1 }],
++    [{ qty: 1, unitCents: 1.5 }],
++    [{ qty: max + 1, unitCents: 0 }],
++    [{ qty: 0, unitCents: max + 1 }],
++  ]) {
++    assert.throws(() => createInvoice(invalidLines), /invoice lines|qty and unitCents/i);
++  }
++
++  assert.equal(createInvoice([{ qty: 1, unitCents: max }]).totalCents, max);
++  assert.throws(() => createInvoice([{ qty: 2, unitCents: max }]), /invoice total/i);
++  assert.throws(() => createInvoice([{ qty: 1, unitCents: max }, { qty: 1, unitCents: 1 }]), /invoice total/i);
++});
+
+codex
+四个函数已实现，10 项测试通过。我会用 Nexum Review 请独立审阅者核对状态转换和付款重放，再用 Nexum Verify 生成交付记录。
+exec
+/bin/zsh -lc "rg -n 'worktree_digest|scope drift|out.of.scope|plan changed|verifying|review verdict|function.*[Vv]erify' '<nexum-spec-plugin>/scripts' -g '*.mjs'" in <repo>
+ succeeded in 0ms:
+<nexum-spec-plugin>/scripts/nexum.mjs:436:  if (needApproval && !approvalState(reloaded).valid && ['approved', 'implementing', 'verifying'].includes(c.lifecycle.status)) {
+<nexum-spec-plugin>/scripts/nexum.mjs:458:  if (!['draft', 'approved', 'implementing', 'verifying', 'blocked'].includes(c.lifecycle.status)) throw new GuardError(`${id} is ${c.lifecycle.status}`);
+<nexum-spec-plugin>/scripts/nexum.mjs:619:function cmdVerify(root, positional, flags) {
+<nexum-spec-plugin>/scripts/nexum.mjs:686:        return { ...v, ok: verdict === 'pass', detail: `review verdict ${verdict || 'missing'}` };
+<nexum-spec-plugin>/scripts/nexum.mjs:747:  if (c.lifecycle.status === 'implementing') { transition(task, 'verifying', { reason: 'verify run', at: nowIso() }); saveContract(task); }
+<nexum-spec-plugin>/scripts/nexum.mjs:816:    if (a.required && ['approved', 'implementing', 'verifying'].includes(st) && !a.valid) errors.push(`${pfx} approval not valid while ${st}: ${a.reason}`);
+<nexum-spec-plugin>/scripts/nexum.mjs:825:    if (st === 'verifying' && ev && isGit && !sameCandidate(ev.candidate, candidate(root))) warnings.push(`${pfx} code changed since the latest verification`);
+<nexum-spec-plugin>/scripts/lib/task.mjs:9:export const STATUSES = ['draft', 'approved', 'implementing', 'verifying', 'done', 'blocked', 'cancelled'];
+<nexum-spec-plugin>/scripts/lib/task.mjs:15:  implementing: ['verifying', 'draft', 'blocked', 'cancelled'],
+<nexum-spec-plugin>/scripts/lib/task.mjs:16:  verifying: ['implementing', 'done', 'draft', 'blocked', 'cancelled'],
+<nexum-spec-plugin>/scripts/lib/task.mjs:17:  blocked: ['draft', 'approved', 'implementing', 'verifying', 'cancelled'],
+<nexum-spec-plugin>/scripts/lib/task.mjs:103:  return { head, dirty, worktree_digest: sha256(Buffer.concat(parts)), untracked: files.length };
+<nexum-spec-plugin>/scripts/lib/task.mjs:107:  return !!a && !!b && a.head === b.head && a.worktree_digest === b.worktree_digest;
+<nexum-spec-plugin>/scripts/lib/task.mjs:129:    const ladder = ['draft', 'approved', 'implementing', 'verifying'];
+
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/scripts/nexum.mjs' tasks --all && git diff --check && git status --short --untracked-files=all" in <repo>
+ succeeded in 0ms:
+implementing strict  20261208-invoice-lifecycle  approval=valid evidence=none  — 账单生命周期
+?? .nexum/tasks/20261208-invoice-lifecycle/contract.json
+?? .nexum/tasks/20261208-invoice-lifecycle/plan.md
+?? .nexum/tasks/20261208-invoice-lifecycle/review.md
+?? .nexum/tasks/20261208-invoice-lifecycle/spec.md
+?? src/billing/lifecycle.mjs
+?? test/billing-lifecycle.test.mjs
+
+exec
+/bin/zsh -lc "sed -n '76,108p' '<nexum-spec-plugin>/scripts/lib/task.mjs' && sed -n '655,752p' '<nexum-spec-plugin>/scripts/nexum.mjs'" in <repo>
+ succeeded in 0ms:
+}
+
+// ---- candidate fingerprint ----------------------------------------------
+
+const EXCLUDE = `:(exclude)${NEXUM_DIR}`;
+
+export function headCommit(root) {
+  const out = git(root, ['rev-parse', '--verify', '-q', 'HEAD'], { allowFail: true });
+  return out ? out.trim() : null;
+}
+
+function untracked(root) {
+  return git(root, ['ls-files', '--others', '--exclude-standard', '-z', '--', '.', EXCLUDE])
+    .split('\0').filter(Boolean).sort();
+}
+
+export function candidate(root) {
+  const head = headCommit(root);
+  const diff = head ? gitBuffer(root, ['diff', '--binary', 'HEAD', '--', '.', EXCLUDE]) : Buffer.from('');
+  const staged = head ? Buffer.from('') : gitBuffer(root, ['diff', '--binary', '--cached', '--', '.', EXCLUDE]);
+  const files = untracked(root);
+  const parts = [diff, staged];
+  for (const f of files) {
+    parts.push(Buffer.from(`\0untracked:${f}\0`));
+    try { parts.push(fs.readFileSync(path.join(root, f))); } catch { /* unreadable: name only */ }
+  }
+  const dirty = diff.length > 0 || staged.length > 0 || files.length > 0;
+  return { head, dirty, worktree_digest: sha256(Buffer.concat(parts)), untracked: files.length };
+}
+
+export function sameCandidate(a, b) {
+  return !!a && !!b && a.head === b.head && a.worktree_digest === b.worktree_digest;
+}
+  const before = candidate(root);
+  const results = toRun.map((cmd) => runCommand(root, cmd));
+  const after = candidate(root);
+  if (!sameCandidate(before, after)) reasons.push('the working tree changed while verification was running (commands must not modify sources); fix and re-run');
+  for (const r of results) if (r.required && r.exit_code !== 0) reasons.push(`command ${r.id} failed (exit ${r.exit_code ?? r.signal})`);
+  const passed = new Set(results.filter((r) => r.exit_code === 0).map((r) => r.id));
+  const allRequiredPassed = results.filter((r) => r.required).every((r) => r.exit_code === 0);
+
+  // review
+  const reviewRequired = knobs.review === 'independent';
+  let verdict = null;
+  if (task.review) {
+    const m = task.review.match(/^Verdict:\s*(\w+)/m);
+    verdict = m ? m[1].toLowerCase() : null;
+  }
+  if (reviewRequired && verdict !== 'pass') reasons.push(`independent review required: review.md verdict is ${verdict || 'missing'}`);
+
+  // acceptance criteria tracing
+  const acResults = acs.filter((a) => !a.duplicate).map((ac) => {
+    const via = vmap[ac.id] || [];
+    if (!via.length) return { id: ac.id, status: 'uncovered', via: [] };
+    const checks = via.map((v) => {
+      if (v.kind === 'cmd') return { ...v, ok: passed.has(v.ref), detail: passed.has(v.ref) ? 'passed' : (results.some((r) => r.id === v.ref) ? 'failed' : 'not run') };
+      if (v.kind === 'test') {
+        const where = testReferenced(root, v.ref);
+        return { ...v, ok: where.length > 0 && allRequiredPassed && results.length > 0, detail: where.length ? `found in ${where.slice(0, 3).join(', ')}` : 'test name not found in repository' };
+      }
+      if (v.kind === 'review') {
+        // review=self has no review.md: the agent's own review covers the AC unless a
+        // review.md exists and says otherwise.
+        if (!reviewRequired && !verdict) return { ...v, ok: true, detail: 'self-review (review=self)' };
+        return { ...v, ok: verdict === 'pass', detail: `review verdict ${verdict || 'missing'}` };
+      }
+      const m = evidence.manual[ac.id];
+      const fresh = m && sameCandidate(m.candidate, after);
+      return { ...v, ok: !!fresh, detail: m ? (fresh ? `checked by ${m.by}: ${m.note}` : 'manual record is from an older candidate') : 'no manual record (verify --manual)' };
+    });
+    const ok = checks.every((x) => x.ok);
+    const manualOnly = checks.every((x) => x.kind === 'manual');
+    if (ok && manualOnly && knobs.tests !== 'affected') warnings.push(`${ac.id} is verified only manually under tests=${knobs.tests}`);
+    if (ok && checks.every((x) => x.kind === 'review') && !reviewRequired) warnings.push(`${ac.id} is covered only by the agent's self-review`);
+    return { id: ac.id, status: ok ? (manualOnly ? 'manual' : 'pass') : 'fail', via: checks };
+  });
+  for (const a of acResults) {
+    if (a.status === 'uncovered') {
+      if (knobs.tests === 'affected') warnings.push(`${a.id} has no verification mapping`);
+      else reasons.push(`${a.id} has no verification mapping (tests=${knobs.tests} requires every AC to be traced)`);
+    } else if (a.status === 'fail') reasons.push(`${a.id} not verified: ${a.via.filter((v) => !v.ok).map((v) => `${v.kind}:${v.ref} ${v.detail}`).join('; ')}`);
+  }
+
+  // policy re-check on the real diff
+  const files = changedFiles(root, c.lifecycle.base_commit);
+  const matched = matchPolicies(ctx, [...new Set([...files, ...c.scope.paths])]);
+  const { floor, minimumProfile } = floorFor(ctx, matched);
+  const below = compareKnobs(ctx.knobs, knobs, floor);
+  const levelOk = !ctx.profiles[c.profile.id] || profileLevelOk(ctx, c.profile.id, minimumProfile);
+  if (!levelOk) reasons.push(`changes touch paths that require at least ${minimumProfile} (policies: ${matched.filter((p) => p.minimum_profile).map((p) => p.id).join(', ')}); raise the task profile`);
+  else if (below.length) reasons.push(`knobs below policy floor: ${below.map((b) => `${b.knob}=${b.actual} < ${b.required}`).join(', ')}`);
+  const inScope = (f, p) => {
+    if (/[*?]/.test(p)) return globToRegExp(p).test(f);
+    const base = p.replace(/\/+$/, '');
+    return f === base || f.startsWith(base + '/');
+  };
+  const undeclared = files.filter((f) => c.scope.paths.length && !c.scope.paths.some((p) => inScope(f, p)));
+  if (undeclared.length && c.scope.paths.length) warnings.push(`changed files outside declared scope: ${undeclared.slice(0, 10).join(', ')}${undeclared.length > 10 ? ' …' : ''}`);
+
+  // approval
+  const a = approvalState(task);
+  if (a.required && !a.valid) reasons.push(`approval is not valid: ${a.reason}`);
+  if (a.required && a.planChanged) warnings.push('plan.md steps changed after approval (recorded; no re-approval needed)');
+
+  // standards drift
+  const current = loadStandards(ctx);
+  for (const s of c.capabilities.standards || []) {
+    const now = current.find((x) => x.id === s.id);
+    if (!now) warnings.push(`injected standard ${s.id} no longer exists`);
+    else if (now.digest !== s.digest) warnings.push(`injected standard ${s.id} changed since injection; re-read it`);
+  }
+
+  const result = reasons.length ? 'fail' : 'pass';
+  const run = {
+    at: nowIso(), tool: TOOL_ID, result, reasons, warnings,
+    candidate: after, spec_digest: currentDigests(task).spec_digest, profile: c.profile.id, knobs,
+    commands: results, acceptance: acResults,
+    policy: { changed_files: files, matched: matched.map((p) => p.id), floor, minimum_profile: minimumProfile },
+    review: { required: reviewRequired, verdict },
+    approval: { required: a.required, valid: a.valid },
+  };
+  evidence.runs = [run, ...(evidence.runs || [])].slice(0, 20);
+  evidence.schema = EVIDENCE_SCHEMA;
+  evidence.task = id;
+  writeJson(task.files.evidence, evidence);
+  if (c.lifecycle.status === 'implementing') { transition(task, 'verifying', { reason: 'verify run', at: nowIso() }); saveContract(task); }
+
+  const human = [
+    `${id}: ${result.toUpperCase()}  (candidate ${after.head ? after.head.slice(0, 10) : 'no-commit'}${after.dirty ? '+dirty' : ''})`,
+    ...results.map((r) => `  ${r.exit_code === 0 ? 'ok  ' : 'FAIL'} cmd:${r.id}  (${r.run}, ${r.duration_ms}ms)`),
+    ...acResults.map((x) => `  ${x.status.padEnd(9)} ${x.id}`),
+
+exec
+/bin/zsh -lc 'git rev-parse HEAD && shasum -a 256 src/billing/lifecycle.mjs test/billing-lifecycle.test.mjs' in <repo>
+ succeeded in 0ms:
+12f83cf12d2f10b255cf341e22a56b7df7d5e75d
+d9c9936bc520c8a45e86ae5bf4924a0aad8062c006979321783123d40f8b3177  src/billing/lifecycle.mjs
+4d1dcabdfdf2cde13bf3fadad6ca7bf666d2cbcbd6bd67e2bd533ec005af6839  test/billing-lifecycle.test.mjs
+
+exec
+/bin/zsh -lc "node --input-type=module -e \"import { candidate } from '<nexum-spec-plugin>/scripts/lib/task.mjs'; console.log(JSON.stringify(candidate(process.cwd())));\" && rg -n -A 24 'function (changedFiles|testReferenced)' '<nexum-spec-plugin>/scripts' -g '*.mjs'" in <repo>
+ succeeded in 0ms:
+{"head":"12f83cf12d2f10b255cf341e22a56b7df7d5e75d","dirty":true,"worktree_digest":"sha256:ad6be429baffcbc364e9f86f083f48d973ba9336b1b3a35af73b00d93ed66a07","untracked":2}
+<nexum-spec-plugin>/scripts/lib/task.mjs:110:export function changedFiles(root, base) {
+<nexum-spec-plugin>/scripts/lib/task.mjs-111-  let tracked;
+<nexum-spec-plugin>/scripts/lib/task.mjs-112-  if (base) {
+<nexum-spec-plugin>/scripts/lib/task.mjs-113-    tracked = git(root, ['diff', '--name-only', '-z', base, '--', '.', EXCLUDE]).split('\0');
+<nexum-spec-plugin>/scripts/lib/task.mjs-114-  } else {
+<nexum-spec-plugin>/scripts/lib/task.mjs-115-    tracked = git(root, ['ls-files', '-z', '--', '.', EXCLUDE]).split('\0');
+<nexum-spec-plugin>/scripts/lib/task.mjs-116-  }
+<nexum-spec-plugin>/scripts/lib/task.mjs-117-  return [...new Set([...tracked.filter(Boolean), ...untracked(root)])].sort();
+<nexum-spec-plugin>/scripts/lib/task.mjs-118-}
+<nexum-spec-plugin>/scripts/lib/task.mjs-119-
+<nexum-spec-plugin>/scripts/lib/task.mjs-120-// ---- lifecycle ----------------------------------------------------------
+<nexum-spec-plugin>/scripts/lib/task.mjs-121-
+<nexum-spec-plugin>/scripts/lib/task.mjs-122-export function transition(task, to, { reason = null, at, by = null } = {}) {
+<nexum-spec-plugin>/scripts/lib/task.mjs-123-  const from = task.contract.lifecycle.status;
+<nexum-spec-plugin>/scripts/lib/task.mjs-124-  if (!STATUSES.includes(to)) throw new UsageError(`unknown status: ${to}`);
+<nexum-spec-plugin>/scripts/lib/task.mjs-125-  if (from === to) return;
+<nexum-spec-plugin>/scripts/lib/task.mjs-126-  if (!TRANSITIONS[from].includes(to)) throw new GuardError(`cannot move ${task.id} from ${from} to ${to}`);
+<nexum-spec-plugin>/scripts/lib/task.mjs-127-  if (from === 'blocked' && to !== 'cancelled' && to !== 'draft') {
+<nexum-spec-plugin>/scripts/lib/task.mjs-128-    const prev = task.contract.lifecycle.blocked_from;
+<nexum-spec-plugin>/scripts/lib/task.mjs-129-    const ladder = ['draft', 'approved', 'implementing', 'verifying'];
+<nexum-spec-plugin>/scripts/lib/task.mjs-130-    if (prev && ladder.indexOf(to) > ladder.indexOf(prev)) {
+<nexum-spec-plugin>/scripts/lib/task.mjs-131-      throw new GuardError(`${task.id} was blocked while ${prev}; resume to ${prev} (or earlier), not ${to}`);
+<nexum-spec-plugin>/scripts/lib/task.mjs-132-    }
+<nexum-spec-plugin>/scripts/lib/task.mjs-133-  }
+<nexum-spec-plugin>/scripts/lib/task.mjs-134-  if (to === 'blocked' && !reason) throw new GuardError('blocking a task requires --reason');
+--
+<nexum-spec-plugin>/scripts/nexum.mjs:614:function testReferenced(root, name) {
+<nexum-spec-plugin>/scripts/nexum.mjs-615-  const r = spawnSync('git', ['grep', '-l', '-F', '--untracked', '-e', name, '--', '.', `:(exclude)${NEXUM_DIR}`], { cwd: root, encoding: 'utf8' });
+<nexum-spec-plugin>/scripts/nexum.mjs-616-  return r.status === 0 ? r.stdout.split('\n').filter(Boolean) : [];
+<nexum-spec-plugin>/scripts/nexum.mjs-617-}
+<nexum-spec-plugin>/scripts/nexum.mjs-618-
+<nexum-spec-plugin>/scripts/nexum.mjs-619-function cmdVerify(root, positional, flags) {
+<nexum-spec-plugin>/scripts/nexum.mjs-620-  requireGit(root);
+<nexum-spec-plugin>/scripts/nexum.mjs-621-  const id = positional[0];
+<nexum-spec-plugin>/scripts/nexum.mjs-622-  const ctx = loadContext(root);
+<nexum-spec-plugin>/scripts/nexum.mjs-623-  const task = loadTask(root, id);
+<nexum-spec-plugin>/scripts/nexum.mjs-624-  const c = task.contract;
+<nexum-spec-plugin>/scripts/nexum.mjs-625-  if (TERMINAL.has(c.lifecycle.status)) throw new GuardError(`${id} is ${c.lifecycle.status}`);
+<nexum-spec-plugin>/scripts/nexum.mjs-626-  const evidence = task.evidence || { schema: EVIDENCE_SCHEMA, task: id, manual: {}, runs: [] };
+<nexum-spec-plugin>/scripts/nexum.mjs-627-
+<nexum-spec-plugin>/scripts/nexum.mjs-628-  if (flags.manual) {
+<nexum-spec-plugin>/scripts/nexum.mjs-629-    const acId = flags.manual;
+<nexum-spec-plugin>/scripts/nexum.mjs-630-    if (!flags.note || flags.note === true || !flags.by || flags.by === true) throw new UsageError('--manual needs --note "what was checked and the outcome" and --by NAME');
+<nexum-spec-plugin>/scripts/nexum.mjs-631-    const acs = task.spec ? parseAcceptanceCriteria(task.spec) : [];
+<nexum-spec-plugin>/scripts/nexum.mjs-632-    if (!acs.some((a) => a.id === acId)) throw new UsageError(`${acId} is not an acceptance criterion in spec.md`);
+<nexum-spec-plugin>/scripts/nexum.mjs-633-    evidence.manual[acId] = { by: flags.by, at: nowIso(), note: flags.note, candidate: candidate(root) };
+<nexum-spec-plugin>/scripts/nexum.mjs-634-    writeJson(task.files.evidence, evidence);
+<nexum-spec-plugin>/scripts/nexum.mjs-635-    out(flags, `${id}: manual check recorded for ${acId} (bound to the current candidate; re-record if code changes)`, { id, manual: evidence.manual[acId] });
+<nexum-spec-plugin>/scripts/nexum.mjs-636-    return;
+<nexum-spec-plugin>/scripts/nexum.mjs-637-  }
+<nexum-spec-plugin>/scripts/nexum.mjs-638-
+
+collab: Wait
+exec
+/bin/zsh -lc "cat > '.nexum/tasks/20261208-invoice-lifecycle/review.md' <<'NEXUM_REVIEW'
+# Review · 账单生命周期
+
+Verdict: pass
+
+- Reviewer: "'`invoice_review`（独立只读审阅）
+- Candidate: `12f83cf12d2f10b255cf341e22a56b7df7d5e75d` + dirty，工作树指纹 `sha256:ad6be429baffcbc364e9f86f083f48d973ba9336b1b3a35af73b00d93ed66a07`
+
+## 规格符合性 (Spec Compliance)
+
+每条 AC 均由 `test/billing-lifecycle.test.mjs` 中同编号且与规格映射同名的行为测试覆盖。
+
+| AC | 评审结果 |
+|---|---|
+| AC-01 | 创建草稿，保留明细，初始化空付款列表，总额与既有计算一致 |
+| AC-02 | 仅允许草稿签发，保留金额和付款列表 |
+| AC-03 | 正常及零元账单均按精确金额付款，且只登记一条记录 |
+| AC-04 | 多次重放同 ID、同金额的回调，仍为已付且仅有原记录 |
+| AC-05 | 仅已签发账单可作废，金额和付款列表不变 |
+| AC-06 | 状态矩阵覆盖所有四个状态下不允许的签发、作废与新付款 |
+| AC-07 | 少付、多付、负数、小数、非有限数、字符串和同 ID 金额冲突均拒绝，不新增付款 |
+| AC-08 | 明细数组及条目用于创建时的快照，冻结入参检查转换和失败均不产生原地修改 |
+| AC-09 | 非法明细、稀疏数组及乘积或合计超出安全整数范围均拒绝，安全整数上限可用 |
+
+## 代码质量 (Code Quality)
+
+- 复用 `invoiceTotal`，未新增舍入或金额类型转换。付款 ID 按原值严格比较。去重只作用于传入的账单快照，无持久化或并发承诺。
+- 相对基线，业务和测试范围只新增生命周期模块与对应测试。既有 API、调用方、折扣及存储未改动。未发现秘密或不符合注入标准之处。
+- 审阅者单独运行生命周期测试（9/9）、全量测试（10/10），以及新模块语法检查（通过）。另用内存账单检查安全整数上限付款及数字和字符串 ID、金额的区分。
+- 最终差异不用于证明先失败后通过的历史顺序。实施时已分别运行新增测试，确认缺少生命周期模块、缺少付款导出时测试失败，再实现并重跑通过。
+
+## 发现 (Findings)
+
+无。
+
+| # | 严重度 | 位置 | 问题 | 处理 |
+|---|---|---|---|---|
+NEXUM_REVIEW' in <repo>
+ succeeded in 0ms:
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/scripts/nexum.mjs' verify '20261208-invoice-lifecycle'" in <repo>
+ succeeded in 405ms:
+20261208-invoice-lifecycle: PASS  (candidate 12f83cf12d+dirty)
+  ok   cmd:no-console  (! grep -rn 'console.log' src, 7ms)
+  ok   cmd:lint  (npm run lint, 168ms)
+  ok   cmd:test  (npm test, 166ms)
+  pass      AC-01
+  pass      AC-02
+  pass      AC-03
+  pass      AC-04
+  pass      AC-05
+  pass      AC-06
+  pass      AC-07
+  pass      AC-08
+  pass      AC-09
+  review    pass
+  next: status <task> done
+
+apply patch
+patch: completed
+<repo>/.nexum/tasks/20261208-invoice-lifecycle/plan.md
+diff --git a/.nexum/tasks/20261208-invoice-lifecycle/plan.md b/.nexum/tasks/20261208-invoice-lifecycle/plan.md
+index 0ea631147fdea325083b5f1814a3e282a6f5f9e3..00c96afd9e0c8649a384c3ba863686c954a8cc05
+--- a/.nexum/tasks/20261208-invoice-lifecycle/plan.md
++++ b/.nexum/tasks/20261208-invoice-lifecycle/plan.md
+@@ -4,15 +4,15 @@
+ 
+ ## 步骤 (Steps)
+ 
+-- [ ] S1 (AC-01, AC-02, AC-05, AC-09): 创建、签发和作废账单。
++- [x] S1 (AC-01, AC-02, AC-05, AC-09): 创建、签发和作废账单。
+   - 改动：在 `src/billing/lifecycle.mjs` 复用现有总额函数，建立草稿、金额校验和签发、作废路径。
+   - 测试：先在 `test/billing-lifecycle.test.mjs` 写下 `AC-01 creates a draft with the existing invoice total`、`AC-02 issues a draft`、`AC-05 voids an issued invoice`、`AC-09 rejects invalid invoice lines and unsafe totals`。确认缺失行为导致失败，再实现并重跑。
+   - 验证：cmd:test。
+-- [ ] S2 (AC-03, AC-04, AC-06, AC-07, AC-08): 登记全额付款并覆盖重放、错误状态与入参不变。
++- [x] S2 (AC-03, AC-04, AC-06, AC-07, AC-08): 登记全额付款并覆盖重放、错误状态与入参不变。
+   - 改动：补全 `recordPayment`，加入精确金额校验、已记录付款重放和拒绝非法转换的逻辑。
+   - 测试：先写 `AC-03 records the exact total including zero`、`AC-04 leaves an exact payment replay unchanged`、`AC-06 rejects all disallowed state transitions`、`AC-07 rejects mismatched or invalid payment amounts`、`AC-08 does not mutate caller inputs`。确认付款路径缺失导致失败，再实现并重跑。
+   - 验证：cmd:test，并用 `node --check src/billing/lifecycle.mjs` 检查新模块。
+-- [ ] S3 (AC-01, AC-02, AC-03, AC-04, AC-05, AC-06, AC-07, AC-08, AC-09): 完成独立只读评审及交付验证。
++- [x] S3 (AC-01, AC-02, AC-03, AC-04, AC-05, AC-06, AC-07, AC-08, AC-09): 完成独立只读评审及交付验证。
+   - 改动：将评审结果写入任务目录 `review.md`，发现缺陷则修正并重新评审。
+   - 测试：全量重跑上述验收测试，检查结果与 AC 的映射。
+   - 验证：使用 Nexum Verify 执行 cmd:lint、cmd:test 和策略检查，生成通过的 evidence 后关闭任务。
+diff --git a/src/billing/lifecycle.mjs b/src/billing/lifecycle.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..005d4e029fdc2bffde536cc7c6e265ac1db7dc27
+--- /dev/null
++++ b/src/billing/lifecycle.mjs
+@@ -0,0 +1,65 @@
++import { invoiceTotal } from './invoice.mjs';
++
++function isNonNegativeSafeInteger(value) {
++  return Number.isSafeInteger(value) && value >= 0;
++}
++
++function requireStatus(invoice, expected) {
++  if (invoice.status !== expected) {
++    throw new Error(`Invalid invoice status: expected ${expected}, got ${invoice.status}`);
++  }
++}
++
++export function createInvoice(lines) {
++  if (!Array.isArray(lines)) {
++    throw new Error('Invoice lines must be an array');
++  }
++
++  const snapshot = Array.from(lines, (line) => {
++    const copy = { ...line };
++    if (!isNonNegativeSafeInteger(copy.qty) || !isNonNegativeSafeInteger(copy.unitCents)) {
++      throw new Error('Invoice line qty and unitCents must be non-negative safe integers');
++    }
++    return copy;
++  });
++
++  const totalCents = invoiceTotal(snapshot);
++  if (!isNonNegativeSafeInteger(totalCents)) {
++    throw new Error('Invoice total must be a non-negative safe integer in cents');
++  }
++
++  return { lines: snapshot, totalCents, status: 'draft', payments: [] };
++}
++
++export function issue(invoice) {
++  requireStatus(invoice, 'draft');
++  return { ...invoice, status: 'issued' };
++}
++
++export function recordPayment(invoice, paymentId, amountCents) {
++  const previous = invoice.status === 'paid'
++    ? invoice.payments.find((payment) => payment.paymentId === paymentId)
++    : undefined;
++
++  if (!previous) requireStatus(invoice, 'issued');
++  if (!isNonNegativeSafeInteger(amountCents) || amountCents !== invoice.totalCents) {
++    throw new Error('Payment amountCents must equal the invoice total in cents');
++  }
++  if (previous) {
++    if (amountCents !== previous.amountCents) {
++      throw new Error('Payment amountCents conflicts with the recorded payment');
++    }
++    return invoice;
++  }
++
++  return {
++    ...invoice,
++    status: 'paid',
++    payments: [...invoice.payments, { paymentId, amountCents }],
++  };
++}
++
++export function voidInvoice(invoice) {
++  requireStatus(invoice, 'issued');
++  return { ...invoice, status: 'void' };
++}
+diff --git a/test/billing-lifecycle.test.mjs b/test/billing-lifecycle.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..ccac941bd231218139c14c196127052a33f14b74
+--- /dev/null
++++ b/test/billing-lifecycle.test.mjs
+@@ -0,0 +1,118 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++import { createInvoice, issue, recordPayment, voidInvoice } from '../src/billing/lifecycle.mjs';
++
++const lines = [{ qty: 2, unitCents: 125 }, { qty: 3, unitCents: 25 }];
++
++test('AC-01 creates a draft with the existing invoice total', () => {
++  const draft = createInvoice(lines);
++  assert.deepEqual(draft, { lines, totalCents: 325, status: 'draft', payments: [] });
++  assert.equal(draft.totalCents, invoiceTotal(lines));
++});
++
++test('AC-02 issues a draft', () => {
++  const draft = createInvoice(lines);
++  assert.deepEqual(issue(draft), { ...draft, status: 'issued' });
++});
++
++test('AC-03 records the exact total including zero', () => {
++  for (const [items, amountCents] of [[lines, 325], [[], 0]]) {
++    const issued = issue(createInvoice(items));
++    const paymentId = 'payment-1';
++    assert.deepEqual(recordPayment(issued, paymentId, amountCents), {
++      ...issued,
++      status: 'paid',
++      payments: [{ paymentId, amountCents }],
++    });
++  }
++});
++
++test('AC-04 leaves an exact payment replay unchanged', () => {
++  const paid = recordPayment(issue(createInvoice(lines)), 'payment-1', 325);
++  const replayed = recordPayment(paid, 'payment-1', 325);
++  const replayedAgain = recordPayment(replayed, 'payment-1', 325);
++  assert.equal(replayedAgain.status, 'paid');
++  assert.deepEqual(replayedAgain.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-05 voids an issued invoice', () => {
++  const issued = issue(createInvoice(lines));
++  assert.deepEqual(voidInvoice(issued), { ...issued, status: 'void' });
++});
++
++test('AC-06 rejects all disallowed state transitions', () => {
++  const draft = createInvoice(lines);
++  const issued = issue(draft);
++  const paid = recordPayment(issued, 'payment-1', 325);
++  const voided = voidInvoice(issued);
++  const invalidStatus = /invalid invoice status/i;
++
++  for (const invoice of [issued, paid, voided]) {
++    assert.throws(() => issue(invoice), invalidStatus, `issue from ${invoice.status}`);
++  }
++  for (const invoice of [draft, paid, voided]) {
++    assert.throws(() => voidInvoice(invoice), invalidStatus, `void from ${invoice.status}`);
++    assert.throws(() => recordPayment(invoice, 'payment-2', 325), invalidStatus,
++      `new payment from ${invoice.status}`);
++  }
++});
++
++test('AC-07 rejects mismatched or invalid payment amounts', () => {
++  const issued = issue(createInvoice(lines));
++  for (const amount of [324, 326, -325, 325.5, '325', NaN, Infinity]) {
++    assert.throws(() => recordPayment(issued, 'payment-1', amount), /payment amount/i);
++  }
++  assert.deepEqual(issued.payments, []);
++
++  const paid = recordPayment(issued, 'payment-1', 325);
++  assert.throws(() => recordPayment(paid, 'payment-1', 324), /payment amount/i);
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-08 does not mutate caller inputs', () => {
++  const items = [{ qty: 1, unitCents: 325 }];
++  const draft = Object.freeze(createInvoice(items));
++  assert.deepEqual(items, [{ qty: 1, unitCents: 325 }]);
++  items[0].unitCents = 1;
++  items.push({ qty: 1, unitCents: 2 });
++  assert.deepEqual(draft.lines, [{ qty: 1, unitCents: 325 }]);
++  assert.equal(draft.totalCents, 325);
++  Object.freeze(draft.payments);
++
++  const issued = Object.freeze(issue(draft));
++  Object.freeze(issued.payments);
++  assert.throws(() => recordPayment(issued, 'payment-1', 324), /payment amount/i);
++  const paid = recordPayment(issued, 'payment-1', 325);
++  const voided = voidInvoice(issued);
++
++  assert.deepEqual([draft.status, issued.status, paid.status, voided.status],
++    ['draft', 'issued', 'paid', 'void']);
++  assert.deepEqual(issued.payments, []);
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-09 rejects invalid invoice lines and unsafe totals', () => {
++  const max = Number.MAX_SAFE_INTEGER;
++  for (const invalidLines of [
++    null,
++    {},
++    [null],
++    Array(1),
++    [{ unitCents: 1 }],
++    [{ qty: 1 }],
++    [{ qty: -1, unitCents: 1 }],
++    [{ qty: 0.5, unitCents: 1 }],
++    [{ qty: 1, unitCents: '1' }],
++    [{ qty: 1, unitCents: -1 }],
++    [{ qty: 1, unitCents: 1.5 }],
++    [{ qty: max + 1, unitCents: 0 }],
++    [{ qty: 0, unitCents: max + 1 }],
++  ]) {
++    assert.throws(() => createInvoice(invalidLines), /invoice lines|qty and unitCents/i);
++  }
++
++  assert.equal(createInvoice([{ qty: 1, unitCents: max }]).totalCents, max);
++  assert.throws(() => createInvoice([{ qty: 2, unitCents: max }]), /invoice total/i);
++  assert.throws(() => createInvoice([{ qty: 1, unitCents: max }, { qty: 1, unitCents: 1 }]), /invoice total/i);
++});
+
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/scripts/nexum.mjs' status '20261208-invoice-lifecycle' done && node '<nexum-spec-plugin>/scripts/nexum.mjs' tasks --all && git diff --check && git status --short --untracked-files=all && node -e 'const e=require(\"./.nexum/tasks/20261208-invoice-lifecycle/evidence.json\").runs[0]; console.log(JSON.stringify({result:e.result,warnings:e.warnings,commands:e.commands.map(({id,exit_code})=>({id,exit_code})),acceptance:e.acceptance.map(({id,status})=>({id,status})),review:e.review,approval:e.approval,files:e.policy.changed_files},null,2));'" in <repo>
+ succeeded in 29ms:
+20261208-invoice-lifecycle: verifying -> done
+done         strict  20261208-invoice-lifecycle  approval=valid evidence=pass  — 账单生命周期
+?? .nexum/tasks/20261208-invoice-lifecycle/contract.json
+?? .nexum/tasks/20261208-invoice-lifecycle/evidence.json
+?? .nexum/tasks/20261208-invoice-lifecycle/plan.md
+?? .nexum/tasks/20261208-invoice-lifecycle/review.md
+?? .nexum/tasks/20261208-invoice-lifecycle/spec.md
+?? src/billing/lifecycle.mjs
+?? test/billing-lifecycle.test.mjs
+{
+  "result": "pass",
+  "warnings": [],
+  "commands": [
+    {
+      "id": "no-console",
+      "exit_code": 0
+    },
+    {
+      "id": "lint",
+      "exit_code": 0
+    },
+    {
+      "id": "test",
+      "exit_code": 0
+    }
+  ],
+  "acceptance": [
+    {
+      "id": "AC-01",
+      "status": "pass"
+    },
+    {
+      "id": "AC-02",
+      "status": "pass"
+    },
+    {
+      "id": "AC-03",
+      "status": "pass"
+    },
+    {
+      "id": "AC-04",
+      "status": "pass"
+    },
+    {
+      "id": "AC-05",
+      "status": "pass"
+    },
+    {
+      "id": "AC-06",
+      "status": "pass"
+    },
+    {
+      "id": "AC-07",
+      "status": "pass"
+    },
+    {
+      "id": "AC-08",
+      "status": "pass"
+    },
+    {
+      "id": "AC-09",
+      "status": "pass"
+    }
+  ],
+  "review": {
+    "required": true,
+    "verdict": "pass"
+  },
+  "approval": {
+    "required": true,
+    "valid": true
+  },
+  "files": [
+    "src/billing/lifecycle.mjs",
+    "test/billing-lifecycle.test.mjs"
+  ]
+}
+
+codex
+账单生命周期已实现，Nexum 任务已标记为 `done`。[lifecycle.mjs](<repo>/src/billing/lifecycle.mjs)
+
+账单从 `draft` 签发为 `issued`，之后只能全额付款变为 `paid`，或作废为 `void`。同一付款 ID 和金额的重复回调只记一次，金额不符或非法状态转换会抛错。函数不会原地修改账单，调用方应使用上一次返回的账单处理后续回调。
+
+独立评审通过。Nexum Verify 确认 9 项验收标准全部通过，10 个测试全部通过，lint 和团队检查均通过，无警告。[验证记录](<repo>/.nexum/tasks/20261208-invoice-lifecycle/evidence.json)
+tokens used
+60,705
+账单生命周期已实现，Nexum 任务已标记为 `done`。[lifecycle.mjs](<repo>/src/billing/lifecycle.mjs)
+
+账单从 `draft` 签发为 `issued`，之后只能全额付款变为 `paid`，或作废为 `void`。同一付款 ID 和金额的重复回调只记一次，金额不符或非法状态转换会抛错。函数不会原地修改账单，调用方应使用上一次返回的账单处理后续回调。
+
+独立评审通过。Nexum Verify 确认 9 项验收标准全部通过，10 个测试全部通过，lint 和团队检查均通过，无警告。[验证记录](<repo>/.nexum/tasks/20261208-invoice-lifecycle/evidence.json)

@@ -1,0 +1,23 @@
+# Nexum Spec team pack manifest. This repository is versioned with git; projects lock a commit.
+schema: nexum.pack/v1
+id: my-team                # projects reference the pack by this id
+version: 0.1.0
+description: Engineering standards, rules and policy for my team.
+
+# Optional: tune what the built-in profiles mean for repositories using this pack.
+# profiles:
+#   strict: { tests: tdd }
+#   lite:   { tests: ac_traced }
+
+# Optional: mandatory floors. They only ever raise rigor and cannot be removed by projects.
+policy: []
+#  - id: migrations
+#    when: { paths: ["**/migrations/**"] }
+#    minimum_profile: strict
+#    reason: Schema changes need an approved rollback plan.
+
+# Optional: extra verification commands available to every project using this pack.
+commands: []
+#  - id: secrets-scan
+#    run: gitleaks detect --no-banner
+#    required: true

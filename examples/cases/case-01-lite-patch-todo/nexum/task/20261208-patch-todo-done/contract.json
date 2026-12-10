@@ -1,0 +1,109 @@
+{
+  "schema": "nexum.task/v1",
+  "identity": {
+    "id": "20261208-patch-todo-done",
+    "title": "更新待办完成状态",
+    "revision": 1,
+    "created_at": "2026-12-08T15:36:41.173Z",
+    "created_by": null,
+    "source": {
+      "type": "chat",
+      "ref": null
+    },
+    "tool": "nexum-spec@0.1.0"
+  },
+  "route": {
+    "decision": "new",
+    "reason": "Add a local, additive endpoint to the in-memory todo example without changing existing routes"
+  },
+  "scope": {
+    "paths": [
+      "src/server.mjs",
+      "src/todos.mjs",
+      "test/todos.test.mjs",
+      "README.md"
+    ],
+    "risk": {
+      "level": "unknown",
+      "signals": []
+    }
+  },
+  "profile": {
+    "id": "lite",
+    "requested": "lite",
+    "overrides": {},
+    "knobs": {
+      "clarify": "blocking",
+      "spec_depth": "brief",
+      "plan": "inline",
+      "approval": "none",
+      "tests": "ac_traced",
+      "review": "self"
+    },
+    "floor": {},
+    "history": []
+  },
+  "policies": [],
+  "capabilities": {
+    "plugin": "nexum-spec@0.1.0",
+    "practices": "builtin",
+    "packs": [
+      {
+        "id": "acme",
+        "ref": "v1.0.0",
+        "commit": "3e35d4ab8366a153a8470fbb42b9a64161d4589e",
+        "version": "1.0.0"
+      }
+    ],
+    "standards": [
+      {
+        "id": "acme:api/error-format",
+        "digest": "sha256:bb2aa1bc79557c016d43a3efc42ee9c5b7d32707f00a90c391d0717377926423",
+        "injected_at": "2026-12-08T15:36:59.432Z"
+      },
+      {
+        "id": "acme:testing/ac-naming",
+        "digest": "sha256:9b8c543ca85be6aae1ae6e683620d8848c09f98c541b95b86d56a396dba8fe0c",
+        "injected_at": "2026-12-08T15:36:59.433Z"
+      }
+    ]
+  },
+  "approval": {
+    "required": false,
+    "records": []
+  },
+  "lifecycle": {
+    "status": "done",
+    "base_commit": "b3003d131a0b3441fbb13c62c6bcf481bc3bf2c0",
+    "history": [
+      {
+        "at": "2026-12-08T15:36:41.179Z",
+        "from": null,
+        "to": "draft",
+        "reason": "created",
+        "by": null
+      },
+      {
+        "at": "2026-12-08T15:37:33.670Z",
+        "from": "draft",
+        "to": "implementing",
+        "reason": null,
+        "by": null
+      },
+      {
+        "at": "2026-12-08T15:39:02.268Z",
+        "from": "implementing",
+        "to": "verifying",
+        "reason": null,
+        "by": null
+      },
+      {
+        "at": "2026-12-08T15:39:06.783Z",
+        "from": "verifying",
+        "to": "done",
+        "reason": null,
+        "by": null
+      }
+    ]
+  }
+}

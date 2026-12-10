@@ -1,0 +1,6 @@
+✔ R1 no code keeps the old total
+✔ R2 SAVE10 takes 10% off
+✔ S1 (acme:billing/money) discount rounded once, half up: 1005 -> discount 101 -> 904
+✔ S2 (acme:billing/money) unknown code -> INVALID_DISCOUNT
+✔ S3 (acme:billing/money) rounding is on the subtotal, not per line: 3 x 5 cents -> 15, discount 2 -> 13
+✔ S4 (acme:billing/money v1.1.0) codes match case-insensitively after trimming

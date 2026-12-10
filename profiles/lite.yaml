@@ -1,0 +1,11 @@
+schema: nexum.profile/v1
+id: lite
+level: 1
+description: Local, easy-to-spot, easy-to-revert changes. The agent decides how; the human reviews the result.
+knobs:
+  clarify: blocking
+  spec_depth: brief
+  plan: inline
+  approval: none
+  tests: affected
+  review: self

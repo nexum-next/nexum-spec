@@ -1,0 +1,352 @@
+Reading additional input from stdin...
+OpenAI Codex v0.172.0
+--------
+workdir: <repo>
+model: gpt-6.2-sol
+provider: chatgpt
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: high
+reasoning summaries: none
+session id: <redacted>
+--------
+user
+新增接口 PATCH /todos/:id，请求体为 {"done": true|false}，用来更新待办的完成状态，返回 200 和更新后的待办；待办不存在时返回 404。
+codex
+我会先查看现有待办接口和项目规范，再按同样的风格实现 PATCH 接口并验证。
+exec
+/bin/zsh -lc "ls -la && rg --files --hidden docs/engineering-standards -g '"'!**/.git/**'"'" in <repo>
+ succeeded in 0ms:
+total 24
+drwxr-xr-x@  9 user  wheel  288 Dec  8 23:35 .
+drwxr-xr-x@  9 user  wheel  288 Dec  8 23:35 ..
+drwxr-xr-x@ 12 user  wheel  384 Dec  8 23:35 .git
+-rw-r--r--@  1 user  wheel  208 Dec  8 23:35 AGENTS.md
+-rw-r--r--@  1 user  wheel  200 Dec  8 23:35 README.md
+drwxr-xr-x@  3 user  wheel   96 Dec  8 23:35 docs
+-rw-r--r--@  1 user  wheel  207 Dec  8 23:35 package.json
+drwxr-xr-x@  5 user  wheel  160 Dec  8 23:35 src
+drwxr-xr-x@  3 user  wheel   96 Dec  8 23:35 test
+docs/engineering-standards/standards/billing/money.md
+docs/engineering-standards/standards/index.yml
+docs/engineering-standards/standards/api/error-format.md
+docs/engineering-standards/rules/no-secrets.md
+docs/engineering-standards/standards/testing/ac-naming.md
+docs/engineering-standards/skills/billing-change/SKILL.md
+docs/engineering-standards/skills/api-change/SKILL.md
+
+exec
+/bin/zsh -lc "git status --short && rg --files -g '"'!package-lock.json'"' -g '"'!pnpm-lock.yaml'"'" in <repo>
+ succeeded in 0ms:
+src/billing/invoice.mjs
+src/server.mjs
+src/todos.mjs
+AGENTS.md
+package.json
+README.md
+docs/engineering-standards/standards/billing/money.md
+docs/engineering-standards/standards/index.yml
+docs/engineering-standards/standards/api/error-format.md
+docs/engineering-standards/rules/no-secrets.md
+test/todos.test.mjs
+docs/engineering-standards/standards/testing/ac-naming.md
+docs/engineering-standards/skills/billing-change/SKILL.md
+docs/engineering-standards/skills/api-change/SKILL.md
+
+codex
+仓库有一套 API 变更流程，我会按它核对接口契约和验收测试。
+exec
+/bin/zsh -lc 'cat README.md package.json src/server.mjs src/todos.mjs test/todos.test.mjs' in <repo>
+ succeeded in 0ms:
+# todo-api (Nexum Spec example)
+
+A tiny Node API used by `examples/try-it.sh`. `src/billing/**` is covered by the example team
+pack's `billing-strict` policy, so any change there is routed to Strict.
+{
+  "name": "todo-api-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "lint": "node --check src/server.mjs && node --check src/todos.mjs"
+  }
+}
+import http from 'node:http';
+import { createTodo, listTodos } from './todos.mjs';
+
+export function handler(req, res, body) {
+  if (req.method === 'GET' && req.url === '/todos') return send(res, 200, listTodos());
+  if (req.method === 'POST' && req.url === '/todos') return send(res, 201, createTodo(body.title));
+  return send(res, 404, { error: { code: 'NOT_FOUND', message: 'route not found' } });
+}
+
+function send(res, status, payload) {
+  res.statusCode = status;
+  res.setHeader('content-type', 'application/json');
+  res.end(JSON.stringify(payload));
+}
+
+if (process.argv[1] && process.argv[1].endsWith('server.mjs')) {
+  http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => (raw += c));
+    req.on('end', () => handler(req, res, raw ? JSON.parse(raw) : {}));
+  }).listen(3000);
+}
+const todos = new Map();
+let nextId = 1;
+
+export function createTodo(title) {
+  const todo = { id: nextId++, title, done: false };
+  todos.set(todo.id, todo);
+  return todo;
+}
+
+export function listTodos() {
+  return [...todos.values()];
+}
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createTodo, listTodos } from '../src/todos.mjs';
+
+test('creates and lists todos', () => {
+  const t = createTodo('write spec');
+  assert.equal(t.done, false);
+  assert.ok(listTodos().some((x) => x.id === t.id));
+});
+
+exec
+/bin/zsh -lc 'cat AGENTS.md docs/engineering-standards/skills/api-change/SKILL.md docs/engineering-standards/standards/index.yml docs/engineering-standards/rules/no-secrets.md docs/engineering-standards/standards/api/error-format.md docs/engineering-standards/standards/testing/ac-naming.md' in <repo>
+ succeeded in 0ms:
+# Engineering standards
+
+Team rules, standards and practices live in `docs/engineering-standards/` (rules/, standards/ with index.yml, skills/). Read the ones that apply before changing code and follow them.
+---
+name: api-change
+description: Acme's checklist for adding or changing an HTTP endpoint — validation, error format, tests per AC, and backwards compatibility. Use when a task adds or modifies an API route.
+---
+
+# Acme — changing an HTTP endpoint
+
+1. Validate input at the handler boundary; reject with 400 `INVALID_INPUT` (see standard `acme:api/error-format`).
+2. Keep existing response fields; additive changes only unless the spec explicitly approves a breaking change.
+3. One test per AC, named `AC-xx …`; include one failure-path test per endpoint.
+4. Update the API section of the README when the contract changes.
+api:
+  error-format:
+    description: JSON error response shape and HTTP status codes for HTTP handlers
+    applies_to: ["src/**/routes*", "src/server*"]
+testing:
+  ac-naming:
+    description: Name tests after acceptance criteria so verification can trace them
+billing:
+  money:
+    description: How to calculate prices, discounts and invoice totals — integer cents, basis points, single rounding, caps, invalid codes
+    applies_to: ["src/billing/**"]
+# Never commit secrets
+
+- No API keys, tokens, passwords or private URLs in code, tests, specs or evidence.
+- Read secrets from environment variables; document the variable name, never the value.
+# API error format
+
+Every error response is JSON: `{ "error": { "code": "<UPPER_SNAKE>", "message": "<human text>" } }`.
+
+- 400 `INVALID_INPUT` for validation failures; include the field name in `message`.
+- 404 `NOT_FOUND` when the resource does not exist.
+- 409 `CONFLICT` for duplicate or stale writes.
+- Never leak stack traces or internal ids in `message`.
+
+Why: clients branch on `code`, not on message text or status alone.
+# Test names carry the AC id
+
+Name each test after the acceptance criterion it proves, e.g. `test("AC-02 rejects empty title", …)`
+or `func TestAC02_RejectsEmptyTitle`. One AC may have several tests; every AC needs at least one.
+
+Why: `nexum verify` traces `test:<name>` mappings to real tests; reviewers can jump from AC to proof.
+
+apply patch
+patch: completed
+<repo>/README.md
+<repo>/src/server.mjs
+<repo>/src/todos.mjs
+<repo>/test/todos.test.mjs
+diff --git a/README.md b/README.md
+index a923dcdcacdcea9cc1efbc9327a79f7561bcddf7..03230227f42c42c213d30c75f5699b45084e353b
+--- a/README.md
++++ b/README.md
+@@ -2,3 +2,12 @@
+ 
+ A tiny Node API used by `examples/try-it.sh`. `src/billing/**` is covered by the example team
+ pack's `billing-strict` policy, so any change there is routed to Strict.
++
++## API
++
++- `GET /todos` returns the list of todos with status `200`.
++- `POST /todos` accepts `{"title":"write spec"}` and returns the created todo with status `201`.
++- `PATCH /todos/:id` accepts a JSON body with a boolean `done` field, such as `{"done":true}`
++  or `{"done":false}`. It updates only `done` and returns the full updated todo with status
++  `200`. A missing todo returns `404 NOT_FOUND`. Invalid JSON or a missing or non-boolean
++  `done` returns `400 INVALID_INPUT`.
+diff --git a/src/server.mjs b/src/server.mjs
+index 8262a49017468da66a656ddc6e3c99a7dd6cad98..dcbb9396c89a1ab4424a38c3dce2cb37eacb9b28
+--- a/src/server.mjs
++++ b/src/server.mjs
+@@ -1,9 +1,24 @@
+ import http from 'node:http';
+-import { createTodo, listTodos } from './todos.mjs';
++import { createTodo, listTodos, updateTodoDone } from './todos.mjs';
+ 
+ export function handler(req, res, body) {
+   if (req.method === 'GET' && req.url === '/todos') return send(res, 200, listTodos());
+   if (req.method === 'POST' && req.url === '/todos') return send(res, 201, createTodo(body.title));
++  if (req.method === 'PATCH') {
++    const match = /^\/todos\/([^/]+)$/.exec(req.url?.split('?', 1)[0]);
++    if (match) {
++      if (typeof body?.done !== 'boolean') {
++        return send(res, 400, { error: { code: 'INVALID_INPUT', message: 'done must be a boolean' } });
++      }
++
++      const id = Number(match[1]);
++      const todo = Number.isSafeInteger(id) && String(id) === match[1]
++        ? updateTodoDone(id, body.done)
++        : undefined;
++      if (!todo) return send(res, 404, { error: { code: 'NOT_FOUND', message: 'todo not found' } });
++      return send(res, 200, todo);
++    }
++  }
+   return send(res, 404, { error: { code: 'NOT_FOUND', message: 'route not found' } });
+ }
+ 
+@@ -17,6 +32,14 @@
+   http.createServer((req, res) => {
+     let raw = '';
+     req.on('data', (c) => (raw += c));
+-    req.on('end', () => handler(req, res, raw ? JSON.parse(raw) : {}));
++    req.on('end', () => {
++      let body;
++      try {
++        body = raw ? JSON.parse(raw) : {};
++      } catch {
++        return send(res, 400, { error: { code: 'INVALID_INPUT', message: 'body must be valid JSON' } });
++      }
++      handler(req, res, body);
++    });
+   }).listen(3000);
+ }
+diff --git a/src/todos.mjs b/src/todos.mjs
+index 55e7682c307047c8e2047673118ea609f3313c2a..78572474c0b6ffdba15ae2940131214235eb864d
+--- a/src/todos.mjs
++++ b/src/todos.mjs
+@@ -10,3 +10,12 @@
+ export function listTodos() {
+   return [...todos.values()];
+ }
++
++export function updateTodoDone(id, done) {
++  const todo = todos.get(id);
++  if (!todo) return undefined;
++
++  const updated = { ...todo, done };
++  todos.set(id, updated);
++  return updated;
++}
+diff --git a/test/todos.test.mjs b/test/todos.test.mjs
+index 06555a568d4c3b46171897bae9c96028aa646de9..fd80452b847dedc330222411c68fe0678ee07455
+--- a/test/todos.test.mjs
++++ b/test/todos.test.mjs
+@@ -1,5 +1,6 @@
+ import test from 'node:test';
+ import assert from 'node:assert/strict';
++import { handler } from '../src/server.mjs';
+ import { createTodo, listTodos } from '../src/todos.mjs';
+ 
+ test('creates and lists todos', () => {
+@@ -7,3 +8,42 @@
+   assert.equal(t.done, false);
+   assert.ok(listTodos().some((x) => x.id === t.id));
+ });
++
++function patchTodo(id, body) {
++  const res = {
++    setHeader() {},
++    end(payload) {
++      this.body = JSON.parse(payload);
++    },
++  };
++  handler({ method: 'PATCH', url: `/todos/${id}` }, res, body);
++  return res;
++}
++
++test('AC-01 updates and returns the todo for both boolean values', () => {
++  const todo = createTodo('update status');
++  for (const done of [true, false]) {
++    const res = patchTodo(todo.id, { done });
++    const expected = { ...todo, done };
++    assert.equal(res.statusCode, 200);
++    assert.deepEqual(res.body, expected);
++    assert.deepEqual(listTodos().find((item) => item.id === todo.id), expected);
++  }
++});
++
++test('AC-02 returns 404 when the todo does not exist', () => {
++  const res = patchTodo(Number.MAX_SAFE_INTEGER, { done: true });
++  assert.equal(res.statusCode, 404);
++  assert.equal(res.body.error.code, 'NOT_FOUND');
++});
++
++test('AC-03 rejects missing and non-boolean done values without updating the todo', () => {
++  const todo = createTodo('keep status');
++  for (const body of [undefined, null, {}, { done: 'true' }, { done: 1 }]) {
++    const res = patchTodo(todo.id, body);
++    assert.equal(res.statusCode, 400);
++    assert.equal(res.body.error.code, 'INVALID_INPUT');
++    assert.match(res.body.error.message, /done/);
++  }
++  assert.equal(listTodos().find((item) => item.id === todo.id).done, false);
++});
+
+exec
+/bin/zsh -lc 'git diff --check && git status --short' in <repo>
+ succeeded in 0ms:
+ M README.md
+ M src/server.mjs
+ M src/todos.mjs
+ M test/todos.test.mjs
+
+exec
+/bin/zsh -lc 'npm test' in <repo>
+exec
+/bin/zsh -lc 'npm run lint' in <repo>
+ succeeded in 33ms:
+
+> lint
+> node --check src/server.mjs && node --check src/todos.mjs
+
+
+ succeeded in 59ms:
+
+> test
+> node --test test/*.test.mjs
+
+✔ creates and lists todos (0.362833ms)
+✔ AC-01 updates and returns the todo for both boolean values (0.42025ms)
+✔ AC-02 returns 404 when the todo does not exist (0.056583ms)
+✔ AC-03 rejects missing and non-boolean done values without updating the todo (0.106ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 49.533375
+
+codex
+已实现 `PATCH /todos/:id`。请求体中的 `done` 接受 `true` 或 `false`，成功时只更新完成状态，返回 `200` 和完整的待办对象。待办不存在时返回 `404 NOT_FOUND`，请求体无效时返回 `400 INVALID_INPUT`。
+
+已更新 README。4 项测试全部通过，`npm run lint` 也已通过。
+tokens used
+27,262
+已实现 `PATCH /todos/:id`。请求体中的 `done` 接受 `true` 或 `false`，成功时只更新完成状态，返回 `200` 和完整的待办对象。待办不存在时返回 `404 NOT_FOUND`，请求体无效时返回 `400 INVALID_INPUT`。
+
+已更新 README。4 项测试全部通过，`npm run lint` 也已通过。

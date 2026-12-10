@@ -1,0 +1,18 @@
+schema: nexum.pack/v1
+id: acme
+version: 1.0.0
+description: Example team pack — API conventions, test naming, money calculation, and a billing policy floor.
+
+profiles:
+  lite: { tests: ac_traced }      # at Acme even quick changes trace every AC to a check
+
+policy:
+  - id: billing-strict
+    when: { paths: ["src/billing/**"] }
+    minimum_profile: strict
+    reason: Billing code moves money; approve the design before changing it.
+
+commands:
+  - id: no-console
+    run: "! grep -rn 'console.log' src"
+    required: true

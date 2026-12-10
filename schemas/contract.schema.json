@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum.task/v1/contract.schema.json",
+  "title": "Nexum task contract (nexum.task/v1)",
+  "description": "Written only by the nexum-spec internal tool. Field groups mirror the Nexum Coding Harness Task Contract so a Harness can import tasks without migration. See docs/harness-mapping.md.",
+  "type": "object",
+  "required": ["schema", "identity", "route", "scope", "profile", "policies", "capabilities", "approval", "lifecycle"],
+  "properties": {
+    "schema": { "const": "nexum.task/v1" },
+    "identity": {
+      "type": "object",
+      "required": ["id", "title", "revision", "created_at", "source", "tool"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[0-9]{8}-[a-z0-9-]+$" },
+        "title": { "type": "string", "minLength": 1 },
+        "revision": { "type": "integer", "minimum": 1 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "created_by": { "type": ["string", "null"] },
+        "source": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": { "type": "string", "examples": ["chat", "issue", "doc"] },
+            "ref": { "type": ["string", "null"] }
+          }
+        },
+        "tool": { "type": "string", "description": "nexum-spec@<version> that created the task" }
+      }
+    },
+    "route": {
+      "type": "object",
+      "required": ["decision"],
+      "properties": {
+        "decision": { "enum": ["new", "update"] },
+        "reason": { "type": ["string", "null"] }
+      }
+    },
+    "scope": {
+      "type": "object",
+      "required": ["paths", "risk"],
+      "properties": {
+        "paths": { "type": "array", "items": { "type": "string" }, "description": "Declared paths (files, directories or globs)." },
+        "risk": {
+          "type": "object",
+          "properties": {
+            "level": { "enum": ["low", "high", "unknown"] },
+            "signals": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "profile": {
+      "type": "object",
+      "required": ["id", "knobs", "history"],
+      "properties": {
+        "id": { "type": "string", "examples": ["lite", "strict"] },
+        "requested": { "type": "string" },
+        "overrides": { "$ref": "#/$defs/knobs" },
+        "knobs": { "$ref": "#/$defs/knobs" },
+        "floor": { "$ref": "#/$defs/knobs" },
+        "history": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": { "at": { "type": "string" }, "from": { "type": "string" }, "to": { "type": "string" }, "reason": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "policies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "source"],
+        "properties": {
+          "id": { "type": "string" },
+          "source": { "type": "string", "description": "project | pack:<id>" },
+          "minimum_profile": { "type": ["string", "null"] },
+          "require": { "$ref": "#/$defs/knobs" },
+          "reason": { "type": ["string", "null"] },
+          "matched_paths": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "required": ["plugin", "practices", "packs", "standards"],
+      "properties": {
+        "plugin": { "type": "string" },
+        "practices": { "enum": ["builtin", "superpowers"] },
+        "packs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "commit"],
+            "properties": { "id": { "type": "string" }, "ref": { "type": ["string", "null"] }, "commit": { "type": "string" }, "version": { "type": ["string", "null"] } }
+          }
+        },
+        "standards": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "digest"],
+            "properties": { "id": { "type": "string" }, "digest": { "type": "string" }, "injected_at": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "approval": {
+      "type": "object",
+      "required": ["required", "records"],
+      "properties": {
+        "required": { "type": "boolean" },
+        "records": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["by", "at", "spec_digest"],
+            "properties": {
+              "by": { "type": "string" },
+              "at": { "type": "string" },
+              "spec_digest": { "type": "string" },
+              "plan_digest": { "type": ["string", "null"] },
+              "note": { "type": ["string", "null"] },
+              "kind": { "type": "string", "description": "conversation = recorded by the agent after the human approved in chat (process control, not a trusted signature). A Harness adds trusted kinds." }
+            }
+          }
+        }
+      }
+    },
+    "lifecycle": {
+      "type": "object",
+      "required": ["status", "history"],
+      "properties": {
+        "status": { "enum": ["draft", "approved", "implementing", "verifying", "done", "blocked", "cancelled"] },
+        "base_commit": { "type": ["string", "null"] },
+        "blocked_from": { "type": "string" },
+        "history": { "type": "array" }
+      }
+    }
+  },
+  "$defs": {
+    "knobs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "clarify": { "enum": ["blocking", "standard", "deep"] },
+        "spec_depth": { "enum": ["brief", "full"] },
+        "plan": { "enum": ["inline", "file"] },
+        "approval": { "enum": ["none", "before_code"] },
+        "tests": { "enum": ["affected", "ac_traced", "tdd"] },
+        "review": { "enum": ["self", "independent"] }
+      }
+    }
+  }
+}

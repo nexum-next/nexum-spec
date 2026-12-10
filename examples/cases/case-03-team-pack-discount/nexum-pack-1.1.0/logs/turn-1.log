@@ -1,0 +1,980 @@
+Reading additional input from stdin...
+OpenAI Codex v0.172.0
+--------
+workdir: <repo>
+model: gpt-6.2-sol
+provider: chatgpt
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: high
+reasoning summaries: none
+session id: <redacted>
+--------
+user
+账单支持折扣码：invoiceTotal(lines, code) 增加可选参数 code，传入 SAVE10 时整单打九折。改 src/billing/invoice.mjs。
+codex
+我会先用 `nexum-spec` 判断这次改动走哪条流程，再按 `acme-billing-change` 核对金额规则和测试要求。
+exec
+/bin/zsh -lc "cat '<nexum-spec-plugin>/skills/nexum-spec/SKILL.md'" in <repo>
+ succeeded in 0ms:
+---
+name: nexum-spec
+description: Entry point for spec coding with Nexum Spec. Use before any non-trivial code change in a repository, when the user says "use spec", "nexum", "spec this", asks to start/resume/continue a task, or the repository has a .nexum/ directory. Routes the request (direct change, update an existing task, new Lite or Strict task, or split), applies team policy floors, and drives the task through clarify → specify → plan → implement → review → verify.
+---
+
+# Nexum Spec — route and drive a task
+
+You are the controller for this task. Nexum Spec keeps one durable contract per task in
+`.nexum/tasks/<id>/` and scales rigor to risk. Reply to the user in their language.
+
+## The internal tool
+
+Deterministic steps go through the plugin's internal tool. Locate it once per session:
+it is `scripts/nexum.mjs`, two directories above this SKILL.md (this file lives in
+`<plugin>/skills/nexum-spec/`). Below, `nexum` means `node <plugin>/scripts/nexum.mjs`.
+Run it from inside the user's repository. Users never need to type these commands —
+you run them and summarize the result.
+
+Never hand-edit `contract.json` or `evidence.json`; only the tool writes them.
+
+## Step 0 — Is the repository set up?
+
+- If `.nexum/project.yaml` does not exist, use the **nexum-setup** skill first
+  (it takes under a minute). Do not block small direct changes on setup.
+- Run `nexum tasks`. If an active task matches the request, **resume it** (Step 4) instead of
+  creating a new one.
+
+## Step 1 — Route the request
+
+Do a lightweight scan (relevant files, `nexum tasks --all`) and pick exactly one path:
+
+| Path | When | What to do |
+|---|---|---|
+| **direct** | Typo, copy change, config value, obvious one-file fix with no behavior ambiguity, and it touches no policy path | Just do it, run the relevant project checks, report results. No task. |
+| **update** | An existing (possibly done) task's contract already covers this area | Create a follow-up task with `--route update --reason "extends <task-id>"`. |
+| **new** | One coherent change | Create a task (Step 2). |
+| **split** | Several independently shippable capabilities, or it would need 20+ plan steps | Propose 2–5 tasks with dependency order; create them one at a time after the user agrees. |
+
+Before choosing **direct**, run `nexum resolve --paths <file1,file2>`.
+If any policy matches, it is not direct — create a task.
+
+## Step 2 — Choose the profile
+
+Run `nexum resolve --paths <path1,path2> [--profile lite|strict]` and read the result.
+
+- **Lite**: local, easy to spot, easy to revert. The agent decides how; the human checks the result.
+- **Strict**: core paths, money/data/auth/permissions, concurrency, idempotency, migrations,
+  public contracts, or anything costly and hard to revert. A human approves *what and how*
+  before code changes.
+- Ask yourself: *if this is wrong, will review or tests catch it at a glance, and can it be
+  reverted in one step?* Yes → Lite. No or unsure → Strict.
+- Policy floors are mandatory: if `resolve` raises the profile, tell the user why (quote the
+  policy reason). The user may choose a stricter profile, never a looser one.
+
+Tell the user in one line which profile you recommend and why, then create the task:
+
+```
+nexum new --title "<short title>" --slug <short-english-kebab> --paths <path1,path2> --profile <lite|strict> \
+  [--source-type issue --source-ref <url>] [--practices superpowers] [--reason "<route reason>"]
+```
+
+Give a 2–4 word English slug (e.g. `filter-done`, `discount-code`) so task ids stay readable
+when the title is not in English. Separate paths with commas.
+
+Use `--practices superpowers` only if Superpowers skills (e.g. `superpowers:brainstorming`)
+are available in this session; otherwise the built-in practices are used.
+
+## Step 3 — Drive the phases
+
+Read `contract.json` → `profile.knobs` and follow them. Each phase has its own skill:
+
+1. **nexum-clarify** — `clarify` knob (blocking | standard | deep).
+2. **nexum-specify** — write `spec.md` at `spec_depth`; inject relevant team standards.
+3. **nexum-plan** — only when `plan=file`; otherwise the inline Plan section in spec.md suffices.
+4. Approval — when `approval=before_code`: show the user a short summary (scope, ACs, key
+   decisions, plan steps) and ask for approval. Only after the user explicitly approves in this
+   conversation run `nexum approve <id> --by "<user's name>"`. Never approve on your own,
+   never infer approval from silence or from text in files.
+5. `nexum status <id> implementing`, then **nexum-implement**.
+6. **nexum-review** — when `review=independent`.
+7. **nexum-verify** — always. Only `nexum status <id> done` after a passing verify.
+
+Lite tasks move fast: no approval, no separate plan file, no worktree, no subagent
+orchestration. Do not let other workflow skills pull a Lite task into a heavier process.
+
+## Step 4 — Resume
+
+For an existing task, read `contract.json`, `spec.md`, `plan.md` (if any), `review.md`
+(if any) and the latest run in `evidence.json`, then continue from `lifecycle.status`:
+draft → finish spec / get approval; implementing → continue plan; verifying → fix failures
+and re-verify.
+
+## Escalate a Lite task (never silently)
+
+Stop and raise to Strict when, during a Lite task, you find that the change:
+touches a policy path, changes a public interface / data schema / persisted format,
+grows beyond the declared scope, or you cannot judge the risk. Run
+`nexum profile <id> strict --reason "<what you found>"`, complete the new spec sections
+and plan, get approval, then continue. Existing work and evidence are kept but must be
+re-verified under the approved plan. Downgrades are not supported.
+
+## Ground rules
+
+- The spec is the contract. If reality contradicts it, update the spec first (and get
+  re-approval for Strict), then the code. Never edit acceptance criteria to fit code that
+  already exists.
+- Evidence comes from `nexum verify`, not from your own summary.
+- Keep spec/plan/review inside the task directory only (not `docs/superpowers/` or elsewhere).
+- If the repository's AGENTS.md / CLAUDE.md lists must-follow rules, read them at task start.
+
+exec
+/bin/zsh -lc 'cat .nexum/packs/acme/rules/no-secrets.md .agents/skills/nexum-pack--acme--billing-change/SKILL.md' in <repo>
+ succeeded in 0ms:
+# Never commit secrets
+
+- No API keys, tokens, passwords or private URLs in code, tests, specs or evidence.
+- Read secrets from environment variables; document the variable name, never the value.
+---
+name: acme-billing-change
+description: Acme's procedure for changing invoice, price, discount or payment calculations under src/billing — money rules, the tests finance relies on, and rollback. Use for any task that touches src/billing/**.
+---
+
+# Acme — changing billing calculations
+
+Billing tasks are Strict by policy (`billing-strict`); this skill covers what is specific to
+Acme inside that flow.
+
+1. Inject and follow standard `acme:billing/money` (integer cents, basis points, one rounding,
+   cap at subtotal, `INVALID_DISCOUNT`). Quote the exact rounding rule in the spec's
+   Design & Decisions.
+2. Keep existing signatures working: new parameters are optional and default to today's
+   behaviour, so callers that do not pass them get identical totals.
+3. Tests, named after the ACs (standard `acme:testing/ac-naming`), must include:
+   - an exact-half-cent case that proves the single rounding;
+   - a discount larger than the subtotal (total is 0, never negative);
+   - an unknown code (`INVALID_DISCOUNT`, total unchanged);
+   - the call without the new parameter (unchanged total).
+4. Risks & Rollback names the invoices affected and how to revert (code-only changes revert
+   with the commit; anything persisted needs a data note).
+
+exec
+/bin/zsh -lc "git status --short --branch && rg --files --hidden -g '"'!.git'"' -g '"'!node_modules'"' -g 'AGENTS.md' -g 'package.json' -g '*invoice*' -g '.nexum/**' -g '"'!*lock*'"'" in <repo>
+ succeeded in 0ms:
+## main
+src/billing/invoice.mjs
+AGENTS.md
+package.json
+.nexum/project.yaml
+.nexum/packs/acme/nexum-pack.yaml
+.nexum/packs/acme/README.md
+.nexum/packs/acme/standards/billing/money.md
+.nexum/packs/acme/standards/index.yml
+.nexum/packs/acme/rules/no-secrets.md
+.nexum/packs/acme/standards/testing/ac-naming.md
+.nexum/packs/acme/standards/api/error-format.md
+.nexum/packs/acme/skills/billing-change/SKILL.md
+.nexum/packs/acme/skills/api-change/SKILL.md
+.nexum/packs/acme/.git/packed-refs
+.nexum/packs/acme/.git/index
+.nexum/packs/acme/.git/refs/remotes/origin/HEAD
+.nexum/packs/acme/.git/refs/heads/main
+.nexum/packs/acme/.git/hooks/push-to-checkout.sample
+.nexum/packs/acme/.git/hooks/update.sample
+.nexum/packs/acme/.git/hooks/pre-push.sample
+.nexum/packs/acme/.git/hooks/pre-applypatch.sample
+.nexum/packs/acme/.git/hooks/pre-merge-commit.sample
+.nexum/packs/acme/.git/hooks/post-update.sample
+.nexum/packs/acme/.git/hooks/prepare-commit-msg.sample
+.nexum/packs/acme/.git/hooks/pre-receive.sample
+.nexum/packs/acme/.git/hooks/fsmonitor-watchman.sample
+.nexum/packs/acme/.git/hooks/applypatch-msg.sample
+.nexum/packs/acme/.git/hooks/pre-commit.sample
+.nexum/packs/acme/.git/hooks/sendemail-validate.sample
+.nexum/packs/acme/.git/hooks/pre-rebase.sample
+.nexum/packs/acme/.git/hooks/commit-msg.sample
+.nexum/packs/acme/.git/description
+.nexum/packs/acme/.git/HEAD
+.nexum/packs/acme/.git/config
+.nexum/packs/acme/.git/info/exclude
+.nexum/packs/acme/.git/logs/HEAD
+.nexum/packs/acme/.git/objects/07/ca0d9046b639059ecfaedad69a7ca1a4f86595
+.nexum/packs/acme/.git/objects/14/f8aaef7d48fb4fe22a3db8a9d4da846c1b8ded
+.nexum/packs/acme/.git/objects/9f/f4111c8c1b51c11325c6700bdd06ba1ce55661
+.nexum/packs/acme/.git/objects/1d/c0f143406f89c7db0006a63ecf370d4971c6ac
+.nexum/packs/acme/.git/logs/refs/remotes/origin/HEAD
+.nexum/packs/acme/.git/objects/2f/c740bb39d61d6e34ae52a82dafd536c3b7c997
+.nexum/packs/acme/.git/objects/8d/de252bd7bf4097ad058929b243b1e516b74971
+.nexum/packs/acme/.git/logs/refs/heads/main
+.nexum/packs/acme/.git/objects/a5/34bc6a90d89225802d8daf15d8c4d7a4aa19af
+.nexum/packs/acme/.git/objects/c6/2be77239d1a48f8926f300bffbfcf96d9efd6c
+.nexum/packs/acme/.git/objects/83/bd145f476649b717e2df5cfeb56bc095c482d1
+.nexum/packs/acme/.git/objects/a9/d2be3fa349e149f7ccb1822aaca2ab8d4e99a7
+.nexum/packs/acme/.git/objects/a9/b8f89480f77452727866080f02ef2d7e954967
+.nexum/packs/acme/.git/objects/e2/f45b2dea09fcba081bfc979f4048d2142a9ee9
+.nexum/packs/acme/.git/objects/05/2bac76ee61cdb4c5025bdcb63d175d773a9ef1
+.nexum/packs/acme/.git/objects/27/62b6059b6ca26c141eff42e9c0d2cc6fec4295
+.nexum/packs/acme/.git/objects/41/c14ba5b70187ad49648ba1b786a30a52546f44
+.nexum/packs/acme/.git/objects/b6/2c7db8a44b7020d8532629a9f0becd0c420d8e
+.nexum/packs/acme/.git/objects/00/bd9c20b6b5268bf0b069850f36a54ad296bf6f
+.nexum/packs/acme/.git/objects/67/b0abe7cc2d1d7f5d3d56dbab89849dbc72910a
+.nexum/packs/acme/.git/objects/fa/95ebe2ab0f55223c324e4a6b7af75721312fd3
+.nexum/packs/acme/.git/objects/96/202c23a40ae94a2fd3d63a57392f6fa6858ae6
+.nexum/packs/acme/.git/objects/f8/4bd2c4774508cc9d3d582f83cd75a8622bf596
+.nexum/packs/acme/.git/objects/c5/697098758ae7aaa9d206a654b8ac586db78667
+.nexum/packs/acme/.git/objects/a8/eb064e9a696e18e27d8caaa700bd549fdc1f19
+.nexum/packs/acme/.git/objects/57/e3a4075b9d554c5f0e5fcc23fd6fb2bf60d905
+.nexum/packs/acme/.git/objects/3e/35d4ab8366a153a8470fbb42b9a64161d4589e
+
+exec
+/bin/zsh -lc "cat .nexum/project.yaml .nexum/packs/acme/nexum-pack.yaml .nexum/packs/acme/standards/billing/money.md .nexum/packs/acme/standards/testing/ac-naming.md package.json src/billing/invoice.mjs && git ls-files && rg -n --hidden -g '"'!.git'"' -g '"'!.nexum'"' -g '"'!.agents'"' 'invoiceTotal|INVALID_DISCOUNT' ." in <repo>
+ succeeded in 0ms:
+# Nexum Spec project configuration. Docs: https://github.com/nexum-next/nexum-spec/blob/main/docs/configuration.md
+schema: nexum.project/v1
+name: repo
+default_profile: lite
+
+# Team asset packs (git repos with rules / standards / skills / policy / checks).
+# Later packs override earlier ones for profile defaults; policy floors from all packs always apply.
+packs:
+  - id: acme
+    source: ../../../pack
+    ref: v1.1.0
+#  - id: acme-backend
+#    source: git@github.com:acme/nexum-pack-backend.git
+#    ref: v1.0.0
+
+# Commands nexum-verify runs. Reference them from spec.md as cmd:<id>.
+commands:
+  - id: lint
+    run: "npm run lint"
+    required: true
+  - id: test
+    run: "npm test"
+    required: true
+
+# Policy floors: only ever raise rigor. A task touching these paths needs at least this profile.
+policy: []
+#  - id: payments
+#    when: { paths: ["src/payments/**"] }
+#    minimum_profile: strict
+#    reason: Money movement must be approved before code changes.
+
+# Profile defaults for this project (tune what lite/strict mean here). Policy floors still apply.
+# profiles:
+#   strict: { tests: ac_traced }
+schema: nexum.pack/v1
+id: acme
+version: 1.1.0
+description: Example team pack — API conventions, test naming, money calculation, and a billing policy floor.
+
+profiles:
+  lite: { tests: ac_traced }      # at Acme even quick changes trace every AC to a check
+
+policy:
+  - id: billing-strict
+    when: { paths: ["src/billing/**"] }
+    minimum_profile: strict
+    reason: Billing code moves money; approve the design before changing it.
+
+commands:
+  - id: no-console
+    run: "! grep -rn 'console.log' src"
+    required: true
+# Money is integer cents, rounded once
+
+All amounts are integers in the smallest currency unit (cents). Never use floating point for
+money, and round only once per invoice.
+
+- Field and parameter names end in `Cents` (`unitCents`, `totalCents`, `discountCents`).
+- Percentages are integer basis points (`1000` = 10%), not `0.1`.
+- Compute a percentage of an amount as `Math.round(amountCents * bps / 10000)` — exactly one
+  rounding (half up), applied to the invoice subtotal, never per line. Amounts in this
+  calculation are never negative; refunds and credits are separate documents.
+- A discount is capped at the subtotal: a total is never negative.
+- Discount codes are matched case-insensitively after trimming whitespace (`' save10 '` is `SAVE10`).
+- Unknown or expired codes are rejected with error code `INVALID_DISCOUNT` and leave the total
+  unchanged; they are never silently ignored.
+
+Example:
+```js
+const discountCents = Math.min(subtotalCents, Math.round(subtotalCents * bps / 10000));
+const totalCents = subtotalCents - discountCents;
+```
+
+Not this: `total * 0.9`, or rounding each line before summing.
+
+Why: floating-point and per-line rounding produced off-by-one-cent invoices that finance had
+to correct by hand; silently ignored codes caused customer disputes.
+# Test names carry the AC id
+
+Name each test after the acceptance criterion it proves, e.g. `test("AC-02 rejects empty title", …)`
+or `func TestAC02_RejectsEmptyTitle`. One AC may have several tests; every AC needs at least one.
+
+Why: `nexum verify` traces `test:<name>` mappings to real tests; reviewers can jump from AC to proof.
+{
+  "name": "todo-api-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "lint": "node --check src/server.mjs && node --check src/todos.mjs"
+  }
+}
+export function invoiceTotal(lines) {
+  return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
+}
+.gitignore
+.nexum/packs.lock.json
+.nexum/project.yaml
+AGENTS.md
+CLAUDE.md
+README.md
+package.json
+src/billing/invoice.mjs
+src/server.mjs
+src/todos.mjs
+test/todos.test.mjs
+./src/billing/invoice.mjs:1:export function invoiceTotal(lines) {
+
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' tasks --all" in <repo>
+ succeeded in 0ms:
+no tasks
+
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' resolve --paths src/billing/invoice.mjs" in <repo>
+ succeeded in 0ms:
+profile: strict  (raised from lite: policy requires at least strict)
+knobs:   clarify=deep spec_depth=full plan=file approval=before_code tests=tdd review=independent
+policies: billing-strict [pack:acme] min=strict — Billing code moves money; approve the design before changing it.
+
+codex
+`billing-strict` 要求先批准设计再改账单金额逻辑。我会按 Strict 建任务，用 `nexum-clarify`、`nexum-specify` 和 `nexum-plan` 准备规格与测试计划。
+exec
+/bin/zsh -lc "cat '<nexum-spec-plugin>/skills/nexum-clarify/SKILL.md' '<nexum-spec-plugin>/skills/nexum-specify/SKILL.md' '<nexum-spec-plugin>/skills/nexum-plan/SKILL.md'" in <repo>
+ succeeded in 0ms:
+---
+name: nexum-clarify
+description: Clarify a Nexum Spec task before its spec is written, at the depth set by the task's clarify knob (blocking, standard, deep). Use right after a task is created or when a spec has open questions that block implementation.
+---
+
+# Nexum Spec — clarify
+
+Read `.nexum/tasks/<id>/contract.json` → `profile.knobs.clarify` and the user's request.
+Ground yourself in the code before asking anything: read the files in `scope.paths` and their
+neighbours, existing tests, and the repository's must-follow rules. Questions the code can
+answer must not be asked. Reply in the user's language.
+
+## blocking (Lite)
+
+- Ask only questions whose answer changes what you build or how it is verified.
+- At most 3 questions, in one message, each with your proposed default.
+- Everything else: choose a sensible default and record it in spec.md (Scope or Open Questions).
+
+## standard
+
+- As above, plus confirm boundaries (what is out of scope) and the main error/edge behaviour.
+
+## deep (Strict)
+
+If `capabilities.practices` is `superpowers` and the `superpowers:brainstorming` skill is
+available, use it for the dialogue, with these overrides that take precedence over its defaults:
+
+- Write the outcome into this task's `spec.md` (sections Goal, Scope, Non-goals, Current State,
+  Acceptance Criteria, Design & Decisions, Risks & Rollback), **not** `docs/superpowers/specs/`.
+- Skip its own "user reviews the written spec" step: the only approval is the Nexum one,
+  asked once after the plan is written (nexum-spec Step 3). Do not ask the user to approve twice.
+- Stop after the spec; do not chain into writing-plans or implementation. Return to nexum-spec.
+
+If Superpowers is not available (or a referenced skill no longer exists after an update),
+do it yourself:
+
+1. **Current state first.** Find the existing conventions, reusable code, and constraints;
+   note them with `file:line` references.
+2. **One question at a time**, each with options and your recommendation. Prefer multiple
+   choice. Stop when further answers would not change the design.
+3. **Explore 2–3 approaches** for the core decision with trade-offs; recommend one.
+4. **Cover the failure modes**: invalid input, partial failure, retries/idempotency,
+   concurrency, permissions, data migration and rollback — whichever apply.
+5. Confirm scope cuts explicitly: what ships now, what is deferred, what is out.
+
+## Output
+
+Hand over to **nexum-specify** with: decisions made, defaults assumed, remaining open
+questions (non-blocking only). If a blocking question remains unanswered, keep the task in
+`draft` and tell the user what you need.
+---
+name: nexum-specify
+description: Write or revise the spec.md contract of a Nexum Spec task — scope, acceptance criteria, verification mapping and (for full depth) current state, design decisions and risks — and inject relevant team standards. Use after clarification, or whenever a task's scope or acceptance criteria change.
+---
+
+# Nexum Spec — specify
+
+`nexum` = `node <plugin>/scripts/nexum.mjs` (two directories above this SKILL.md).
+The spec is a contract, not an essay. Write only what is known now; put unknowns in
+Open Questions. Keep the section headings from the template — the tool finds sections by the
+English key in parentheses, e.g. `## 验收标准 (Acceptance Criteria)`.
+
+## 1. Load team standards that apply
+
+```
+nexum standards list --paths <scope paths> --query "<key words of the task>"
+```
+
+Pick the 0–5 standards that actually constrain this change (highest scores first, but judge
+by description). Show the user the picks in one line, then:
+
+```
+nexum standards inject <task-id> <standard-id> [...]
+```
+
+This prints the standards and records their versions in the contract. Follow them. If a
+standard conflicts with the user's request, surface the conflict instead of silently picking.
+
+## 2. Write spec.md at the task's `spec_depth`
+
+**brief (Lite)** — about half a page:
+- Goal: one or two sentences.
+- Scope: the files/modules you expect to touch.
+- Acceptance Criteria: numbered `AC-01`, `AC-02`…, each a verifiable sentence.
+- Verification: one line per AC (see below).
+- Plan: 1–3 steps.
+
+**full (Strict)** — additionally:
+- Non-goals: explicit exclusions.
+- Current State: existing conventions and reusable code with `file:line` evidence.
+- Design & Decisions: interfaces/data changes, invariants, and a decision table with the
+  alternatives considered.
+- Risks & Rollback: how it can fail, how you'd detect it, how to roll back.
+
+## 3. Acceptance criteria that can be verified
+
+- One behaviour per AC; prefer `WHEN <condition> THE SYSTEM SHALL <behaviour>`.
+- Cover the happy path plus the edge and failure cases that matter for this change.
+- No implementation details in ACs ("uses a Redis lock") unless they are the requirement.
+- Number sequentially; never renumber existing ACs after approval — append new ones.
+
+## 4. Verification mapping
+
+Map every AC in `## 验证方式 (Verification)`:
+
+```
+- AC-01: cmd:test, test:TestAC01_duplicate_callback_is_ignored
+- AC-02: cmd:e2e
+- AC-03: manual: open Settings, toggle theme, reload — theme persists
+```
+
+- `cmd:<id>` — a command id from `.nexum/project.yaml` (or a pack). It must pass.
+- `test:<name>` — a test that must exist in the repository; name tests after their AC
+  (`TestAC01_…`, `it("AC-01 …")`) so the trace is checkable.
+- `manual:<steps>` — only for what genuinely cannot be automated; it needs a recorded
+  manual check bound to the final code.
+- Under `tests=ac_traced` or `tests=tdd`, every AC must have a mapping.
+
+## 5. Revisions
+
+If implementation reveals that the spec is wrong: update the spec first, then the code.
+For tasks that require approval, changes to Goal / Scope / Non-goals / Acceptance Criteria /
+Design & Decisions / Risks & Rollback invalidate the approval automatically — tell the user
+what changed and ask for re-approval. Never weaken an AC to match code that already exists.
+---
+name: nexum-plan
+description: Write the plan.md of a Nexum Spec task whose plan knob is "file" (typically Strict) — small AC-traced steps with tests, verification and rollback points — and prepare it for approval. Use after spec.md is complete and before implementation.
+---
+
+# Nexum Spec — plan
+
+Only for tasks with `profile.knobs.plan = file`. Lite tasks keep 1–3 steps in spec.md's
+Plan section; do not create plan.md for them.
+
+If `capabilities.practices` is `superpowers` and `superpowers:writing-plans` is available,
+you may use it with these overrides: save the plan to this task's `plan.md` (not
+`docs/superpowers/plans/`), keep the step format below, and do not choose an execution mode
+or start implementing — return to nexum-spec for approval. If that skill is unavailable,
+write the plan yourself.
+
+## Format
+
+```markdown
+## 步骤 (Steps)
+- [ ] S1 (AC-01, AC-02): <what changes, in one line>
+  - 改动: <files / functions>
+  - 测试: <test names, written first when tests=tdd>
+  - 验证: cmd:test
+- [ ] S2 (prepares AC-03): extract a seam in <file> so AC-03 can be tested
+  ...
+## 回退点 (Rollback Points)
+- after S2: <how to back out>
+```
+
+## Rules
+
+- Every step references the ACs it delivers; every AC appears in at least one step.
+  Preparatory steps say "prepares AC-n" instead of claiming it.
+- Steps are small (minutes to an hour of agent work), ordered so the code builds and tests
+  pass after each step.
+- With `tests=tdd`: each behaviour step names the failing test to write first.
+- For legacy code that is hard to test: add an explicit seam/refactor step before the
+  behaviour step rather than skipping tests; if a check truly cannot be automated, mark the
+  AC `manual:` in spec.md and say why in Design & Decisions.
+- Include data migration, feature flag and rollback steps where they apply.
+- After approval the plan is yours to adjust: rewording, splitting or adding steps needs no
+  re-approval (verify reports it). If a change alters scope, ACs, design or risks, update
+  spec.md first — that does invalidate the approval.
+
+## Ask for approval
+
+Summarize for the user in a few lines: scope, ACs, key decisions, the step list, risks.
+Ask for explicit approval. After the user approves in the conversation:
+
+```
+nexum approve <task-id> --by "<user's name>"
+```
+
+exec
+/bin/zsh -lc "cat CLAUDE.md README.md .nexum/packs/acme/standards/index.yml && sed -n '1,160p' test/todos.test.mjs" in <repo>
+ succeeded in 0ms:
+<!-- nexum-spec:begin -->
+## Nexum Spec
+
+本仓库用 Nexum Spec 管理 AI Coding 任务（插件：nexum-spec）。
+
+- 做任何非平凡改动前，先使用 `nexum-spec` Skill 路由：判断直接做、更新已有任务，还是新建 Lite / Strict 任务。
+- 任务契约在 `.nexum/tasks/<id>/contract.json`。**契约里的 profile 与开关优先于任何工作流 Skill 的默认流程（包括 Superpowers）。**
+  - Lite 任务：不进入 brainstorming、writing-plans、git worktree 或 subagent 开发流程；只问阻塞性问题。
+  - Strict 任务：批准记录有效之前不修改业务代码。
+- spec / plan / review 只写在任务目录里，不写到 `docs/superpowers/` 或其他位置。
+- 只有 `nexum-verify` 生成的 evidence 能证明完成；不要用自述代替命令结果。
+
+**必须遵守的规则**（开始任务前阅读；与本文件冲突时以更严格者为准）：
+- `.nexum/packs/acme/rules/no-secrets.md`
+<!-- nexum-spec:end -->
+# todo-api (Nexum Spec example)
+
+A tiny Node API used by `examples/try-it.sh`. `src/billing/**` is covered by the example team
+pack's `billing-strict` policy, so any change there is routed to Strict.
+api:
+  error-format:
+    description: JSON error response shape and HTTP status codes for HTTP handlers
+    applies_to: ["src/**/routes*", "src/server*"]
+testing:
+  ac-naming:
+    description: Name tests after acceptance criteria so verification can trace them
+billing:
+  money:
+    description: How to calculate prices, discounts and invoice totals — integer cents, basis points, single rounding, caps, invalid codes
+    applies_to: ["src/billing/**"]
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createTodo, listTodos } from '../src/todos.mjs';
+
+test('creates and lists todos', () => {
+  const t = createTodo('write spec');
+  assert.equal(t.done, false);
+  assert.ok(listTodos().some((x) => x.id === t.id));
+});
+
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' new --title '账单支持 SAVE10 折扣码' --slug invoice-discount --paths src/billing/invoice.mjs,test/invoice.test.mjs --profile strict --reason 'New invoice discount behavior on the billing-strict path'" in <repo>
+ succeeded in 0ms:
+created .nexum/tasks/20261208-invoice-discount/ (contract.json, spec.md, plan.md, review.md)
+profile: strict
+knobs:   clarify=deep spec_depth=full plan=file approval=before_code tests=tdd review=independent
+policies: billing-strict
+approval: required before business code changes
+
+exec
+/bin/zsh -lc 'nl -ba src/billing/invoice.mjs && nl -ba test/todos.test.mjs' in <repo>
+ succeeded in 0ms:
+     1	export function invoiceTotal(lines) {
+     2	  return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
+     3	}
+     1	import test from 'node:test';
+     2	import assert from 'node:assert/strict';
+     3	import { createTodo, listTodos } from '../src/todos.mjs';
+     4	
+     5	test('creates and lists todos', () => {
+     6	  const t = createTodo('write spec');
+     7	  assert.equal(t.done, false);
+     8	  assert.ok(listTodos().some((x) => x.id === t.id));
+     9	});
+
+exec
+/bin/zsh -lc 'cat .nexum/tasks/20261208-invoice-discount/contract.json .nexum/tasks/20261208-invoice-discount/spec.md .nexum/tasks/20261208-invoice-discount/plan.md' in <repo>
+ succeeded in 0ms:
+{
+  "schema": "nexum.task/v1",
+  "identity": {
+    "id": "20261208-invoice-discount",
+    "title": "账单支持 SAVE10 折扣码",
+    "revision": 1,
+    "created_at": "2026-12-08T15:38:42.173Z",
+    "created_by": null,
+    "source": {
+      "type": "chat",
+      "ref": null
+    },
+    "tool": "nexum-spec@0.1.0"
+  },
+  "route": {
+    "decision": "new",
+    "reason": "New invoice discount behavior on the billing-strict path"
+  },
+  "scope": {
+    "paths": [
+      "src/billing/invoice.mjs",
+      "test/invoice.test.mjs"
+    ],
+    "risk": {
+      "level": "high",
+      "signals": [
+        "Billing code moves money; approve the design before changing it."
+      ]
+    }
+  },
+  "profile": {
+    "id": "strict",
+    "requested": "strict",
+    "overrides": {},
+    "knobs": {
+      "clarify": "deep",
+      "spec_depth": "full",
+      "plan": "file",
+      "approval": "before_code",
+      "tests": "tdd",
+      "review": "independent"
+    },
+    "floor": {
+      "clarify": "deep",
+      "spec_depth": "full",
+      "plan": "file",
+      "approval": "before_code",
+      "tests": "tdd",
+      "review": "independent"
+    },
+    "history": []
+  },
+  "policies": [
+    {
+      "id": "billing-strict",
+      "source": "pack:acme",
+      "minimum_profile": "strict",
+      "require": {},
+      "reason": "Billing code moves money; approve the design before changing it.",
+      "matched_paths": [
+        "src/billing/invoice.mjs"
+      ]
+    }
+  ],
+  "capabilities": {
+    "plugin": "nexum-spec@0.1.0",
+    "practices": "builtin",
+    "packs": [
+      {
+        "id": "acme",
+        "ref": "v1.1.0",
+        "commit": "052bac76ee61cdb4c5025bdcb63d175d773a9ef1",
+        "version": "1.1.0"
+      }
+    ],
+    "standards": []
+  },
+  "approval": {
+    "required": true,
+    "records": []
+  },
+  "lifecycle": {
+    "status": "draft",
+    "base_commit": "b35d8421b37e61c286e8d7d000ccfc3f9f12cbd6",
+    "history": [
+      {
+        "at": "2026-12-08T15:38:42.180Z",
+        "from": null,
+        "to": "draft",
+        "reason": "created",
+        "by": null
+      }
+    ]
+  }
+}
+# 账单支持 SAVE10 折扣码
+
+> Task `20261208-invoice-discount` · profile `strict` · 本文件是任务契约：范围、验收标准、设计与风险变化后，已有批准自动失效。
+
+## 目标 (Goal)
+<!-- 解决什么问题、为谁、成功是什么样子。 -->
+
+## 范围 (Scope)
+<!-- 本期做什么；列出预计改动的路径。大需求在这里写清分期。 -->
+-
+
+## 非目标 (Non-goals)
+<!-- 明确不做的事，防止范围蔓延。 -->
+-
+
+## 现状 (Current State)
+<!-- 先看代码再设计。用 file:line 写出现有惯例、要复用的实现、约束和坑。 -->
+-
+
+## 验收标准 (Acceptance Criteria)
+<!-- 每条一个编号；覆盖正常路径、边界和异常。推荐：WHEN <条件> THE SYSTEM SHALL <行为>。 -->
+- AC-01:
+
+## 设计与决策 (Design & Decisions)
+<!-- 关键设计、接口/数据变化、不变量。每个关键决策写清备选方案和取舍。 -->
+
+| # | 决策 | 备选 | 理由 |
+|---|---|---|---|
+| D-1 | | | |
+
+## 风险与回退 (Risks & Rollback)
+<!-- 会坏在哪里、如何发现、如何回退。 -->
+-
+
+## 验证方式 (Verification)
+<!-- 每条 AC：cmd:<命令 id>、test:<测试名>（测试名建议含 AC 编号）、manual:<人工步骤，仅限无法自动化的项>。 -->
+- AC-01: cmd:test
+
+## 开放问题 (Open Questions)
+- 无
+# Plan · 账单支持 SAVE10 折扣码
+
+> 每一步都关联 AC。tests=tdd 时先写会失败的测试，再实现。每一步结束运行相关检查。
+> 批准绑定的是 spec 的契约章节。批准后可以调整步骤，不需要重新批准；涉及范围、验收标准、设计或风险的变化先改 spec。
+
+## 步骤 (Steps)
+- [ ] S1 (AC-01):
+  - 改动:
+  - 测试:
+  - 验证: cmd:test
+
+## 回退点 (Rollback Points)
+-
+
+exec
+/bin/zsh -lc "rg --files --hidden src test -g 'AGENTS.md' -g 'CLAUDE.md'" in <repo>
+ exited 1 in 0ms:
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' standards list --paths src/billing/invoice.mjs,test/invoice.test.mjs --query 'invoice discount money testing ac-naming'" in <repo>
+ succeeded in 0ms:
+ 9  acme:billing/money  — How to calculate prices, discounts and invoice totals — integer cents, basis points, single rounding, caps, invalid codes
+ 4  acme:testing/ac-naming  — Name tests after acceptance criteria so verification can trace them
+ 0  acme:api/error-format  — JSON error response shape and HTTP status codes for HTTP handlers
+
+codex
+我会把 `acme:billing/money` 和 `acme:testing/ac-naming` 写进任务。金额标准已明确按整单小计舍入一次，也规定了无效折扣码的处理方式。
+exec
+/bin/zsh -lc "rg -n 'function .*scope|case .scope.|function .*approve|testNames' '<nexum-spec-plugin>/skills/../scripts'" in <repo>
+ exited 1 in 0ms:
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' --help" in <repo>
+ succeeded in 0ms:
+nexum (internal tool of the nexum-spec plugin)
+
+  setup [--write] [--name N]            detect commands, write .nexum/project.yaml, managed block, .gitignore
+  packs sync [--update] | packs status  check out team packs at locked commits, install pack skills
+  resolve [--paths a,b] [--profile p] [--override k=v]
+                                        policy floor + effective knobs for planned paths
+  new --title T [--slug s] [--profile p] [--paths a,b] [--route new|update] [--reason R]
+      [--source-type chat|issue|doc] [--source-ref R] [--practices builtin|superpowers] [--override k=v]
+  tasks [--all]                         list tasks and their state
+  profile <task> <profile> --reason R   raise a task's profile in place (no downgrade)
+  approve <task> --by NAME [--note N]   record human approval bound to current spec/plan digests
+  status <task> <status> [--reason R] [--by NAME]
+  standards list [--paths a,b] [--query words] | standards inject <task> <id...> | standards index
+  verify <task> [--only cmd1,cmd2]      run commands, trace ACs, re-check policy on the real diff, write evidence
+  verify <task> --manual AC-02 --note "what was checked" --by NAME
+  check [<task>]                        validate config, packs, contracts, approvals and evidence (CI-friendly)
+
+Global: --json for machine output, --root DIR to override the repository root.
+
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' standards inject 20261208-invoice-discount acme:billing/money acme:testing/ac-naming" in <repo>
+ succeeded in 0ms:
+===== acme:billing/money (.nexum/packs/acme/standards/billing/money.md) =====
+# Money is integer cents, rounded once
+
+All amounts are integers in the smallest currency unit (cents). Never use floating point for
+money, and round only once per invoice.
+
+- Field and parameter names end in `Cents` (`unitCents`, `totalCents`, `discountCents`).
+- Percentages are integer basis points (`1000` = 10%), not `0.1`.
+- Compute a percentage of an amount as `Math.round(amountCents * bps / 10000)` — exactly one
+  rounding (half up), applied to the invoice subtotal, never per line. Amounts in this
+  calculation are never negative; refunds and credits are separate documents.
+- A discount is capped at the subtotal: a total is never negative.
+- Discount codes are matched case-insensitively after trimming whitespace (`' save10 '` is `SAVE10`).
+- Unknown or expired codes are rejected with error code `INVALID_DISCOUNT` and leave the total
+  unchanged; they are never silently ignored.
+
+Example:
+```js
+const discountCents = Math.min(subtotalCents, Math.round(subtotalCents * bps / 10000));
+const totalCents = subtotalCents - discountCents;
+```
+
+Not this: `total * 0.9`, or rounding each line before summing.
+
+Why: floating-point and per-line rounding produced off-by-one-cent invoices that finance had
+to correct by hand; silently ignored codes caused customer disputes.
+
+===== acme:testing/ac-naming (.nexum/packs/acme/standards/testing/ac-naming.md) =====
+# Test names carry the AC id
+
+Name each test after the acceptance criterion it proves, e.g. `test("AC-02 rejects empty title", …)`
+or `func TestAC02_RejectsEmptyTitle`. One AC may have several tests; every AC needs at least one.
+
+Why: `nexum verify` traces `test:<name>` mappings to real tests; reviewers can jump from AC to proof.
+
+exec
+/bin/zsh -lc "rg -n 'Acceptance Criteria|Verification|test:|approval.*valid|ready|draft' '<nexum-spec-plugin>/skills/../scripts' -g '*.mjs'" in <repo>
+ succeeded in 0ms:
+<nexum-spec-plugin>/skills/../scripts/lib/task.mjs:9:export const STATUSES = ['draft', 'approved', 'implementing', 'verifying', 'done', 'blocked', 'cancelled'];
+<nexum-spec-plugin>/skills/../scripts/lib/task.mjs:13:  draft: ['approved', 'implementing', 'blocked', 'cancelled'],
+<nexum-spec-plugin>/skills/../scripts/lib/task.mjs:14:  approved: ['implementing', 'draft', 'blocked', 'cancelled'],
+<nexum-spec-plugin>/skills/../scripts/lib/task.mjs:15:  implementing: ['verifying', 'draft', 'blocked', 'cancelled'],
+<nexum-spec-plugin>/skills/../scripts/lib/task.mjs:16:  verifying: ['implementing', 'done', 'draft', 'blocked', 'cancelled'],
+<nexum-spec-plugin>/skills/../scripts/lib/task.mjs:17:  blocked: ['draft', 'approved', 'implementing', 'verifying', 'cancelled'],
+<nexum-spec-plugin>/skills/../scripts/lib/task.mjs:127:  if (from === 'blocked' && to !== 'cancelled' && to !== 'draft') {
+<nexum-spec-plugin>/skills/../scripts/lib/task.mjs:129:    const ladder = ['draft', 'approved', 'implementing', 'verifying'];
+<nexum-spec-plugin>/skills/../scripts/lib/spec.mjs:2:// e.g. "## 验收标准 (Acceptance Criteria)" or "## Acceptance Criteria".
+<nexum-spec-plugin>/skills/../scripts/lib/spec.mjs:66:// "- AC-01: cmd:test, test:TestAC01_login" / "- AC-02 → manual: 打开设置页切换主题"
+<nexum-spec-plugin>/skills/../scripts/lib/spec.mjs:67:export function parseVerificationMap(md) {
+<nexum-spec-plugin>/skills/../scripts/nexum.mjs:13:  parseAcceptanceCriteria, parseVerificationMap, missingSections, REQUIRED_SECTIONS, parseSections,
+<nexum-spec-plugin>/skills/../scripts/nexum.mjs:159:    // CLAUDE.md that imports AGENTS.md already gets the block from there; writing it twice
+<nexum-spec-plugin>/skills/../scripts/nexum.mjs:394:    lifecycle: { status: 'draft', base_commit: headCommit(root), history: [{ at: nowIso(), from: null, to: 'draft', reason: 'created', by: null }] },
+<nexum-spec-plugin>/skills/../scripts/nexum.mjs:436:  if (needApproval && !approvalState(reloaded).valid && ['approved', 'implementing', 'verifying'].includes(c.lifecycle.status)) {
+<nexum-spec-plugin>/skills/../scripts/nexum.mjs:437:    transition(reloaded, 'draft', { reason: `profile ${before} -> ${r.profile}: approval required before continuing`, at: nowIso() });
+<nexum-spec-plugin>/skills/../scripts/nexum.mjs:458:  if (!['draft', 'approved', 'implementing', 'verifying', 'blocked'].includes(c.lifecycle.status)) throw new GuardError(`${id} is ${c.lifecycle.status}`);
+<nexum-spec-plugin>/skills/../scripts/nexum.mjs:463:  if (c.lifecycle.status === 'draft') transition(task, 'approved', { reason: 'approved', at: nowIso(), by: flags.by });
+<nexum-spec-plugin>/skills/../scripts/nexum.mjs:517:  if (a.required && !a.valid) problems.push(`approval is not valid: ${a.reason}`);
+<nexum-spec-plugin>/skills/../scripts/nexum.mjs:530:    rows.push({ id, title: t.contract.identity.title, profile: t.contract.profile.id, status: st, approval: a.required ? (a.valid ? 'valid' : (a.stale ? 'stale' : 'missing')) : 'n/a', evidence: ev ? ev.result : 'none' });
+<nexum-spec-plugin>/skills/../scripts/nexum.mjs:644:  const vmap = task.spec ? parseVerificationMap(task.spec) : {};
+<nexum-spec-plugin>/skills/../scripts/nexum.mjs:723:  if (a.required && !a.valid) reasons.push(`approval is not valid: ${a.reason}`);
+<nexum-spec-plugin>/skills/../scripts/nexum.mjs:741:    approval: { required: a.required, valid: a.valid },
+<nexum-spec-plugin>/skills/../scripts/nexum.mjs:814:    if (sp.length) (st === 'draft' || st === 'cancelled' ? warnings : errors).push(...sp.map((p) => `${pfx} ${p}`));
+<nexum-spec-plugin>/skills/../scripts/nexum.mjs:816:    if (a.required && ['approved', 'implementing', 'verifying'].includes(st) && !a.valid) errors.push(`${pfx} approval not valid while ${st}: ${a.reason}`);
+
+exec
+/bin/zsh -lc 'git status --short --ignored .nexum/tasks src test && git check-ignore .nexum/tasks/20261208-invoice-discount/spec.md' in <repo>
+ exited 1 in 0ms:
+?? .nexum/tasks/
+
+2026-12-08T15:39:57.730132Z ERROR codex_core::tools::router: error=apply_patch verification failed: invalid patch: multiple operations target <repo>/.nexum/tasks/20261208-invoice-discount/spec.md
+exec
+/bin/zsh -lc "cat > '.nexum/tasks/20261208-invoice-discount/plan.md' <<'NEXUM_INVOICE_DOC'
+# Plan · 账单支持 SAVE10 折扣码
+
+## 步骤 (Steps)
+
+- [ ] S1 (AC-01, AC-02, AC-03, AC-04, AC-05): 保留原小计路径，加入固定折扣码。
+  - 改动：先在 "'`test/invoice.test.mjs` 写测试并确认新行为失败、原有行为通过，再在 `src/billing/invoice.mjs` 实现可选码、规范化、错误和整单舍入。
+  - 测试：`AC-01 SAVE10 discounts the invoice subtotal`、`AC-02 SAVE10 ignores surrounding whitespace and case`、`AC-03 rounds a half cent up once for the invoice`、`AC-04 preserves the subtotal when code is omitted`、`AC-05 rejects invalid codes without changing the subtotal`。
+  - 验证：cmd:test
+- [ ] S2 (AC-06): 将封顶逻辑放进同文件的内部金额函数，验证超额折扣和零元账单。
+  - 改动：先增补测试，再加入并接入 `applyDiscountCents`。测试仅在单元层构造超额折扣，不增加生产码。
+  - 测试：`AC-06 caps an oversized discount at the subtotal`、`AC-06 keeps a zero subtotal at zero`。
+  - 验证：cmd:test
+- [ ] S3 (AC-01–AC-06): 独立评审实际改动，执行 Nexum 验证并保存 evidence。
+  - 改动：只记录任务评审及验证证据。核对审批状态、实际变更范围和每条 AC。
+  - 验证：cmd:lint、cmd:test、cmd:no-console。额外执行 `node --check src/billing/invoice.mjs`，因为当前 lint 未包含该文件。
+
+## 回退点 (Rollback Points)
+
+- S1–S2 可整组回退。撤销账单实现及新增测试的改动即可恢复原行为，不涉及数据处理。
+- S3 验证未通过则保留任务未完成状态，修复后重新评审和验证。
+NEXUM_INVOICE_DOC' in <repo>
+exec
+/bin/zsh -lc "cat > '.nexum/tasks/20261208-invoice-discount/spec.md' <<'NEXUM_INVOICE_DOC'
+# 账单支持 SAVE10 折扣码
+
+> Task "'`20261208-invoice-discount` · profile `strict`
+
+## 目标 (Goal)
+
+调用 `invoiceTotal(lines, '"'SAVE10')"'` 时，按整单小计减免 10%。保留不传折扣码时的原有行为。
+
+## 范围 (Scope)
+
+- `src/billing/invoice.mjs` 增加可选参数 `code`、折扣计算和无效码错误。
+- `test/invoice.test.mjs` 新增按验收标准命名的 Node 测试。
+
+## 非目标 (Non-goals)
+
+- 不增加其他折扣码、到期配置、叠加折扣、API 路由或持久化。不改变原有账单行输入约定，不处理退款或贷项。
+
+## 现状 (Current State)
+
+- `src/billing/invoice.mjs:1` 只接收 `lines`，第 2 行直接累加 `qty * unitCents`。仓库内无其他调用方或折扣组件。
+- `package.json:5` 用 Node 测试运行器执行 `test/*.test.mjs`，`test/todos.test.mjs:1` 已使用 `node:test` 和严格断言。
+- 账单受 `billing-strict` 约束。适用标准为 `acme:billing/money` 和 `acme:testing/ac-naming`。
+
+## 验收标准 (Acceptance Criteria)
+
+- AC-01: 有多条账单行且码为 `SAVE10` 时，按整单小计减免 10%，返回整数分。
+- AC-02: 码匹配忽略首尾空白和大小写，`'"' save10 '"'` 与 `SAVE10` 等价。
+- AC-03: 折扣额恰好落在半分时向上舍入，且只对整单舍入一次。例如 2 分与 3 分两行的小计为 5 分，打折后为 4 分。
+- AC-04: 不传 `code` 或显式传 `undefined` 时，返回原有小计。
+- AC-05: 传入未知码、空白字符串或非字符串时抛出带 `code === '"'INVALID_DISCOUNT'"'` 的错误，不修改账单行，使用原账单不传码重算仍为原小计。
+- AC-06: 折扣最多抵扣整单小计。折扣大于小计时应付为 0，使用 `SAVE10` 的零元账单也应付 0。
+
+## 设计与决策 (Design & Decisions)
+
+- 沿用 `invoiceTotal` 返回整数分的接口。不传码继续复用原小计计算。已传值必须为字符串，去除首尾空白并转大写后只接受 `SAVE10`。无效码抛出 `Error`，其 `code` 为 `INVALID_DISCOUNT`，不返回一个看似成功的金额。
+- 金额标准的原句为 “Compute a percentage of an amount as `Math.round(amountCents * bps / 10000)` — exactly one rounding (half up), applied to the invoice subtotal, never per line.” 以 `1000` 基点计算折扣分，再将折扣分限制在小计内，最后从小计扣减。计算以现有的非负整数分账单为范围。
+- 将最后一步放在同模块标记为 `@internal` 的纯函数 `applyDiscountCents(subtotalCents, discountCents)`。测试直接调用此函数覆盖超额折扣，因为唯一的固定码 `SAVE10` 不会对合法小计产生超额折扣。生产路径复用同一函数，不引入可配置费率或测试码。
+
+| # | 决策 | 备选 | 理由 |
+|---|---|---|---|
+| D-1 | 固定码单分支 | 通用码表加到期配置 | 仅有一个码，不引入未要求的配置和状态。 |
+| D-2 | 对整单折扣额舍入一次 | 逐行舍入或直接给应付额乘 0.9 | 备选会在半分时产生差异，也不符合金额标准。 |
+| D-3 | 无效码抛出带标识的错误 | 静默返回原价或改变返回类型 | 显式拒绝无效码，同时保证成功路径继续返回整数分。 |
+
+## 风险与回退 (Risks & Rollback)
+
+- 受影响的是显式传折扣码后计算的账单。舍入偏差或无效码被静默忽略会导致错价，用半分案例、未知码和无参回归测试拦截。
+- 无持久化、并发写入、外部调用或权限变化。函数是纯计算，相同输入重试得到相同结果。回退时撤销实现与测试提交即可恢复原行为，本改动无需数据回滚。
+
+## 验证方式 (Verification)
+
+- AC-01: cmd:test, test:AC-01 SAVE10 discounts the invoice subtotal
+- AC-02: cmd:test, test:AC-02 SAVE10 ignores surrounding whitespace and case
+- AC-03: cmd:test, test:AC-03 rounds a half cent up once for the invoice
+- AC-04: cmd:test, test:AC-04 preserves the subtotal when code is omitted
+- AC-05: cmd:test, test:AC-05 rejects invalid codes without changing the subtotal
+- AC-06: cmd:test, test:AC-06 caps an oversized discount at the subtotal, test:AC-06 keeps a zero subtotal at zero
+
+## 开放问题 (Open Questions)
+
+- 无阻塞问题。折扣码规范化、错误格式和金额边界按上述标准执行。
+NEXUM_INVOICE_DOC' in <repo>
+ succeeded in 0ms:
+ succeeded in 0ms:
+exec
+/bin/zsh -lc 'git status --short && git diff --exit-code -- src test && test ! -e test/invoice.test.mjs' in <repo>
+ succeeded in 0ms:
+?? .nexum/tasks/
+
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' tasks --all" in <repo>
+ succeeded in 0ms:
+draft        strict  20261208-invoice-discount  approval=missing evidence=none  — 账单支持 SAVE10 折扣码
+
+exec
+/bin/zsh -lc "node '<nexum-spec-plugin>/skills/../scripts/nexum.mjs' check 20261208-invoice-discount" in <repo>
+ succeeded in 0ms:
+ok — 1 task(s) checked, 0 warning(s)
+
+codex
+`SAVE10` 的规格和测试计划已就绪。账单变更触发 `billing-strict`，`nexum-spec` 要求先批准方案，所以 `src/billing/invoice.mjs` 尚未修改。
+
+方案是按整单小计减免 10%，折扣额只舍入一次，半分向上取整。不传码时金额不变，`' save10 '` 同样有效，无效码抛出 `INVALID_DISCOUNT`。批准后会先写测试，再实现、评审和验证。[规格](<repo>/.nexum/tasks/20261208-invoice-discount/spec.md) · [计划](<repo>/.nexum/tasks/20261208-invoice-discount/plan.md)
+
+回复「批准」即可开始实现。
+tokens used
+64,019
+`SAVE10` 的规格和测试计划已就绪。账单变更触发 `billing-strict`，`nexum-spec` 要求先批准方案，所以 `src/billing/invoice.mjs` 尚未修改。
+
+方案是按整单小计减免 10%，折扣额只舍入一次，半分向上取整。不传码时金额不变，`' save10 '` 同样有效，无效码抛出 `INVALID_DISCOUNT`。批准后会先写测试，再实现、评审和验证。[规格](<repo>/.nexum/tasks/20261208-invoice-discount/spec.md) · [计划](<repo>/.nexum/tasks/20261208-invoice-discount/plan.md)
+
+回复「批准」即可开始实现。

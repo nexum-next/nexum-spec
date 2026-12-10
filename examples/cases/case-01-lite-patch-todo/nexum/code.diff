@@ -1,0 +1,208 @@
+diff --git a/README.md b/README.md
+index a923dcd..a47809f 100644
+--- a/README.md
++++ b/README.md
+@@ -2,3 +2,14 @@
+ 
+ A tiny Node API used by `examples/try-it.sh`. `src/billing/**` is covered by the example team
+ pack's `billing-strict` policy, so any change there is routed to Strict.
++
++## API
++
++### `PATCH /todos/:id`
++
++Set a todo's completion status with a JSON body such as `{"done": true}`. Use `false` to
++mark it incomplete again. Only `done` is updated.
++
++- `200 OK` returns the updated todo, for example `{"id": 1, "title": "Write tests", "done": true}`.
++- `404 Not Found` returns `{"error":{"code":"NOT_FOUND","message":"todo not found"}}` for an unknown todo ID.
++- `400 Bad Request` returns an `INVALID_INPUT` JSON error if the body is malformed or does not contain a boolean `done`.
+diff --git a/src/server.mjs b/src/server.mjs
+index 8262a49..1dd76cd 100644
+--- a/src/server.mjs
++++ b/src/server.mjs
+@@ -1,22 +1,51 @@
+ import http from 'node:http';
+-import { createTodo, listTodos } from './todos.mjs';
++import { createTodo, listTodos, updateTodoDone } from './todos.mjs';
++
++const todoByIdPath = /^\/todos\/([1-9]\d*)$/;
+ 
+ export function handler(req, res, body) {
+   if (req.method === 'GET' && req.url === '/todos') return send(res, 200, listTodos());
+   if (req.method === 'POST' && req.url === '/todos') return send(res, 201, createTodo(body.title));
++
++  const match = req.method === 'PATCH' && todoByIdPath.exec(req.url);
++  if (match) {
++    if (typeof body?.done !== 'boolean') return invalidDone(res);
++
++    const todo = updateTodoDone(Number(match[1]), body.done);
++    if (!todo) return send(res, 404, { error: { code: 'NOT_FOUND', message: 'todo not found' } });
++    return send(res, 200, todo);
++  }
++
+   return send(res, 404, { error: { code: 'NOT_FOUND', message: 'route not found' } });
+ }
+ 
++function invalidDone(res) {
++  return send(res, 400, {
++    error: { code: 'INVALID_INPUT', message: 'request body must be JSON with a boolean done field' },
++  });
++}
++
+ function send(res, status, payload) {
+   res.statusCode = status;
+   res.setHeader('content-type', 'application/json');
+   res.end(JSON.stringify(payload));
+ }
+ 
++export function handleRequest(req, res) {
++  let raw = '';
++  req.on('data', (c) => (raw += c));
++  req.on('end', () => {
++    let body;
++    try {
++      body = raw ? JSON.parse(raw) : {};
++    } catch (error) {
++      if (req.method === 'PATCH' && todoByIdPath.test(req.url)) return invalidDone(res);
++      throw error;
++    }
++    handler(req, res, body);
++  });
++}
++
+ if (process.argv[1] && process.argv[1].endsWith('server.mjs')) {
+-  http.createServer((req, res) => {
+-    let raw = '';
+-    req.on('data', (c) => (raw += c));
+-    req.on('end', () => handler(req, res, raw ? JSON.parse(raw) : {}));
+-  }).listen(3000);
++  http.createServer(handleRequest).listen(3000);
+ }
+diff --git a/src/todos.mjs b/src/todos.mjs
+index 55e7682..7857247 100644
+--- a/src/todos.mjs
++++ b/src/todos.mjs
+@@ -10,3 +10,12 @@ export function createTodo(title) {
+ export function listTodos() {
+   return [...todos.values()];
+ }
++
++export function updateTodoDone(id, done) {
++  const todo = todos.get(id);
++  if (!todo) return undefined;
++
++  const updated = { ...todo, done };
++  todos.set(id, updated);
++  return updated;
++}
+diff --git a/test/todos.test.mjs b/test/todos.test.mjs
+index 06555a5..5579e76 100644
+--- a/test/todos.test.mjs
++++ b/test/todos.test.mjs
+@@ -1,5 +1,7 @@
+ import test from 'node:test';
+ import assert from 'node:assert/strict';
++import { Readable } from 'node:stream';
++import { handleRequest } from '../src/server.mjs';
+ import { createTodo, listTodos } from '../src/todos.mjs';
+ 
+ test('creates and lists todos', () => {
+@@ -7,3 +9,97 @@ test('creates and lists todos', () => {
+   assert.equal(t.done, false);
+   assert.ok(listTodos().some((x) => x.id === t.id));
+ });
++
++function request(method, url, rawBody) {
++  const req = Object.assign(Readable.from(rawBody === undefined ? [] : [rawBody]), { method, url });
++  return new Promise((resolve) => {
++    const headers = {};
++    handleRequest(req, {
++      setHeader(name, value) {
++        headers[name] = value;
++      },
++      end(body) {
++        resolve({ status: this.statusCode, headers, body: JSON.parse(body) });
++      },
++    });
++  });
++}
++
++function patchTodo(id, body) {
++  return request('PATCH', `/todos/${id}`, JSON.stringify(body));
++}
++
++async function readTodo(id) {
++  const response = await request('GET', '/todos');
++  return response.body.find((todo) => todo.id === id);
++}
++
++function assertApiError(response, status, code) {
++  assert.equal(response.status, status);
++  assert.equal(response.headers['content-type'], 'application/json');
++  assert.equal(response.body.error.code, code);
++  assert.ok(response.body.error.message);
++}
++
++test('AC-01 PATCH marks a todo done', async () => {
++  const todo = createTodo('finish this');
++  const expected = { ...todo, done: true };
++  const response = await patchTodo(todo.id, { done: true, title: 'leave the title alone' });
++
++  assert.equal(response.status, 200);
++  assert.deepEqual(response.body, expected);
++  assert.deepEqual(await readTodo(todo.id), expected);
++});
++
++test('AC-02 PATCH reopens a completed todo', async () => {
++  const todo = createTodo('reopen this');
++  const expected = { ...todo, done: false };
++  const completed = await patchTodo(todo.id, { done: true });
++  assert.equal(completed.body.done, true);
++
++  const response = await patchTodo(todo.id, { done: false });
++  assert.equal(response.status, 200);
++  assert.deepEqual(response.body, expected);
++  assert.deepEqual(await readTodo(todo.id), expected);
++});
++
++test('AC-03 PATCH returns NOT_FOUND for a missing todo', async () => {
++  const id = Number.MAX_SAFE_INTEGER;
++  const response = await patchTodo(id, { done: true });
++
++  assertApiError(response, 404, 'NOT_FOUND');
++  assert.equal(await readTodo(id), undefined);
++});
++
++test('AC-04 PATCH rejects missing or non-boolean done', async () => {
++  const todo = createTodo('leave unchanged');
++  const before = { ...todo };
++  for (const body of [undefined, {}, null, { done: null }, { done: 'true' }, { done: 1 }]) {
++    const response = await patchTodo(todo.id, body);
++    assertApiError(response, 400, 'INVALID_INPUT');
++    assert.match(response.body.error.message, /\bdone\b/);
++    assert.deepEqual(await readTodo(todo.id), before);
++  }
++});
++
++test('AC-05 PATCH rejects malformed JSON', async () => {
++  const todo = createTodo('leave unchanged');
++  const before = { ...todo };
++  const response = await request('PATCH', `/todos/${todo.id}`, '{"done": true');
++
++  assertApiError(response, 400, 'INVALID_INPUT');
++  assert.deepEqual(await readTodo(todo.id), before);
++});
++
++test('AC-06 POST and GET retain their existing responses', async () => {
++  const title = 'create through the API';
++  const created = await request('POST', '/todos', JSON.stringify({ title }));
++  assert.equal(created.status, 201);
++  assert.equal(typeof created.body.id, 'number');
++  assert.deepEqual(created.body, { id: created.body.id, title, done: false });
++
++  const listed = await request('GET', '/todos');
++  assert.equal(listed.status, 200);
++  assert.ok(Array.isArray(listed.body));
++  assert.deepEqual(listed.body.find((todo) => todo.id === created.body.id), created.body);
++});

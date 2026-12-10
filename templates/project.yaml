@@ -1,0 +1,26 @@
+# Nexum Spec project configuration. Docs: https://github.com/nexum-next/nexum-spec/blob/main/docs/configuration.md
+schema: nexum.project/v1
+name: {{name}}
+default_profile: lite
+
+# Team asset packs (git repos with rules / standards / skills / policy / checks).
+# Later packs override earlier ones for profile defaults; policy floors from all packs always apply.
+packs: []
+#  - id: acme-backend
+#    source: git@github.com:acme/nexum-pack-backend.git
+#    ref: v1.0.0
+
+# Commands nexum-verify runs. Reference them from spec.md as cmd:<id>.
+commands:
+{{commands}}
+
+# Policy floors: only ever raise rigor. A task touching these paths needs at least this profile.
+policy: []
+#  - id: payments
+#    when: { paths: ["src/payments/**"] }
+#    minimum_profile: strict
+#    reason: Money movement must be approved before code changes.
+
+# Profile defaults for this project (tune what lite/strict mean here). Policy floors still apply.
+# profiles:
+#   strict: { tests: ac_traced }
