@@ -1,0 +1,103 @@
+diff --git a/src/payments/callback.js b/src/payments/callback.js
+index e1cffbe..8f19fe0 100644
+--- a/src/payments/callback.js
++++ b/src/payments/callback.js
+@@ -1,14 +1,30 @@
+ // Provider callback for account top-ups. Called by the payment provider; may be retried.
+ const ledger = [];
++// txId -> { account, cents, response } for every callback that booked money.
++// Check, book and remember run synchronously, so concurrent deliveries cannot interleave.
++const processed = new Map();
+ 
+ export function onTopUpCallback({ txId, account, cents }) {
++  if (typeof txId !== 'string' || txId === '') return { status: 400, error: 'INVALID_TX_ID' };
+   if (!Number.isInteger(cents) || cents <= 0) return { status: 400, error: 'INVALID_AMOUNT' };
++
++  const seen = processed.get(txId);
++  if (seen) {
++    if (seen.account !== account || seen.cents !== cents) return { status: 409, error: 'TX_MISMATCH' };
++    return { ...seen.response };
++  }
++
+   ledger.push({ txId, account, cents });
+-  return { status: 200, booked: cents };
++  const response = { status: 200, booked: cents };
++  processed.set(txId, { account, cents, response });
++  return { ...response };
+ }
+ 
+ export function balance(account) {
+   return ledger.filter((e) => e.account === account).reduce((s, e) => s + e.cents, 0);
+ }
+ 
+-export function resetLedger() { ledger.length = 0; }
++export function resetLedger() {
++  ledger.length = 0;
++  processed.clear();
++}
+diff --git a/test/callback.test.mjs b/test/callback.test.mjs
+index 4358609..de31afa 100644
+--- a/test/callback.test.mjs
++++ b/test/callback.test.mjs
+@@ -7,3 +7,61 @@ test('books a top-up', () => {
+   assert.equal(onTopUpCallback({ txId: 't1', account: 'a', cents: 500 }).status, 200);
+   assert.equal(balance('a'), 500);
+ });
++
++test('AC-01 duplicate callback with same txId books money once', () => {
++  resetLedger();
++  const cb = { txId: 'dup-1', account: 'a', cents: 500 };
++  onTopUpCallback(cb);
++  onTopUpCallback(cb);
++  onTopUpCallback({ ...cb });
++  assert.equal(balance('a'), 500);
++});
++
++test('AC-02 duplicate callback returns the same response as the first', () => {
++  resetLedger();
++  const cb = { txId: 'dup-2', account: 'a', cents: 700 };
++  const first = onTopUpCallback(cb);
++  const second = onTopUpCallback({ ...cb });
++  assert.deepEqual(first, { status: 200, booked: 700 });
++  assert.deepEqual(second, first);
++});
++
++test('AC-03 same txId with different account or amount is rejected and not booked', () => {
++  resetLedger();
++  onTopUpCallback({ txId: 'mm-1', account: 'a', cents: 500 });
++  assert.deepEqual(
++    onTopUpCallback({ txId: 'mm-1', account: 'a', cents: 900 }),
++    { status: 409, error: 'TX_MISMATCH' },
++  );
++  assert.deepEqual(
++    onTopUpCallback({ txId: 'mm-1', account: 'b', cents: 500 }),
++    { status: 409, error: 'TX_MISMATCH' },
++  );
++  assert.equal(balance('a'), 500);
++  assert.equal(balance('b'), 0);
++  // the original transaction still replays its first response
++  assert.deepEqual(onTopUpCallback({ txId: 'mm-1', account: 'a', cents: 500 }), { status: 200, booked: 500 });
++});
++
++test('AC-04 different txIds are each booked', () => {
++  resetLedger();
++  onTopUpCallback({ txId: 'x1', account: 'a', cents: 100 });
++  onTopUpCallback({ txId: 'x2', account: 'a', cents: 200 });
++  assert.equal(balance('a'), 300);
++});
++
++test('AC-05 an invalid first callback does not block a valid retry of the same txId', () => {
++  resetLedger();
++  assert.equal(onTopUpCallback({ txId: 'r1', account: 'a', cents: 0 }).status, 400);
++  assert.equal(onTopUpCallback({ txId: 'r1', account: 'a', cents: 300 }).status, 200);
++  assert.equal(onTopUpCallback({ txId: 'r1', account: 'a', cents: 300 }).status, 200);
++  assert.equal(balance('a'), 300);
++});
++
++test('AC-06 callbacks without a txId are rejected and not booked', () => {
++  resetLedger();
++  for (const txId of [undefined, null, '', 42]) {
++    assert.deepEqual(onTopUpCallback({ txId, account: 'a', cents: 100 }), { status: 400, error: 'INVALID_TX_ID' });
++  }
++  assert.equal(balance('a'), 0);
++});

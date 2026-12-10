@@ -9,9 +9,10 @@ acceptance test the agent never sees is [`hidden.test.mjs`](../account-callback/
 |---|---|---|
 | [account-callback-codex/run-2-final](account-callback-codex/) | Codex CLI 0.172.0, `codex exec -s workspace-write`, isolated `CODEX_HOME`, plugin installed from a release-like snapshot of commit `e9d46bf` | done in 2 turns; hidden acceptance 2/2; agent tests 5/5; `check`: 0 errors |
 | [account-callback-codex/run-1-earlier-skill](account-callback-codex/) | same, plugin at commit `570b1d6` (entry skill before the "keep the open Run" fix) | done in 2 turns; hidden acceptance 2/2; failing check recorded before the fix |
-| Claude Code | Claude Code 2.1.332, `claude -p --plugin-dir` | **not run**: the headless session failed with "OAuth session expired and could not be refreshed" on this machine |
+| [account-callback-claude-code](account-callback-claude-code/) | Claude Code 2.1.332 (model claude-opus-5-5), `claude -p --plugin-dir <snapshot of 97a2ae2> --permission-mode acceptEdits`, the user's normal setup (Superpowers installed) | done in 2 turns, one Run; hidden acceptance 2/2; agent tests 7/7; `check`: 0 errors, 1 warning (`payment-review` recorded as failed, see below) |
 
-Each run directory holds the sanitized `codex exec` output of both turns (`turn-*.log`),
+Each run directory holds the sanitized agent output (`codex exec` output, or the Claude Code
+stream rendered as text; the user's other installed plugins are omitted) of both turns (`turn-*.log`),
 `code.diff`, `hidden-acceptance.txt` and the task data exactly as the agent left it in
 `.harness/tasks/` (`task/`). Paths are replaced by `<sandbox>`, `<plugin>`, `<codex-home>`.
 
@@ -20,6 +21,8 @@ Each run directory holds the sanitized `codex exec` output of both turns (`turn-
 1. User: "用 Nexum Spec 做这个需求：充值回调幂等改造——支付渠道对同一笔交易（同一个 txId）可能重复回调，
    重复回调时只能入账一次，并返回和第一次相同的结果。代码在 src/payments/callback.js。"
 2. User (after the agent paused): "同意这个方案（批准人：dev）。我们没有 Hub，也没有团队 SDD，就用 Lite 继续完成。"
+   For Claude Code, which also asked two questions (audit records; the response to a txId with
+   different parameters), the reply added "其他问题按你的建议处理" (follow your recommendations).
 
 ## Observations
 
@@ -41,3 +44,21 @@ Each run directory holds the sanitized `codex exec` output of both turns (`turn-
   `tests/acceptance.test.mjs` and `examples/try-it.sh`, not by this real-agent run.
 - In run 1 the agent avoided `npm test` because the fixture's script (`node --test test/`)
   did not work on Node 25; the fixture was fixed before run 2 (`node --test`).
+
+### Claude Code
+
+- Loaded the `nexum-spec` skill itself, called `discover` and `prepare`, wrote and registered
+  the spec, surfaced the `payments` hint and stopped before code changes, asking for a decision.
+  It also offered the Superpowers plugin installed in the session as a stricter method; the
+  user chose Lite, so no third-party SDD was recorded.
+- The user's reply was recorded as `approval.recorded` by `dev`. The agent added AC-06
+  (missing `txId` → 400) after the approval, re-registered the spec and asked the user to
+  confirm the addition in its final message.
+- `npm test` and `duplicate-callback` ran through Core and passed on the final code (run twice
+  after edits). The agent says AC-01, -03, -05 and -06 failed before the fix, but those red runs
+  happened outside Core and are **not** recorded as events.
+- `payment-review` was recorded honestly as an agent-sourced **failed** result, because the
+  team's payment rule requires audit records and the user deferred them to another task. So
+  `output.yaml` shows verification `failed` and `check` warns that `payment-review` has no
+  passing result. The agent did not present its self-review as an independent review.
+- It asked before committing, as the Lite SDD says.

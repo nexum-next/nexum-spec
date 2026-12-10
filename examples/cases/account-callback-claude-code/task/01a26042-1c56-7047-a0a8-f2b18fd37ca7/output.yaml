@@ -1,0 +1,61 @@
+kind: nexum.task-output
+version: 1
+task_id: 01a26042-1c56-7047-a0a8-f2b18fd37ca7
+run_id: run-01a26042-1c5f-7016-8327-398c88beb6fe
+execution_status: finished
+runs:
+  - run_id: run-01a26042-1c5f-7016-8327-398c88beb6fe
+    retry_of: null
+    reason: start
+    host: claude-code
+    started_at: 2026-12-10T14:01:15.103Z
+    status: finished
+engineering:
+  source: builtin
+  repository: null
+  ref: null
+  commit: null
+  version: 0.2.0
+  digest: sha256:7a1a90a5d0074768188d91de53f9fc3387dde15c811069982390b4c846a3714e
+sdd:
+  source: builtin
+  name: lite
+  entry: sdd/lite/SKILL.md
+  version: 0.2.0
+  selected_by: agent
+  reason: "单文件、局部、易回滚的改动"
+repositories:
+  - id: backend
+    delivery_status: uncommitted
+    pr: null
+    commit: null
+    evidence_ref: "runs/run-01a26042-1c5f-7016-8327-398c88beb6fe.jsonl#evt-01a26044-4249-71cd-bb94-2beca0b8061c"
+artifacts:
+  - repo_id: backend
+    path: .harness/tasks/01a26042-1c56-7047-a0a8-f2b18fd37ca7/artifacts/spec.md
+    title: "Spec: 充值回调幂等改造"
+    digest: sha256:41dbb0638a9f2685cc2d96c0fd702a202bed7ed2cc1b410cb3540e3280b8795d
+    commit: null
+    evidence_ref: "runs/run-01a26042-1c5f-7016-8327-398c88beb6fe.jsonl#evt-01a26043-f575-7c15-80df-f282b6406bc5"
+approvals:
+  - decision: approved
+    by: dev
+    evidence_ref: "runs/run-01a26042-1c5f-7016-8327-398c88beb6fe.jsonl#evt-01a26043-116c-7502-a721-5c3d97163659"
+verification:
+  status: failed
+  checks:
+    - id: tests
+      repo_id: backend
+      source: program
+      result: passed
+      evidence_ref: "runs/run-01a26042-1c5f-7016-8327-398c88beb6fe.jsonl#evt-01a26043-f706-7db1-ace9-756e6e31fa1b"
+    - id: duplicate-callback
+      repo_id: backend
+      source: program
+      result: passed
+      evidence_ref: "runs/run-01a26042-1c5f-7016-8327-398c88beb6fe.jsonl#evt-01a26043-f773-727b-9d1c-26956104c52a"
+    - id: payment-review
+      repo_id: backend
+      source: agent
+      result: failed
+      evidence_ref: "runs/run-01a26042-1c5f-7016-8327-398c88beb6fe.jsonl#evt-01a26044-33e4-7000-85fe-22011ac2726b"
