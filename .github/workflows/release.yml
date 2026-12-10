@@ -18,8 +18,8 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { target: aarch64-apple-darwin, os: macos-14, test: true }
-          - { target: x86_64-apple-darwin, os: macos-13, test: true }
+          - { target: aarch64-apple-darwin, os: macos-latest, test: true }
+          - { target: x86_64-apple-darwin, os: macos-latest, test: false }
           - { target: x86_64-unknown-linux-musl, os: ubuntu-24.04, test: true, musl: true }
           - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, test: true, musl: true }
           - { target: x86_64-pc-windows-msvc, os: windows-2022, test: false, ext: .exe }
