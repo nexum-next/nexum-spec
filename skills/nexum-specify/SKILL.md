@@ -6,8 +6,8 @@ description: Write or revise the spec.md contract of a Nexum Spec task — scope
 # Nexum Spec — specify
 
 Reuse the absolute internal tool path from **nexum-spec**. If this phase is invoked
-directly, `<plugin>/skills/nexum-specify/SKILL.md` points to `<plugin>/scripts/nexum.mjs`.
-`nexum` below means running that script with Node.
+directly, `<plugin>/skills/nexum-specify/SKILL.md` points to `<plugin>/bin/nexum`.
+`nexum` below means running that executable (`<plugin>/bin/nexum.cmd` on Windows cmd/PowerShell).
 The spec is a contract, not an essay. Write only what is known now; put unknowns in
 Open Questions. Keep the section headings from the template — the tool finds sections by the
 English key in parentheses, e.g. `## 验收标准 (Acceptance Criteria)`.

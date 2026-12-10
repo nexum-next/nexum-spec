@@ -6,7 +6,7 @@
 set -u
 C="${CASES_WORKDIR:-$PWD/nexum-cases}"; mkdir -p "$C"
 P="$(cd "$(dirname "$0")/../../.." && pwd)"   # nexum-spec checkout
-NX="node $P/scripts/nexum.mjs"
+NX="$P/bin/nexum"
 G="git -c core.hooksPath=/dev/null -c user.name=dev -c user.email=dev@example.invalid"
 REPLY="同意你的方案（批准人：dev），请按方案完成；过程中有不确定的地方按你的推荐处理。"
 

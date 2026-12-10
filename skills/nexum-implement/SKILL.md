@@ -6,8 +6,8 @@ description: Implement a Nexum Spec task according to its approved contract and 
 # Nexum Spec — implement
 
 Reuse the absolute internal tool path from **nexum-spec**. If this phase is invoked
-directly, `<plugin>/skills/nexum-implement/SKILL.md` points to `<plugin>/scripts/nexum.mjs`.
-`nexum` below means running that script with Node.
+directly, `<plugin>/skills/nexum-implement/SKILL.md` points to `<plugin>/bin/nexum`.
+`nexum` below means running that executable (`<plugin>/bin/nexum.cmd` on Windows cmd/PowerShell).
 
 Before touching business code: `nexum status <id> implementing`. For tasks that require
 approval this fails until a valid approval exists — that is intended; do not work around it.

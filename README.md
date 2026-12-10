@@ -19,9 +19,9 @@ Nexum Spec 是一个同时支持 Claude Code 与 Codex 的原生插件。你像�
 
 完整步骤见 **[快速开始](docs/quick-start.md)**。概要如下：
 
-**1. 安装插件**（需要 `git`、Node.js ≥ 18；支持 macOS 与 Linux，Windows 尚未验证）
+**1. 安装插件**（只需要 `git`；插件自带 macOS、Linux 与 Windows 的预编译程序，Windows 尚未验证）
 
-先获取 nexum-spec 源码（克隆发布仓库或解压发布包），下文用 `/path/to/nexum-spec` 表示它的位置。
+先获取 nexum-spec 的发布标签（克隆后检出 `vX.Y.Z`，或解压发布包；`bin/` 下带有预编译程序），下文用 `/path/to/nexum-spec` 表示它的位置。用 main 分支时先运行 `cargo build --release --manifest-path cli/Cargo.toml`。
 
 ```bash
 # Codex（实测 Codex CLI 0.172.0）
@@ -92,7 +92,7 @@ skills/<name>/SKILL.md  # 团队自己的 Skill，同时安装给 Claude Code �
 └── evidence.json   # nexum verify 生成：命令与退出码、AC 追溯、policy 复核结果、代码版本指纹
 ```
 
-`contract.json` 和 `evidence.json` 只由插件内部脚本写入。在 CI 里可以运行 `node <plugin>/scripts/nexum.mjs check`，校验配置、资产包锁定、批准是否过期、证据是否完整。
+`contract.json` 和 `evidence.json` 只由插件内部脚本写入。在 CI 里可以运行 `<plugin>/bin/nexum check`，校验配置、资产包锁定、批准是否过期、证据是否完整。
 
 ## 可信边界
 
@@ -122,7 +122,8 @@ Nexum Spec 提供的是**流程约束和本地证据**，不是安全门禁：
 ## 开发
 
 ```bash
-npm test                               # 内部脚本的确定性行为
+cargo build --release --manifest-path cli/Cargo.toml   # 构建内部工具（Rust）
+npm test                               # 内部工具的确定性行为（需要 Node.js，仅开发时）
 node scripts/dev/check-manifests.mjs   # 插件清单与 Skill frontmatter
 bash examples/try-it.sh                # 端到端演示
 claude --plugin-dir .                  # 本地加载插件调试

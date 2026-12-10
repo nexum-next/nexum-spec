@@ -14,6 +14,10 @@ for (const [p, m] of Object.entries(manifests)) {
   if (m.name !== 'nexum-spec') errors.push(`${p}: name must be nexum-spec`);
   if (m.version !== pkg.version) errors.push(`${p}: version ${m.version} != package.json ${pkg.version}`);
 }
+const cargo = fs.readFileSync(path.join(root, 'cli', 'Cargo.toml'), 'utf8').match(/^version\s*=\s*"([^"]+)"/m);
+if (!cargo || cargo[1] !== pkg.version) errors.push(`cli/Cargo.toml: version ${cargo && cargo[1]} != package.json ${pkg.version}`);
+const launcher = path.join(root, 'bin', 'nexum');
+if (!fs.existsSync(launcher) || !(fs.statSync(launcher).mode & 0o111)) errors.push('bin/nexum: launcher missing or not executable');
 for (const p of ['.claude-plugin/marketplace.json', '.agents/plugins/marketplace.json']) {
   const m = read(p);
   for (const pl of m.plugins) if (pl.version !== pkg.version) errors.push(`${p}: plugin version ${pl.version} != ${pkg.version}`);

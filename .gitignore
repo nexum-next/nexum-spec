@@ -2,3 +2,5 @@ node_modules/
 .DS_Store
 /tmp/
 cli/target/
+bin/nexum-*
+bin/SHA256SUMS

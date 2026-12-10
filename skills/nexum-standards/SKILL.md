@@ -5,7 +5,7 @@ description: Build engineering assets for Nexum Spec — discover candidate rule
 
 # Nexum Spec — engineering assets
 
-`nexum` = `node <plugin>/scripts/nexum.mjs` (two directories above this SKILL.md).
+`nexum` = `<plugin>/bin/nexum` (two directories above this SKILL.md).
 Reply in the user's language.
 
 This skill is never a required step of a Lite or Strict task. Use it when the user asks, or

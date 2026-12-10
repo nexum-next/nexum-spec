@@ -118,7 +118,7 @@ P0 中没有功能缺陷。
 | 许可证 | MIT，版权方为 “Nexum Spec contributors” | 确认版权方名称（需要用户决定） |
 | CHANGELOG | 有，标注 “unreleased” | 发布时写上日期 |
 | 验收记录 | 只有 1 条 | 按第 6 节的最小通过集补齐 |
-| CI | 已配置 `.github/workflows/ci.yml`（Ubuntu 与 macOS × Node 18 与 22），**从未在 GitHub 上运行** | 推送后至少运行一次并通过；Node 18 兼容性目前 **NOT VERIFIED** |
+| CI | 已配置 `.github/workflows/ci.yml`（Ubuntu 与 macOS，构建 Rust 工具后跑测试）与 `release.yml`（5 个平台的预编译程序），**都从未在 GitHub 上运行** | 推送后至少运行一次并通过；Windows 二进制目前 **NOT VERIFIED** |
 
 ## 8. 建议修复顺序与最终发布条件
 

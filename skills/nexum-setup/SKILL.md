@@ -5,7 +5,7 @@ description: Set up Nexum Spec in a repository, connect team asset packs (git re
 
 # Nexum Spec — setup and team packs
 
-`nexum` = `node <plugin>/scripts/nexum.mjs`, where `<plugin>` is two directories above this
+`nexum` = `<plugin>/bin/nexum`, where `<plugin>` is two directories above this
 SKILL.md. Run it inside the user's git repository. Reply in the user's language.
 
 ## First-time setup (target: under a minute)

@@ -1,6 +1,6 @@
 ---
 name: nexum-spec
-description: Load this Skill before running Nexum Spec commands. The internal tool is scripts/nexum.mjs in this plugin root. Use before any non-trivial code change in a repository, when the user says "use spec", "nexum", "spec this", asks to start/resume/continue a task, or the repository has a .nexum/ directory. Routes the request (direct change, update an existing task, new Lite or Strict task, or split), applies team policy floors, and drives the task through clarify → specify → plan → implement → review → verify.
+description: Load this Skill before running Nexum Spec commands. The internal tool is bin/nexum in this plugin root. Use before any non-trivial code change in a repository, when the user says "use spec", "nexum", "spec this", asks to start/resume/continue a task, or the repository has a .nexum/ directory. Routes the request (direct change, update an existing task, new Lite or Strict task, or split), applies team policy floors, and drives the task through clarify → specify → plan → implement → review → verify.
 ---
 
 # Nexum Spec — route and drive a task
@@ -11,18 +11,19 @@ You are the controller for this task. Nexum Spec keeps one durable contract per 
 ## The internal tool
 
 Use the absolute path of this loaded `SKILL.md` to locate the internal tool:
-`<plugin>/skills/nexum-spec/SKILL.md` → `<plugin>/scripts/nexum.mjs`.
+`<plugin>/skills/nexum-spec/SKILL.md` → `<plugin>/bin/nexum`.
 If you already have `<plugin>/skills`, go up **one** directory from that folder.
 In shell, with `skill_file` set to this file's absolute path:
 
 ```sh
-nexum_tool="$(dirname "$(dirname "$(dirname "$skill_file")")")/scripts/nexum.mjs"
-node "$nexum_tool" tasks
+nexum_tool="$(dirname "$(dirname "$(dirname "$skill_file")")")/bin/nexum"
+"$nexum_tool" tasks
 ```
 
 Keep that absolute tool path for the session and pass it to any phase that needs it.
 Run the tool from the user's repository. `nexum` below is shorthand for
-`node "$nexum_tool"`; it is not a command on PATH.
+`"$nexum_tool"` (`bin\nexum.cmd` on Windows cmd/PowerShell); it is not a command on PATH.
+It needs no runtime; if it reports that no binary matches this platform, tell the user.
 
 Never hand-edit `contract.json` or `evidence.json`; only the tool writes them.
 

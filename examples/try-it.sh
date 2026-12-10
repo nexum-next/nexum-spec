@@ -6,7 +6,7 @@
 set -euo pipefail
 
 PLUGIN="$(cd "$(dirname "$0")/.." && pwd)"
-nexum() { node "$PLUGIN/scripts/nexum.mjs" "$@"; }
+nexum() { "${NEXUM_SPEC_BIN:-$PLUGIN/bin/nexum}" "$@"; }
 SANDBOX="$(mktemp -d)"
 [ -n "${KEEP:-}" ] || trap 'rm -rf "$SANDBOX"' EXIT
 step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }

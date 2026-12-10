@@ -4,6 +4,12 @@
 
 First version.
 
+- The internal tool is a single Rust binary (`cli/`, called through `bin/nexum`), so the plugin
+  needs no Node.js or other runtime. Release tags carry prebuilt binaries for macOS and Linux
+  (arm64, x64) and Windows x64. Behaviour, output and file formats are unchanged; golden vectors
+  in `tests/vectors/` pin the digests for Nexum Coding Harness
+  ([decision record](docs/decisions/0001-rust-cli.md)).
+
 - Reuse the task scan and injected standards across phases. Lite handles blocking clarification
   while writing the Spec, and the final Verify runs the full checks once on the delivery candidate.
 - The internal candidate command prints the exact fingerprint for reviewers before Verify,
@@ -47,7 +53,7 @@ Changed during the review:
   nexum-plan, nexum-implement, nexum-review, nexum-verify, nexum-standards.
 - Profiles `lite` and `strict` as bundles of six knobs; team/project tuning; policy floors that only raise.
 - Team packs from git, locked by commit, with rules, indexed standards, skills, policy and commands.
-- Internal tool (`scripts/nexum.mjs`, zero dependencies): setup, packs, resolve, new, tasks,
+- Internal tool (`bin/nexum`, a Rust binary built from `cli/`; no runtime needed): setup, packs, resolve, new, tasks,
   profile, approve, status, standards, verify, check.
 - Task protocol `nexum.task/v1` and evidence `nexum.evidence/v1` with JSON Schemas and the
   Nexum Coding Harness mapping.

@@ -1,6 +1,6 @@
 # Troubleshooting / 常见问题
 
-The internal tool is `node <plugin>/scripts/nexum.mjs`. Agents run it for you; you can also
+The internal tool is `<plugin>/bin/nexum` (`bin\nexum.cmd` on Windows). Agents run it for you; you can also
 run it yourself to diagnose. Exit codes: `0` ok · `1` verification failed or `check` found
 errors · `2` usage or configuration error · `3` refused by a process rule.
 
@@ -22,4 +22,4 @@ errors · `2` usage or configuration error · `3` refused by a process rule.
 | `<path> is not a git repository` | Nexum Spec 用 git 把证据绑定到具体代码版本。先 `git init` 并做一次提交 |
 | Windows | 尚未验证。验证命令通过 `sh -c` 执行，需要 POSIX shell（例如 Git Bash 或 WSL） |
 
-还没解决？运行 `node <plugin>/scripts/nexum.mjs check --json`，并把输出附到 issue 里。
+还没解决？运行 `<plugin>/bin/nexum check --json`，并把输出附到 issue 里。

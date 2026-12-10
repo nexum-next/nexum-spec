@@ -6,8 +6,8 @@ description: Produce delivery evidence for a Nexum Spec task by running the proj
 # Nexum Spec — verify and close
 
 Reuse the absolute internal tool path from **nexum-spec**. If this phase is invoked
-directly, `<plugin>/skills/nexum-verify/SKILL.md` points to `<plugin>/scripts/nexum.mjs`.
-`nexum` below means running that script with Node.
+directly, `<plugin>/skills/nexum-verify/SKILL.md` points to `<plugin>/bin/nexum`.
+`nexum` below means running that executable (`<plugin>/bin/nexum.cmd` on Windows cmd/PowerShell).
 Completion is proven by fresh command output recorded by the tool — not by your summary.
 
 ## 1. Manual checks (only for ACs mapped `manual:`)

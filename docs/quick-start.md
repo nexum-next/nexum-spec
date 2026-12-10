@@ -10,9 +10,9 @@
 | 需要 | 说明 |
 |---|---|
 | Coding Agent | Codex CLI（需支持 `codex plugin` 命令，实测 0.172.0），或 Claude Code（实测 2.1.332） |
-| 运行环境 | `git`、Node.js 18 或更高版本。插件没有其他依赖，不需要 `npm install` |
+| 运行环境 | `git`。插件自带预编译的内部工具，不需要 Node.js 或其他运行时 |
 | 操作系统 | macOS、Linux。Windows 尚未验证 |
-| 插件源码 | nexum-spec 仓库的本地副本，下文用 `/path/to/nexum-spec` 表示 |
+| 插件源码 | nexum-spec 某个发布标签（如 `v0.1.0`）的本地副本，`bin/` 下带有预编译程序；下文用 `/path/to/nexum-spec` 表示。用未发布的 main 分支时，先运行 `cargo build --release --manifest-path cli/Cargo.toml` |
 | 一个代码仓库 | 任意 git 仓库，最好已有可运行的 lint 或测试命令 |
 
 手边没有合适的仓库时，可以用插件自带的练习工程，它是一个很小的 Node HTTP 服务：

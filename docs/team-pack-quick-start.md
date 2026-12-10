@@ -110,11 +110,11 @@ Agent 会：
 
 ## 6. 在 CI 里检查团队包与任务记录
 
-CI 里先同步团队包，再检查。脚本位于插件源码中，请固定插件版本：
+CI 里先同步团队包，再检查。工具位于插件的发布标签中（`bin/` 下带有各平台的预编译程序），请固定插件版本：
 
 ```bash
-node <nexum-spec 源码目录>/scripts/nexum.mjs packs sync
-node <nexum-spec 源码目录>/scripts/nexum.mjs check
+<nexum-spec 发布标签检出目录>/bin/nexum packs sync
+<nexum-spec 发布标签检出目录>/bin/nexum check
 ```
 
 `check` 会确认团队包已经按锁定的提交检出、任务记录完整、需要批准的任务批准有效、已完成的任务有通过的验证记录。退出码为 0 表示通过。团队包是私有仓库时，CI 需要能读取它的凭据。
