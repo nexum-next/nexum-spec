@@ -1,0 +1,89 @@
+# Builds the internal tool for every supported platform and publishes a release tag whose
+# commit carries the binaries (bin/nexum-<target>[.exe] + bin/SHA256SUMS). main never does.
+# Run it from the Actions tab after the version bump is merged (see AGENTS.md, Releasing).
+name: release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, e.g. 0.1.0 or 0.1.0-rc.1 (must match package.json)"
+        required: true
+permissions:
+  contents: write
+jobs:
+  build:
+    name: build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, os: macos-14, test: true }
+          - { target: x86_64-apple-darwin, os: macos-13, test: true }
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-24.04, test: true, musl: true }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, test: true, musl: true }
+          - { target: x86_64-pc-windows-msvc, os: windows-2022, test: false, ext: .exe }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the version
+        shell: bash
+        run: |
+          v=$(node -p "require('./package.json').version")
+          [ "$v" = "${{ inputs.version }}" ] || { echo "package.json is $v, not ${{ inputs.version }}"; exit 1; }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "${{ matrix.target }}" }
+      - if: matrix.musl
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build
+        shell: bash
+        run: |
+          cargo build --release --locked --manifest-path cli/Cargo.toml --target ${{ matrix.target }}
+          mkdir -p dist
+          cp cli/target/${{ matrix.target }}/release/nexum${{ matrix.ext }} dist/nexum-${{ matrix.target }}${{ matrix.ext }}
+      - uses: actions/setup-node@v4
+        if: matrix.test
+        with: { node-version: "22" }
+      # Test the shipped binary through the launcher, exactly as the Skills call it.
+      - name: Test
+        if: matrix.test
+        shell: bash
+        run: |
+          cp dist/nexum-${{ matrix.target }} bin/
+          [ "$(bin/nexum help | head -1)" = "nexum (internal tool of the nexum-spec plugin)" ]
+          NEXUM_SPEC_BIN=bin/nexum npm test
+          bash examples/try-it.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexum-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: Create the release commit and tag
+        run: |
+          set -euo pipefail
+          tag="v${{ inputs.version }}"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then echo "$tag exists; never move a published tag"; exit 1; fi
+          cp dist/nexum-* bin/
+          chmod +x bin/nexum-*
+          (cd bin && sha256sum nexum-* > SHA256SUMS && cat SHA256SUMS)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --detach
+          git add -f bin/nexum-* bin/SHA256SUMS
+          git commit -m "release $tag: prebuilt nexum binaries"
+          git tag -a "$tag" -m "nexum-spec $tag"
+          git push origin "refs/tags/$tag"
+      - name: Create the GitHub release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          tag="v${{ inputs.version }}"
+          pre=""; case "$tag" in *-*) pre="--prerelease" ;; esac
+          gh release create "$tag" bin/nexum-* bin/SHA256SUMS --verify-tag --title "nexum-spec $tag" --notes "See CHANGELOG.md. Install the plugin from this tag; the binaries are included." $pre

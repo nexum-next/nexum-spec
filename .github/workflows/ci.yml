@@ -6,11 +6,15 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
-        node: [18, 22]
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # Node.js runs the test suite only; the plugin itself does not need it.
       - uses: actions/setup-node@v4
-        with: { node-version: "${{ matrix.node }}" }
+        with: { node-version: "22" }
+      - run: cargo test --manifest-path cli/Cargo.toml
+      - run: cargo build --release --manifest-path cli/Cargo.toml
       - run: node scripts/dev/check-manifests.mjs
       - run: npm test
+        env: { NEXUM_SPEC_BIN: bin/nexum }
       - run: bash examples/try-it.sh
