@@ -356,7 +356,7 @@ pub fn read_policy(tree: &str) -> Result<Value> {
 fn validate_policy(v: &Value) -> Result<()> {
     let o = v.as_obj().ok_or_else(|| Error::InvalidTask("policy.yaml must be a YAML mapping".into()))?;
     for k in o.keys() {
-        if !["kind", "version", "rules"].contains(&k.as_str()) {
+        if !["kind", "version", "checks", "rules"].contains(&k.as_str()) {
             return Err(Error::InvalidTask(format!("policy.yaml: unknown field {k:?}")));
         }
     }
@@ -366,6 +366,7 @@ fn validate_policy(v: &Value) -> Result<()> {
     if !matches!(v.get("version"), Value::Num(n) if *n == 1.0) {
         return Err(Error::InvalidTask("policy.yaml: version must be 1".into()));
     }
+    validate_checks(v)?;
     let rules = v.get("rules").as_arr().ok_or_else(|| Error::InvalidTask("policy.yaml: rules must be a list".into()))?;
     for (i, r) in rules.iter().enumerate() {
         let ro = r.as_obj().ok_or_else(|| Error::InvalidTask(format!("policy.yaml: rules[{i}] must be a mapping")))?;
@@ -420,6 +421,94 @@ fn validate_policy(v: &Value) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn is_check_id(s: &str) -> bool {
+    let b = s.as_bytes();
+    !b.is_empty() && b.len() <= 64 && b[0].is_ascii_alphanumeric() && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"._-".contains(c))
+}
+
+/// `checks:` — the team's check registry: what a check id runs, and where.
+fn validate_checks(v: &Value) -> Result<()> {
+    let c = v.get("checks");
+    if c.is_nullish() {
+        return Ok(());
+    }
+    let list = c.as_arr().ok_or_else(|| Error::InvalidTask("policy.yaml: checks must be a list".into()))?;
+    let mut seen: Vec<String> = Vec::new();
+    for (i, k) in list.iter().enumerate() {
+        let ko = k.as_obj().ok_or_else(|| Error::InvalidTask(format!("policy.yaml: checks[{i}] must be a mapping")))?;
+        for key in ko.keys() {
+            if !["id", "description", "command", "repositories", "covers"].contains(&key.as_str()) {
+                return Err(Error::InvalidTask(format!("policy.yaml: checks[{i}]: unknown field {key:?}")));
+            }
+        }
+        let id = k
+            .get("id")
+            .as_str()
+            .filter(|s| is_check_id(s))
+            .ok_or_else(|| Error::InvalidTask(format!("policy.yaml: checks[{i}].id must be lower-case letters, digits, '.', '_' or '-'")))?;
+        if seen.iter().any(|s| s == id) {
+            return Err(Error::InvalidTask(format!("policy.yaml: check id {id:?} is defined twice")));
+        }
+        seen.push(id.to_string());
+        if !k.get("command").as_str().is_some_and(|s| !s.trim().is_empty()) {
+            return Err(Error::InvalidTask(format!("policy.yaml: checks[{i}].command is required")));
+        }
+        for list_key in ["repositories", "covers"] {
+            let lv = k.get(list_key);
+            if !lv.is_nullish() && !lv.as_arr().is_some_and(|a| a.iter().all(|x| x.as_str().is_some())) {
+                return Err(Error::InvalidTask(format!("policy.yaml: checks[{i}].{list_key} must be a list of strings")));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Does a registry entry apply to this repository (no `repositories`: every repository)?
+fn check_applies(entry: &Value, repo_id: &str, remote: Option<&str>) -> bool {
+    match entry.get("repositories").as_arr() {
+        None => true,
+        Some(globs) if globs.is_empty() => true,
+        Some(globs) => {
+            let rk = remote.map(remote_key).unwrap_or_default();
+            globs.iter().any(|g| glob_match(&g.js_string(), repo_id) || (!rk.is_empty() && glob_match(&g.js_string(), &rk)))
+        }
+    }
+}
+
+/// The registry entry for check `id`, if the Policy defines one. `Err` when it is defined but
+/// limited to other repositories.
+pub fn registered_check(policy: &Value, id: &str, repo_id: &str, remote: Option<&str>) -> std::result::Result<Option<Value>, String> {
+    let Some(entry) = policy.get("checks").as_arr().and_then(|a| a.iter().find(|c| c.get("id").is_str(id)).cloned()) else {
+        return Ok(None);
+    };
+    if check_applies(&entry, repo_id, remote) {
+        Ok(Some(entry))
+    } else {
+        let globs: Vec<String> = entry.get("repositories").as_arr().map(|a| a.iter().map(|x| x.js_string()).collect()).unwrap_or_default();
+        Err(format!("check {id} is registered for other repositories ({})", globs.join(", ")))
+    }
+}
+
+/// Check ids that rules require but the registry does not define (their command is up to the agent).
+pub fn unregistered_checks(policy: &Value) -> Vec<String> {
+    let defined: Vec<String> = policy.get("checks").as_arr().map(|a| a.iter().map(|c| c.get("id").js_string()).collect()).unwrap_or_default();
+    let mut out: Vec<String> = Vec::new();
+    for r in policy.get("rules").as_arr().cloned().unwrap_or_default() {
+        for c in r.get("require").get("checks").as_arr().cloned().unwrap_or_default() {
+            let id = c.js_string();
+            if !defined.contains(&id) && !out.contains(&id) {
+                out.push(id);
+            }
+        }
+    }
+    out
+}
+
+/// Is the selected SDD outside what a matched rule accepts (`require.sdd`)?
+pub fn sdd_mismatch(hint: &Value, sdd_name: &str) -> bool {
+    hint.get("require").get("sdd").as_arr().is_some_and(|a| !a.is_empty() && !a.iter().any(|x| x.is_str(sdd_name)))
 }
 
 /// The asset index returned to the agent: what exists, where to read it (absolute paths in the

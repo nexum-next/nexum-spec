@@ -2,6 +2,14 @@
 # The plugin turns matches into hints; Nexum Coding Harness enforces them.
 kind: nexum.policy
 version: 1
+# Check registry: what a check id runs, from the repository root. `verify` with only the id runs
+# this command; Harness re-runs it in protected CI. Commands are project-specific: register yours,
+# for example:
+# checks:
+#   - id: duplicate-callback
+#     command: node --test --test-name-pattern "duplicate" test/
+#     repositories: ["*backend*"]
+#     covers: [payments]
 rules:
   - id: payments
     description: Money movement

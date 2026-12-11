@@ -20,9 +20,9 @@ and the same task data, so a team that turns on Harness keeps every task as it i
 | Identity & Provenance | `input.yaml` `task_id`, `requirement.external_id`, `engineering.{repository,commit}`; `run.started.host`, `input_digest` |
 | Task Scope | `input.yaml` `home_repo`, `repositories[]` (remote, base commit); `repo.observed`; changed paths |
 | Development Profile | `input.yaml` `sdd`; `sdd.selected` events (source, version, chooser, reason) |
-| Effective Policies | `policy.yaml` in the engineering assets at the recorded commit ([draft format](policy.md)) |
+| Effective Policies | `policy.yaml` in the engineering assets at the recorded commit ([draft format](policy.md)); `policy.matched` events (rule, repository, planned or changed paths); `output.yaml` `policy` (obligations met or open) |
 | Engineering Capabilities | `assets.resolved` (rules, skills, policy digest) |
-| Verification Obligations | `verification.completed` events (check id, source program/ci/manual/agent, result, candidate with content tree); `output.yaml` per check `current` and `verification.assurance` |
+| Verification Obligations | `verification.completed` events (check id, source program/ci/manual/agent, result, candidate with content tree, `command_source` registry/agent; registered commands in `policy.yaml` `checks:`); `output.yaml` per check `current` and `verification.assurance` |
 | Approvals | `approval.recorded` events (decision, person, artifact digests, code state at the decision): informational; `output.yaml` per approval `state` |
 | Delivery | `delivery.updated` and `repo.observed` events; per repository in `output.yaml` |
 

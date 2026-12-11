@@ -7,6 +7,22 @@
   "properties": {
     "kind": { "const": "nexum.policy" },
     "version": { "const": 1 },
+    "checks": {
+      "type": "array",
+      "description": "Check registry: what a check id runs. verify with only {id, repo_id} runs the registered command; Harness re-runs the same commands in protected CI. Optional.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$" },
+          "description": { "type": "string" },
+          "command": { "type": "string", "minLength": 1, "description": "Shell command, run from the repository root." },
+          "repositories": { "type": "array", "items": { "type": "string" }, "description": "Limit to repositories whose remote or task repo id matches one of these globs." },
+          "covers": { "type": "array", "items": { "type": "string" }, "description": "Rule ids this check provides evidence for (documentation)." }
+        },
+        "required": ["id", "command"],
+        "additionalProperties": false
+      }
+    },
     "rules": {
       "type": "array",
       "items": {
@@ -29,7 +45,7 @@
             "properties": {
               "approval": { "enum": ["none", "before_code", "before_merge"], "description": "Verification Obligation. Harness: an approval in Hub bound to the contract version and candidate commit." },
               "sdd": { "type": "array", "items": { "type": "string" }, "description": "Development Profile: SDD names acceptable for matching tasks (hint: suggest one of these)." },
-              "checks": { "type": "array", "items": { "type": "string" }, "description": "Verification Obligation: check ids that must pass on the candidate." },
+              "checks": { "type": "array", "items": { "type": "string" }, "description": "Verification Obligation: check ids that must pass on the candidate. Ids defined under checks run their registered command." },
               "review": { "enum": ["self", "independent"] }
             },
             "additionalProperties": false

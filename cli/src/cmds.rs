@@ -635,11 +635,20 @@ pub fn prepare(req: &Request) -> Result<Out> {
     let sdd = normalize_sdd(sdd_req, &assets, &home, home_state.head.as_deref())?;
     let host = host_value(req)?;
     let planned = planned_paths(req, &states, &home_id)?;
-    let policy_hints = if let Some(t) = &assets.tree {
-        assets::policy_hints(&assets::read_policy(t)?, &planned)
-    } else {
-        Vec::new()
+    let policy = match &assets.tree {
+        Some(t) => assets::read_policy(t)?,
+        None => Value::Null,
     };
+    let has_path_rules = policy.get("rules").as_arr().is_some_and(|a| !a.is_empty());
+    if has_path_rules && planned.is_empty() {
+        warnings.push(
+            "the team Policy has path rules but no planned_paths were given: rules that need a decision before code changes cannot be shown now; pass the paths you expect to change".into(),
+        );
+    }
+    let unregistered = assets::unregistered_checks(&policy);
+    if !unregistered.is_empty() && policy.get("checks").as_arr().is_some_and(|a| !a.is_empty()) {
+        warnings.push(format!("Policy rules require checks the registry does not define: {} (the agent chooses their commands)", unregistered.join(", ")));
+    }
     // input.yaml
     let repos: Vec<Value> = states
         .iter()
@@ -716,6 +725,7 @@ pub fn prepare(req: &Request) -> Result<Out> {
         _ => "agent",
     };
     store::append_event(&mut task, &run_id, "sdd.selected", sdd_source, sdd.clone())?;
+    let policy_hints = record_policy_matches(&mut task, &run_id, &policy, &planned, "planned")?;
     // index + hints
     let mut idx = assets::index(&assets.engineering, assets.tree.as_deref(), &sdd, &home)?;
     idx.set("policy_hints", Value::Arr(policy_hints))?;
@@ -774,6 +784,87 @@ fn open_for_write(req: &Request) -> Result<(String, String, store::Lock, Task)> 
     let lock = store::lock_task(&home, &id)?;
     let task = store::open_task(&home, &id)?;
     Ok((home, id, lock, task))
+}
+
+/// The team Policy (`policy.yaml`) at the engineering commit the task recorded; `Null` when the
+/// assets have none. `Err` when the assets or the file cannot be read.
+fn task_policy(task: &Task) -> std::result::Result<Value, String> {
+    match assets::tree_for_record(&task.engineering(), &task.home) {
+        Ok(Some(tree)) => assets::read_policy(&tree).map_err(|e| e.message().to_string()),
+        Ok(None) => Ok(Value::Null),
+        Err(e) => Err(e.message().to_string()),
+    }
+}
+
+/// At most this many matched paths are recorded per `policy.matched` event.
+const MATCHED_PATHS_MAX: usize = 50;
+
+/// Hints get a note when the selected SDD is not one the rule accepts.
+fn with_sdd_note(mut hint: Value, sdd_name: &str) -> Value {
+    if assets::sdd_mismatch(&hint, sdd_name) {
+        let msg = format!("{}; the selected SDD {sdd_name} is not one of them", hint.get("message").js_string());
+        if let Value::Obj(o) = &mut hint {
+            o.set("message", Value::from(msg));
+            o.set("sdd_mismatch", Value::from(true));
+        }
+    }
+    hint
+}
+
+/// Append one `policy.matched` event per (rule, repository) the first time the rule matches,
+/// from the planned paths (`trigger: planned`) or from the files actually changed
+/// (`trigger: changed`). Returns the hints that are new. Never blocks (D3).
+fn record_policy_matches(task: &mut Task, run_id: &str, policy: &Value, paths: &[(String, Option<String>, String)], trigger: &str) -> Result<Vec<Value>> {
+    let sdd_name = task.sdd().get("name").js_string();
+    let mut new = Vec::new();
+    for h in assets::policy_hints(policy, paths) {
+        let rule = h.get("rule").js_string();
+        let rid = h.get("repo_id").js_string();
+        let known = task.events.iter().any(|e| e.get("type").is_str("policy.matched") && e.get("data").get("rule").is_str(&rule) && e.get("data").get("repo_id").is_str(&rid));
+        if known {
+            continue;
+        }
+        let mut hit: Vec<Value> = h.get("paths").as_arr().cloned().unwrap_or_default();
+        hit.truncate(MATCHED_PATHS_MAX);
+        store::append_event(
+            task,
+            run_id,
+            "policy.matched",
+            "core",
+            Value::Obj(
+                Obj::new()
+                    .with("rule", rule.as_str())
+                    .with("repo_id", rid.as_str())
+                    .with("trigger", trigger)
+                    .with("paths", Value::Arr(hit))
+                    .with("require", h.get("require").clone()),
+            ),
+        )?;
+        new.push(with_sdd_note(h, &sdd_name));
+    }
+    Ok(new)
+}
+
+/// Policy rules that start to match the code as it changes (an agent may not know or report the
+/// paths up front). Called by the writing commands after their own events.
+fn note_changed_policy(task: &mut Task, run_id: &str, loc: &[Located], warnings: &mut Vec<String>) -> Result<Vec<Value>> {
+    let Ok(policy) = task_policy(task) else { return Ok(Vec::new()) };
+    if policy.is_nullish() {
+        return Ok(Vec::new());
+    }
+    let mut changed = Vec::new();
+    for l in loc {
+        if let Some(s) = &l.state {
+            for f in repo::changed_files(&s.root, base_commit(task, &l.id).as_deref())? {
+                changed.push((l.id.clone(), l.remote.clone(), f));
+            }
+        }
+    }
+    let new = record_policy_matches(task, run_id, &policy, &changed, "changed")?;
+    for h in &new {
+        warnings.push(format!("new Policy match: {}", h.get("message").js_string()));
+    }
+    Ok(new)
 }
 
 fn base_commit(task: &Task, repo_id: &str) -> Option<String> {
@@ -858,7 +949,9 @@ pub fn register(req: &Request) -> Result<Out> {
     for p in prepared {
         events.push(store::append_event(&mut task, &run_id, "artifact.registered", "agent", Value::Obj(p))?);
     }
-    out(Obj::new().with("run_id", run_id.as_str()).with("events", Value::Arr(events)))
+    let mut warnings = Vec::new();
+    let hints = note_changed_policy(&mut task, &run_id, &loc, &mut warnings)?;
+    Ok(Out { result: Value::Obj(Obj::new().with("run_id", run_id.as_str()).with("events", Value::Arr(events)).with("policy_hints", Value::Arr(hints))), warnings })
 }
 
 pub fn record(req: &Request) -> Result<Out> {
@@ -960,7 +1053,10 @@ pub fn record(req: &Request) -> Result<Out> {
         }
     };
     let ev = store::append_event(&mut task, &run_id, &ty, &source, data)?;
-    out(Obj::new().with("event", ev))
+    let mut warnings = Vec::new();
+    let loc = locate(&task, &req.strings("paths")?)?;
+    let hints = note_changed_policy(&mut task, &run_id, &loc, &mut warnings)?;
+    Ok(Out { result: Value::Obj(Obj::new().with("event", ev).with("policy_hints", Value::Arr(hints))), warnings })
 }
 
 // ---- verify ------------------------------------------------------------------------------------
@@ -1102,28 +1198,51 @@ pub fn verify(req: &Request) -> Result<Out> {
     let run_id = task.open_run(req.str("run_id").as_deref())?;
     let loc = locate(&task, &req.strings("paths")?)?;
     let checks = req.get("checks").as_arr().cloned().filter(|a| !a.is_empty()).ok_or_else(|| Error::Usage("checks must be a non-empty list".into()))?;
-    // validate everything before running anything
+    let policy = task_policy(&task);
+    // validate everything before running anything; a check given by id alone runs the command
+    // the team registered for it (policy.yaml `checks:`)
+    let mut resolved: Vec<(Value, Option<&'static str>)> = Vec::new();
     for c in &checks {
         allow_keys(c, "checks[]", &["id", "repo_id", "command", "timeout_s", "ci", "manual", "agent"])?;
-        if !c.get("id").as_str().is_some_and(|s| !s.is_empty()) {
-            return usage("checks[].id is required");
-        }
-        let n = ["command", "ci", "manual", "agent"].iter().filter(|k| !c.get(k).is_nullish()).count();
-        if n != 1 {
-            return usage(format!("check {}: give exactly one of command, ci, manual, agent", c.get("id").js_string()));
-        }
+        let cid = c.get("id").as_str().filter(|s| !s.is_empty()).map(String::from).ok_or_else(|| Error::Usage("checks[].id is required".into()))?;
         let rid = c.get("repo_id").as_str().map(String::from).unwrap_or_else(|| task.input.get("home_repo").js_string());
         if !task.repo_ids().contains(&rid) {
             return not_found(format!("repository {rid} is not part of this task"));
         }
+        let remote = loc.iter().find(|l| l.id == rid).and_then(|l| l.remote.clone());
+        let registered = match &policy {
+            Ok(p) => assets::registered_check(p, &cid, &rid, remote.as_deref()).map_err(Error::Usage)?,
+            Err(_) => None,
+        };
+        let n = ["command", "ci", "manual", "agent"].iter().filter(|k| !c.get(k).is_nullish()).count();
+        let mut c = c.clone();
+        let source = match (n, &registered) {
+            (0, Some(entry)) => {
+                if let Value::Obj(o) = &mut c {
+                    o.set("command", entry.get("command").clone());
+                }
+                Some("registry")
+            }
+            (0, None) => {
+                let why = match &policy {
+                    Err(e) => format!(" (the team Policy could not be read: {e})"),
+                    Ok(_) => String::new(),
+                };
+                return usage(format!("check {cid}: the team Policy registers no command for it; give one of command, ci, manual, agent{why}"));
+            }
+            (1, _) if !c.get("command").is_nullish() => Some("agent"),
+            (1, _) => None,
+            _ => return usage(format!("check {cid}: give at most one of command, ci, manual, agent")),
+        };
         if !c.get("command").is_nullish() {
             located_root(&loc, &rid)?;
         }
+        resolved.push((c, source));
     }
     let logs = join(&[&store::local_dir(&home), "logs", &id, &run_id]);
     let mut results = Vec::new();
     let mut events = Vec::new();
-    for c in &checks {
+    for (c, command_source) in &resolved {
         let cid = c.get("id").js_string();
         let rid = c.get("repo_id").as_str().map(String::from).unwrap_or_else(|| task.input.get("home_repo").js_string());
         let root = located_root(&loc, &rid).ok().map(String::from);
@@ -1148,9 +1267,11 @@ pub fn verify(req: &Request) -> Result<Out> {
             data.set("signal", Value::from(r.signal.clone()));
             data.set("duration_ms", Value::from(duration));
             data.set("command_digest", Value::from(sha256(command.as_bytes())));
+            data.set("command_source", Value::from(command_source.unwrap_or("agent")));
             data.set("output_digest", Value::from(sha256(&r.output)));
             data.set("candidate", cand);
             shown.set("command", Value::from(command.as_str()));
+            shown.set("command_source", Value::from(command_source.unwrap_or("agent")));
             shown.set("result", Value::from(result));
             shown.set("exit_code", Value::from(r.code.map(|x| x as i64)));
             shown.set("duration_ms", Value::from(duration));
@@ -1217,7 +1338,19 @@ pub fn verify(req: &Request) -> Result<Out> {
         results.push(Value::Obj(shown));
     }
     let status = aggregate(results.iter().map(|r| r.get("result").js_string()).collect());
-    out(Obj::new().with("run_id", run_id.as_str()).with("status", status).with("checks", Value::Arr(results)).with("events", Value::Arr(events)))
+    let mut warnings = Vec::new();
+    let hints = note_changed_policy(&mut task, &run_id, &loc, &mut warnings)?;
+    Ok(Out {
+        result: Value::Obj(
+            Obj::new()
+                .with("run_id", run_id.as_str())
+                .with("status", status)
+                .with("checks", Value::Arr(results))
+                .with("events", Value::Arr(events))
+                .with("policy_hints", Value::Arr(hints)),
+        ),
+        warnings,
+    })
 }
 
 fn aggregate(results: Vec<String>) -> &'static str {
@@ -1445,7 +1578,11 @@ pub fn resume(req: &Request) -> Result<Out> {
                 }
             }
         }
-        idx.set("policy_hints", Value::Arr(assets::policy_hints(&assets::read_policy(t)?, &planned)))?;
+        let policy = assets::read_policy(t)?;
+        record_policy_matches(&mut task, &run_id, &policy, &planned, "changed")?;
+        let sdd_name = sdd.get("name").js_string();
+        let hints: Vec<Value> = assets::policy_hints(&policy, &planned).into_iter().map(|h| with_sdd_note(h, &sdd_name)).collect();
+        idx.set("policy_hints", Value::Arr(hints))?;
     }
     let output = build_output(&task)?;
     let prev: Vec<Value> = runs
@@ -1612,6 +1749,7 @@ pub fn build_output(task: &Task) -> Result<Value> {
         status = "partial";
     }
     let assurance = assurance(checks.iter().map(|c| c.get("source").js_string()).collect());
+    let policy = policy_obligations(task, &checks, &approvals);
     Ok(Value::Obj(
         Obj::new()
             .with("kind", store::OUTPUT_KIND)
@@ -1625,13 +1763,77 @@ pub fn build_output(task: &Task) -> Result<Value> {
             .with("repositories", Value::Arr(repos))
             .with("artifacts", Value::Arr(artifacts.into_iter().map(|a| a.2).collect()))
             .with("approvals", Value::Arr(approvals))
-            .with("verification", Value::Obj(Obj::new().with("status", status).with("assurance", assurance).with("checks", Value::Arr(checks)))),
+            .with("verification", Value::Obj(Obj::new().with("status", status).with("assurance", assurance).with("checks", Value::Arr(checks))))
+            .with("policy", Value::Arr(policy)),
     ))
+}
+
+/// Per matched rule (`policy.matched` events), whether its obligations are met by the evidence:
+/// each required check passed on the current code, a current approval exists, the selected SDD
+/// is one the rule accepts. `null` where the rule does not ask for it. Informational (D3);
+/// `review` is reported as required, not evaluated.
+fn policy_obligations(task: &Task, checks: &[Value], approvals: &[Value]) -> Vec<Value> {
+    let sdd_name = task.sdd().get("name").js_string();
+    let approved = approvals.iter().any(|a| a.get("decision").is_str("approved") && a.get("state").is_str("current"));
+    let mut seen: Vec<(String, String)> = Vec::new();
+    let mut out = Vec::new();
+    for e in task.events.iter().filter(|e| e.get("type").is_str("policy.matched")) {
+        let d = e.get("data");
+        let key = (d.get("rule").js_string(), d.get("repo_id").js_string());
+        if seen.contains(&key) {
+            continue;
+        }
+        seen.push(key.clone());
+        let req = d.get("require");
+        let check_items: Vec<Value> = req
+            .get("checks")
+            .as_arr()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .map(|id| {
+                let id = id.js_string();
+                let passed = checks.iter().any(|c| c.get("id").is_str(&id) && c.get("repo_id").is_str(&key.1) && c.get("result").is_str("passed") && !matches!(c.get("current"), Value::Bool(false)));
+                Value::Obj(Obj::new().with("id", id.as_str()).with("passed", passed))
+            })
+            .collect();
+        let approval = match req.get("approval").as_str() {
+            Some("before_code") | Some("before_merge") => Value::from(approved),
+            _ => Value::Null,
+        };
+        let sdd = match req.get("sdd").as_arr() {
+            Some(a) if !a.is_empty() => Value::from(a.iter().any(|x| x.is_str(&sdd_name))),
+            _ => Value::Null,
+        };
+        let met = check_items.iter().all(|c| c.get("passed").truthy()) && !matches!(approval, Value::Bool(false)) && !matches!(sdd, Value::Bool(false));
+        out.push(Value::Obj(
+            Obj::new()
+                .with("rule", key.0.as_str())
+                .with("repo_id", key.1.as_str())
+                .with("trigger", d.get("trigger").js_string())
+                .with("checks", Value::Arr(check_items))
+                .with("approval", approval)
+                .with("sdd", sdd)
+                .with("review", req.get("review").or(Value::Null))
+                .with("status", if met { "met" } else { "open" })
+                .with("evidence_ref", store::evidence_ref(e)),
+        ));
+    }
+    out
+}
+
+/// The output as Core wrote it before Policy obligations were derived (no `policy`).
+fn without_policy(output: &Value) -> Value {
+    let mut o = output.clone();
+    if let Value::Obj(m) = &mut o {
+        m.remove("policy");
+    }
+    o
 }
 
 /// The output as pre-release builds wrote it, before evidence state existed.
 fn without_evidence_state(output: &Value) -> Value {
-    let mut o = output.clone();
+    let mut o = without_policy(output);
     let strip = |v: &mut Value, keys: &[&str]| {
         if let Value::Obj(m) = v {
             for k in keys {
@@ -1838,8 +2040,8 @@ fn check_task(task: &Task, paths: &[String]) -> Result<Vec<Value>> {
     } else {
         let actual = read_text(&out_path)?;
         if actual != expected {
-            if actual == crate::yaml::to_yaml(&without_evidence_state(&output)) {
-                f.push(finding("info", "output.older_format", "output.yaml was generated by an earlier Core without evidence state (approval state, check currency, assurance); run finalize with rebuild: true to add it".into()));
+            if actual == crate::yaml::to_yaml(&without_policy(&output)) || actual == crate::yaml::to_yaml(&without_evidence_state(&output)) {
+                f.push(finding("info", "output.older_format", "output.yaml was generated by an earlier Core without evidence state or Policy obligations; run finalize with rebuild: true to add them".into()));
             } else {
                 f.push(finding("warning", "output.stale", "output.yaml does not match the Run events; run finalize with rebuild: true (events win)".into()));
             }
@@ -1922,6 +2124,30 @@ fn check_task(task: &Task, paths: &[String]) -> Result<Vec<Value>> {
                 }
                 if req.get("approval").is_str("before_code") && approved_only_after_code(task, &policy, &loc, &hint_repo, &rule) {
                     f.push(finding("warning", "policy.approval_late", format!("policy {rule} expects an approval before code changes; every approval was recorded after files it covers in {hint_repo} had changed")));
+                }
+                let sdd_name = task.sdd().get("name").js_string();
+                if assets::sdd_mismatch(&h, &sdd_name) {
+                    let accepted: Vec<String> = req.get("sdd").as_arr().cloned().unwrap_or_default().iter().map(|x| x.js_string()).collect();
+                    f.push(finding("warning", "policy.sdd_mismatch", format!("policy {rule} expects SDD {}; the task uses {sdd_name}", accepted.join(" or "))));
+                }
+            }
+            // checks run with another command than the one the team registered
+            let mut latest: Vec<(String, String, &Value)> = Vec::new();
+            for e in task.events.iter().filter(|e| e.get("type").is_str("verification.completed")) {
+                let d = e.get("data");
+                let k = (d.get("repo_id").js_string(), d.get("check_id").js_string());
+                match latest.iter_mut().find(|(r, c, _)| *r == k.0 && *c == k.1) {
+                    Some(slot) => slot.2 = d,
+                    None => latest.push((k.0, k.1, d)),
+                }
+            }
+            for (rid, cid, d) in latest {
+                let Some(ran) = d.get("command_digest").as_str() else { continue };
+                let remote = loc.iter().find(|l| l.id == rid).and_then(|l| l.remote.clone());
+                if let Ok(Some(entry)) = assets::registered_check(&policy, &cid, &rid, remote.as_deref()) {
+                    if sha256(entry.get("command").js_string().as_bytes()) != ran {
+                        f.push(finding("info", "check.command_mismatch", format!("check {cid} in {rid} ran a command other than the one the team registered")));
+                    }
                 }
             }
         }

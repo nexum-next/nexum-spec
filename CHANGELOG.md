@@ -26,7 +26,16 @@ The Starter Kit: a new task model built on decisions D1–D8 of the technical de
 - The plugin guides and records: Policy produces hints, approvals are recorded events with
   artifact digests, `check` reports and exits 0. Enforcement belongs to Harness.
 - Resume keeps every Run (`retry_of`), including failed ones, across hosts and machines.
-- `policy.yaml` format: draft for review (`docs/policy.md`).
+- `policy.yaml` format: draft for review (`docs/policy.md`). An optional check registry
+  (`checks:` with `id`, `command`, `repositories`, `covers`): `verify` with only an id runs the
+  registered command (`command_source: registry`), and `check` reports
+  `check.command_mismatch` when another command ran for a registered id.
+- Policy matches are recorded: `policy.matched` events from the planned paths at `prepare` and,
+  the first time a rule matches the files actually changed, from `register`, `record`, `verify`
+  and `resume` (returned as hints and warnings). `prepare` warns when the Policy has path rules
+  and no planned paths were given. Hints note an SDD the rule does not accept, and `check`
+  reports `policy.sdd_mismatch`. `output.yaml` `policy` lists each matched rule with the state of
+  its obligations (`met` or `open`).
 - Two entry Skills: `spec` runs tasks and handles setup and conversion. `grill-with-rule`
   turns evidence and confirmed engineering decisions into team asset drafts.
 - Release downloads include one installable plugin ZIP and its SHA-256 checksum.

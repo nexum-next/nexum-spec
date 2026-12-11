@@ -120,6 +120,34 @@
       },
       "required": ["status", "checks"],
       "additionalProperties": false
+    },
+    "policy": {
+      "type": "array",
+      "description": "Per Policy rule matched by the task (policy.matched events): whether the evidence meets its obligations. Informational (D3); Harness enforces. Optional (absent in outputs of earlier builds).",
+      "items": {
+        "type": "object",
+        "properties": {
+          "rule": { "type": "string" },
+          "repo_id": { "$ref": "common.schema.json#/$defs/repo_id" },
+          "trigger": { "enum": ["planned", "changed"] },
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": { "id": { "type": "string" }, "passed": { "type": "boolean", "description": "The latest result passed on the current code." } },
+              "required": ["id", "passed"],
+              "additionalProperties": false
+            }
+          },
+          "approval": { "type": ["boolean", "null"], "description": "A current approval exists; null when the rule asks for none." },
+          "sdd": { "type": ["boolean", "null"], "description": "The selected SDD is one the rule accepts; null when the rule names none." },
+          "review": { "type": ["string", "null"], "description": "Required review (reported, not evaluated)." },
+          "status": { "enum": ["met", "open"] },
+          "evidence_ref": { "type": "string" }
+        },
+        "required": ["rule", "repo_id", "trigger", "checks", "approval", "sdd", "review", "status", "evidence_ref"],
+        "additionalProperties": false
+      }
     }
   },
   "required": ["kind", "version", "task_id", "run_id", "execution_status", "runs", "engineering", "sdd", "repositories", "artifacts", "approvals", "verification"],
