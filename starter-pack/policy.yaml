@@ -7,7 +7,7 @@ version: 1
 # for example:
 # checks:
 #   - id: duplicate-callback
-#     command: node --test --test-name-pattern "duplicate" test/
+#     command: node --test --test-name-pattern "duplicate"
 #     repositories: ["*backend*"]
 #     covers: [payments]
 rules:
