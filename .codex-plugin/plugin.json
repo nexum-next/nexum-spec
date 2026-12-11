@@ -12,7 +12,7 @@
   "interface": {
     "displayName": "Nexum Spec",
     "shortDescription": "Turn team rules into verified changes.",
-    "longDescription": "Use grill-with-rule to turn existing conventions into reviewable team assets. Use spec to develop with those assets and record artifacts and verification in Git.",
+    "longDescription": "Use grill-with-rule to turn existing conventions into reviewable team assets. Use spec to develop with those assets and record artifacts and verification in Git. Nexum Spec guides and records; enforcement belongs to Nexum Coding Harness.",
     "developerName": "Nexum",
     "category": "Developer Tools",
     "capabilities": [
