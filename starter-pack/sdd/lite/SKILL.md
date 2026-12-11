@@ -20,9 +20,10 @@ for the paths you will change. Ask only **blocking** questions — ones whose an
 you build. Everything else becomes an assumption written in the spec. If several unrelated
 capabilities are requested, propose splitting them into separate tasks.
 
-Stop and tell the user (suggest a stricter SDD instead of continuing) when the change touches
-money, authentication, data migrations, a public interface or persisted format, or when a
-Policy hint says the team expects another SDD or an approval.
+Stop and tell the user (suggest **Strict**, or the team's stricter SDD, instead of continuing)
+when the change touches money, authentication, data migrations, a public interface or persisted
+format, or when a Policy hint says the team expects another SDD or an approval. Continue with
+Lite only if the user decides so.
 
 ## 2. Spec
 

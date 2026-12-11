@@ -17,6 +17,7 @@ rules:
       paths: ["**/payments/**", "**/billing/**", "**/*payment*"]
     require:
       approval: before_code
+      sdd: [strict]
       checks: [duplicate-callback, payment-review]
       review: independent
     reason: A duplicate provider callback must never book money twice.

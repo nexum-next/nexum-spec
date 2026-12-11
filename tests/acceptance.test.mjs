@@ -34,7 +34,7 @@ test('Lite, then a custom SDD: both tasks use the same team rules version; Git t
   const { eng, backend } = backendWithEngineering(root);
   const d = ok(backend, 'discover');
   assert.equal(d.engineering.commit, head(eng));
-  assert.deepEqual(d.sdd.map((s) => s.name).sort(), ['careful', 'lite']);
+  assert.deepEqual(d.sdd.map((s) => s.name).sort(), ['careful', 'lite', 'strict']);
 
   // Lite: the duplicate-callback check fails first, then passes after the fix
   const lite = runCase(backend, { source: 'engineering', name: 'lite', selected_by: 'agent', reason: 'default SDD' });
@@ -287,4 +287,25 @@ test('output.yaml is generated only by finalize and can be rebuilt from the even
   ok(backend, 'finalize', { task_id: p.task_id, rebuild: true });
   assert.equal(fs.readFileSync(outPath, 'utf8'), original, 'events win over an edited output');
   assert.equal(runFiles(backend, p.task_id).length, 1, 'rebuild appends nothing');
+});
+
+test('the bundled Starter Pack routes payment changes to Strict: Lite is flagged, Strict carries its templates', () => {
+  const root = tmpdir();
+  const backend = makeRepo(path.join(root, 'backend'), { files: BACKEND_FILES, remote: 'git@github.com:example/backend.git' });
+  const d = ok(backend, 'discover');
+  assert.deepEqual(d.sdd.map((s) => s.name).sort(), ['lite', 'strict']);
+  assert.ok(d.sdd.every((s) => s.source === 'builtin'));
+
+  const planned = [{ path: 'src/payments/callback.js' }];
+  const lite = ok(backend, 'prepare', { requirement: { title: 'callback' }, sdd: { source: 'builtin', name: 'lite', selected_by: 'agent' }, planned_paths: planned });
+  assert.equal(lite.assets.policy_hints[0].sdd_mismatch, true);
+  assert.match(lite.assets.policy_hints[0].message, /the team expects SDD strict.*lite is not one of them/);
+
+  const strict = ok(backend, 'prepare', { requirement: { title: 'callback' }, sdd: { source: 'builtin', name: 'strict', selected_by: 'agent', reason: 'payment change' }, planned_paths: planned });
+  assert.ok(!strict.assets.policy_hints[0].sdd_mismatch);
+  const entry = strict.assets.sdd.entry_path;
+  assert.match(fs.readFileSync(entry, 'utf8'), /^name: strict$/m);
+  for (const t of ['spec.md', 'plan.md', 'review.md']) assert.ok(fs.existsSync(path.join(path.dirname(entry), 'templates', t)), t);
+  const out = ok(backend, 'finalize', { task_id: strict.task_id }).output;
+  assert.equal(out.policy[0].sdd, true);
 });
