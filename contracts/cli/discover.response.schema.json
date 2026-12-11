@@ -144,6 +144,27 @@
         "additionalProperties": false
       }
     },
+    "policy_hints": {
+      "description": "Policy rules that match planned_paths; empty without planned_paths.",
+      "type": "array",
+      "items": { "$ref": "prepare.response.schema.json#/$defs/hint" }
+    },
+    "sdd_suggestion": {
+      "description": "The SDD the matched rules ask for (null when none names one). name is null, with a reason, when no candidate is accepted by every matched rule.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "properties": {
+            "name": { "type": ["string", "null"] },
+            "rules": { "type": "array", "items": { "type": "string" } },
+            "reason": { "type": "string" }
+          },
+          "required": ["name", "rules"],
+          "additionalProperties": false
+        }
+      ]
+    },
     "not_repositories": {
       "type": "array",
       "items": { "type": "string" }

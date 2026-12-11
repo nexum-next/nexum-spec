@@ -297,6 +297,10 @@ test('the bundled Starter Pack routes payment changes to Strict: Lite is flagged
   assert.ok(d.sdd.every((s) => s.source === 'builtin'));
 
   const planned = [{ path: 'src/payments/callback.js' }];
+  // discover shows the rule before an SDD is chosen and suggests the one it expects
+  const early = ok(backend, 'discover', { planned_paths: planned });
+  assert.equal(early.policy_hints[0].rule, 'payments');
+  assert.deepEqual(early.sdd_suggestion, { name: 'strict', rules: ['payments'] });
   const lite = ok(backend, 'prepare', { requirement: { title: 'callback' }, sdd: { source: 'builtin', name: 'lite', selected_by: 'agent' }, planned_paths: planned });
   assert.equal(lite.assets.policy_hints[0].sdd_mismatch, true);
   assert.match(lite.assets.policy_hints[0].message, /the team expects SDD strict.*lite is not one of them/);

@@ -17,6 +17,25 @@
       "items": {
         "type": "string"
       }
+    },
+    "planned_paths": {
+      "description": "Files the agent expects to change; repo_id is a repository id from this discover result (default: the first one). Matching Policy rules come back in policy_hints.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "repo_id": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [],
