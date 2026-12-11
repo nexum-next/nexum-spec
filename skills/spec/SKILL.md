@@ -12,19 +12,19 @@ Core is `<plugin>/bin/nexum` (`bin\nexum.cmd` on native Windows). The plugin roo
 ## Run a task
 
 1. **Discover.** Call `discover` with the relevant open repositories. A single repository is its own home. For multiple repositories, ask the user to confirm the home and pass every participating checkout to Core. Ask the user to open any missing directory. Legacy Harness tasks are read-only.
-2. **Start or resume.** Keep an open Run across turns of the same conversation, including after asking for approval. In a new session, use `resume` for an existing task. Otherwise `prepare` with the requirement title, repository scope, planned paths when known, and the selected SDD. Default to the Lite entry returned by `discover`; deliberate alternatives may be team SDDs or an installed host entry such as Superpowers. Record who chose it and why. Give a third-party version only when the host can show it.
-3. **Read the assets.** Open the returned baseline, Policy, relevant rules and Skills, and the selected SDD. Show every Policy hint to the user. When a hint asks for an approval or another SDD, say so and let the user decide before code changes, whichever SDD is running; then follow the SDD's decision points. Keep requirements and credentials out of task metadata; use an optional summary only with consent.
+2. **Start or resume.** Keep an open Run across turns of the same conversation, including after asking for approval. In a new session, use `resume` for an existing task. Otherwise `prepare` with the requirement title, repository scope, the selected SDD, and `planned_paths`: the files you expect to change, so rules that need a decision before code changes show up in time. Default to the Lite entry returned by `discover`; deliberate alternatives may be team SDDs or an installed host entry such as Superpowers. Record who chose it and why. Give a third-party version only when the host can show it.
+3. **Read the assets.** Open the returned baseline, Policy, relevant rules and Skills, and the selected SDD. Show every Policy hint to the user, including hints that later Core calls return (`policy_hints`, "new Policy match" warnings) once the change reaches other paths. When a hint asks for an approval or another SDD, say so and let the user decide before code changes, whichever SDD is running; then follow the SDD's decision points. Keep requirements and credentials out of task metadata; use an optional summary only with consent.
 4. **Follow the SDD and record evidence.** Use these Core calls at the point the event happens, including re-registering changed artifacts.
 
    | Event | Core call |
    |---|---|
    | Spec, plan or review created or revised | `register` with repository-relative artifact paths |
-   | User explicitly decides | `record approval.recorded` with the actual decision and person |
-   | A check runs | `verify` with the real command or result source. Capture red and green for test-first work. Reuse the repository and check ID on reruns so the latest result supersedes the earlier one. |
+   | User explicitly decides | `record approval.recorded` with the actual decision and person. If you later change an artifact they approved, tell them and ask for a new decision. |
+   | A check runs | `verify` with the real command or result source; for a check id the team registered in its Policy, pass only `id` and `repo_id` so Core runs the registered command. Capture red and green for test-first work. Reuse the repository and check ID on reruns so the latest result supersedes the earlier one. |
    | A commit or PR status is observed | `record delivery.updated` with the actual repository and status |
 
    Keep program, CI, manual and agent evidence distinct. A conversation decision is informational. The selected SDD owns when to pause, and Harness owns formal gates.
-5. **Hand over.** At completion, failure or abandonment, run `finalize` to produce `output.yaml`. Report each acceptance criterion with its evidence, outstanding checks, and delivery per repository. Shared task data belongs in the home repository's PR.
+5. **Hand over.** At completion, failure or abandonment, run `finalize` to produce `output.yaml`. Report each acceptance criterion with its evidence, what the verification rests on (`verification.assurance`), Policy obligations still open (`policy` in the output), outstanding checks, and delivery per repository. Shared task data belongs in the home repository's PR.
 
 On `confirmation_required`, show the recorded and current engineering sources or commits and ask whether to keep or update before retrying. For late multi-repo delivery, `resume` with `reason: "backfill"`, record the observed delivery, and finalize in the home repository. Pass additional checkout `paths` when needed.
 

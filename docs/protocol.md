@@ -42,10 +42,10 @@ Request and result shapes: `contracts/cli/<command>.request.schema.json` and
 |---|---|---|
 | `setup` | Validate and (with `write: true`) write `.harness/config.yaml` and `.harness/.gitignore`. Resolves the engineering ref to prove the source is reachable. | config, .gitignore |
 | `discover` | Git root, credential-free remote, HEAD, branch and dirty state of the current directory and every path the host/agent knows; SDD candidates; existing tasks (new format, legacy Harness, invalid). | nothing |
-| `prepare` | Create a task in the home repository: resolve the engineering ref to a commit (D5), write `input.yaml` once, open the first Run (`run.started`, `assets.resolved`, `sdd.selected`), return the asset index and Policy hints. | task dir, run file |
+| `prepare` | Create a task in the home repository: resolve the engineering ref to a commit (D5), write `input.yaml` once, open the first Run (`run.started`, `assets.resolved`, `sdd.selected`), record a `policy.matched` event per rule the planned paths match, return the asset index and Policy hints (warns when the team Policy has path rules and no `planned_paths` were given). | task dir, run file |
 | `register` | Record artifacts (`artifact.registered`) with content digest and commit. | run file |
 | `record` | Append `approval.recorded` (Core adds artifact digests and, per open repository, the content tree and files changed so far), `delivery.updated`, `observation.recorded`, or `session.linked` (SDD switches go through `resume`). | run file |
-| `verify` | Run check commands in their repository, or accept CI / manual / agent results (`verification.completed`), each bound to the repository's candidate fingerprint and content tree (for CI: the tree of the commit CI built). | run file, `local/logs` |
+| `verify` | Run check commands in their repository, or accept CI / manual / agent results (`verification.completed`), each bound to the repository's candidate fingerprint and content tree (for CI: the tree of the commit CI built). A check given by `id` alone runs the command registered for it in the team's `policy.yaml` (`command_source: registry`). | run file, `local/logs` |
 | `resume` | Re-read the task, match its repositories to open paths, check the engineering source (D8), and open a new Run with `retry_of`. | run file |
 | `finalize` | Observe each repository (`repo.observed`), append `run.finished`, then regenerate `output.yaml` from all Run events. `rebuild: true` only regenerates. | run file, output.yaml |
 | `check` | Report missing or inconsistent task data, evidence that no longer describes the task (see below) and Policy hints for the changed paths. Never blocks (D3). | nothing |
@@ -77,6 +77,9 @@ Request and result shapes: `contracts/cli/<command>.request.schema.json` and
   create; a lock whose process is gone is taken over). Events are appended as single lines;
   `input.yaml` and `output.yaml` are written to a temporary file in the same directory and
   renamed.
+- `register`, `record`, `verify` and `resume` also compare the files changed so far with the team
+  Policy: the first time a rule matches in a repository, Core appends `policy.matched`
+  (`trigger: changed`) and returns it in `policy_hints` and as a warning. Never blocks (D3).
 - `output.yaml` is a pure function of `input.yaml` and the Run events. If two machines produced
   diverging outputs, merge both sides' `runs/*.jsonl` and run `finalize` with `rebuild: true`.
 
@@ -102,8 +105,13 @@ informational (D3); Harness decides what is valid.
   `policy.approval_missing` (no `current` approval where Policy expects one),
   `policy.approval_late` (a `before_code` rule matches files that had already changed at every
   approval), `policy.check_missing` (no passing, non-stale result of a required check),
+  `policy.sdd_mismatch` (the task's SDD is not one a matched rule accepts),
+  `check.command_mismatch` (a registered check ran another command),
   `output.older_format` (an `output.yaml` written by an earlier Core that only lacks these fields; run
   `finalize` with `rebuild: true`).
+- **Policy obligations.** `output.yaml` `policy` lists every rule recorded as matched with the
+  state of its obligations (each required check passed on the current code, a current approval,
+  an accepted SDD) and `status` `met` or `open`. See [Policy](policy.md).
 
 ## Engineering assets (D5, D8)
 

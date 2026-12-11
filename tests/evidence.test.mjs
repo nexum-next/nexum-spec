@@ -165,7 +165,12 @@ test('an output.yaml written by an earlier Core is reported as an older format, 
   const outPath = path.join(backend, '.harness/tasks', task, 'output.yaml');
   const current = fs.readFileSync(outPath, 'utf8');
   // the same document without the fields earlier builds did not write
-  const old = current
+  // the intermediate format: evidence state, but no Policy obligations yet
+  const noPolicy = current.replace(/^policy:( \[\])?\n( {2}.*\n)*/m, '');
+  assert.notEqual(noPolicy, current);
+  fs.writeFileSync(outPath, noPolicy);
+  assert.ok(codes(backend, task).includes('output.older_format'));
+  const old = noPolicy
     .replace(/^ {2}assurance: .*\n/m, '')
     .replace(/^ {6}current: .*\n/m, '')
     .replace(/^ {4}state: .*\n/m, '')

@@ -13,7 +13,7 @@
     "type": {
       "enum": ["run.started", "run.finished", "assets.resolved", "sdd.selected", "artifact.registered", "approval.recorded",
                "verification.completed", "delivery.updated", "repo.observed", "observation.recorded", "session.linked",
-               "source.confirmed", "task.converted"]
+               "source.confirmed", "task.converted", "policy.matched"]
     },
     "timestamp": { "$ref": "common.schema.json#/$defs/timestamp" },
     "source": { "enum": ["core", "agent", "user", "host", "ci", "convert"] },
@@ -34,9 +34,23 @@
     { "if": { "properties": { "type": { "const": "session.linked" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/session_linked" } } } },
     { "if": { "properties": { "type": { "const": "source.confirmed" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/source_confirmed" } } } },
     { "if": { "properties": { "type": { "const": "task.converted" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/task_converted" } } } },
-    { "if": { "properties": { "type": { "const": "sdd.selected" } } }, "then": { "properties": { "data": { "$ref": "common.schema.json#/$defs/sdd" } } } }
+    { "if": { "properties": { "type": { "const": "sdd.selected" } } }, "then": { "properties": { "data": { "$ref": "common.schema.json#/$defs/sdd" } } } },
+    { "if": { "properties": { "type": { "const": "policy.matched" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/policy_matched" } } } }
   ],
   "$defs": {
+    "policy_matched": {
+      "type": "object",
+      "description": "A Policy rule matched this task in a repository for the first time: from the planned paths at prepare (trigger planned) or from the files actually changed (trigger changed). Informational (D3).",
+      "properties": {
+        "rule": { "type": "string" },
+        "repo_id": { "$ref": "common.schema.json#/$defs/repo_id" },
+        "trigger": { "enum": ["planned", "changed"] },
+        "paths": { "type": "array", "items": { "type": "string" }, "description": "Matched paths, at most 50." },
+        "require": { "type": "object", "description": "The rule's require block at the recorded engineering commit." }
+      },
+      "required": ["rule", "repo_id", "trigger", "paths", "require"],
+      "additionalProperties": false
+    },
     "run_started": {
       "type": "object",
       "properties": {
@@ -135,6 +149,7 @@
         "signal": { "type": ["string", "null"] },
         "duration_ms": { "type": ["integer", "null"] },
         "command_digest": { "type": ["string", "null"], "description": "Digest of the command line; the command itself is shown in the response only." },
+        "command_source": { "enum": ["registry", "agent"], "description": "registry: the command the team registered for this check id in policy.yaml; agent: a command the caller gave. Optional (absent in events from earlier builds)." },
         "output_digest": { "type": ["string", "null"], "description": "Digest of stdout+stderr. The output stays in .harness/local/logs (not committed)." },
         "candidate": { "oneOf": [{ "$ref": "common.schema.json#/$defs/candidate" }, { "type": "null" }] },
         "evidence_url": { "type": ["string", "null"] },
