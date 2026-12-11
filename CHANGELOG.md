@@ -30,6 +30,16 @@ The Starter Kit: a new task model built on decisions D1–D8 of the technical de
 - Two entry Skills: `spec` runs tasks and handles setup and conversion. `grill-with-rule`
   turns evidence and confirmed engineering decisions into team asset drafts.
 - Release downloads include one installable plugin ZIP and its SHA-256 checksum.
+- Evidence state: candidates, `repo.observed` and approvals record each repository's content
+  tree (Git tree id; unchanged by committing the same content), and CI results bind to the tree
+  of the commit CI built. `output.yaml` marks each check `current` (a passing check of code that
+  changed since makes the status `partial`), adds `verification.assurance` (the weakest source:
+  `ci` > `program` > `manual` > `agent`, or `none`), and gives each approval its artifacts and a
+  `state` (`current`, `artifacts_changed`, `superseded`). `approval.recorded` adds `candidates`
+  (tree and changed files at the decision). `check` reports `approval.stale`,
+  `verification.stale` and `policy.approval_late`; Policy obligations accept only current
+  evidence. Task data from pre-release builds stays readable: its `output.yaml` is reported as
+  `output.older_format` until `finalize` with `rebuild: true`.
 
 ## 0.1.0 — internal trial
 

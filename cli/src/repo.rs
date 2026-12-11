@@ -4,6 +4,9 @@
 use crate::error::Result;
 use crate::util::{exists, find_repo_root, git, git_buffer, git_out, join, js_trim, resolve, sha256};
 use crate::value::{Obj, Value};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const HARNESS_DIR: &str = ".harness";
 
@@ -92,8 +95,60 @@ fn untracked(root: &str) -> Result<Vec<String>> {
     Ok(files)
 }
 
-/// `{ head, dirty, worktree_digest }` of the code (task data in .harness/ excluded).
+/// Git tree id of the working tree content (tracked and untracked, honouring .gitignore), task
+/// data in .harness/ excluded. Unlike `worktree_digest` it does not change when the same content
+/// is committed, so it tells whether evidence still describes the current code. Built in a
+/// temporary index; the repository's own index is never touched. `None` when git cannot build it.
+pub fn content_tree(root: &str) -> Option<String> {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let tmp = std::env::temp_dir().join(format!("nexum-index-{}-{nanos}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed)));
+    // Start from the real index so unchanged files are not re-hashed.
+    if let Some(real) = git(root, &["rev-parse", "--git-path", "index"], true).ok().flatten() {
+        let real = js_trim(&real).to_string();
+        let real = if std::path::Path::new(&real).is_absolute() { real } else { join(&[root, &real]) };
+        if exists(&real) {
+            let _ = std::fs::copy(&real, &tmp);
+        }
+    }
+    let ex = exclude();
+    let run = |args: &[&str]| -> Option<String> {
+        let o = Command::new("git")
+            .args(["-c", "advice.addEmbeddedRepo=false"])
+            .args(args)
+            .current_dir(root)
+            .env("GIT_INDEX_FILE", &tmp)
+            .stdin(Stdio::null())
+            .output()
+            .ok()?;
+        o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
+    };
+    let tree = run(&["add", "-A", "--", ".", &ex])
+        .and_then(|_| run(&["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", HARNESS_DIR]))
+        .and_then(|_| run(&["write-tree"]))
+        .map(|s| js_trim(&s).to_string())
+        .filter(|s| !s.is_empty());
+    let _ = std::fs::remove_file(&tmp);
+    let _ = std::fs::remove_file(tmp.with_extension("lock"));
+    tree
+}
+
+/// Tree id of a commit, when the commit is known locally.
+pub fn commit_tree(root: &str, commit: &str) -> Option<String> {
+    git(root, &["rev-parse", "--verify", "-q", &format!("{commit}^{{tree}}")], true).ok().flatten().map(|s| js_trim(&s).to_string()).filter(|s| !s.is_empty())
+}
+
+/// `{ head, dirty, worktree_digest, tree }` of the code (task data in .harness/ excluded).
 pub fn candidate(root: &str) -> Result<Value> {
+    let mut c = fingerprint(root)?;
+    if let (Value::Obj(o), Some(t)) = (&mut c, content_tree(root)) {
+        o.set("tree", Value::from(t));
+    }
+    Ok(c)
+}
+
+/// `{ head, dirty, worktree_digest }` without the content tree (cheaper; for dirty checks).
+fn fingerprint(root: &str) -> Result<Value> {
     let ex = exclude();
     let h = head(root)?;
     let diff = if h.is_some() { git_buffer(root, &["diff", "--binary", "HEAD", "--", ".", &ex])? } else { Vec::new() };
@@ -123,7 +178,7 @@ pub fn observe(path: &str) -> Result<Option<RepoState>> {
     };
     let head = head(&root)?;
     let branch = git(&root, &["symbolic-ref", "--short", "-q", "HEAD"], true)?.map(|s| js_trim(&s).to_string()).filter(|s| !s.is_empty());
-    let dirty = candidate(&root)?.get("dirty").truthy();
+    let dirty = fingerprint(&root)?.get("dirty").truthy();
     Ok(Some(RepoState { remote: remote(&root)?, head, branch, dirty, root }))
 }
 
