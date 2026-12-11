@@ -66,6 +66,24 @@
         "properties": {
           "decision": { "type": "string" },
           "by": { "type": "string" },
+          "artifacts": {
+            "type": "array",
+            "description": "The artifacts and digests the decision was bound to.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "repo_id": { "$ref": "common.schema.json#/$defs/repo_id" },
+                "path": { "$ref": "common.schema.json#/$defs/relpath" },
+                "digest": { "type": ["string", "null"] }
+              },
+              "required": ["repo_id", "path", "digest"],
+              "additionalProperties": false
+            }
+          },
+          "state": {
+            "enum": ["current", "artifacts_changed", "superseded"],
+            "description": "superseded: a later decision covers the same artifacts (or both cover none). artifacts_changed: one of its artifacts was registered again with other content after the decision. Informational (D3)."
+          },
           "evidence_ref": { "type": "string" }
         },
         "required": ["decision", "by", "evidence_ref"],
@@ -75,7 +93,11 @@
     "verification": {
       "type": "object",
       "properties": {
-        "status": { "enum": ["passed", "failed", "partial", "not_run"] },
+        "status": { "enum": ["passed", "failed", "partial", "not_run"], "description": "passed only when every latest check passed and none ran on code that changed since (current: false)." },
+        "assurance": {
+          "enum": ["none", "agent", "manual", "program", "ci"],
+          "description": "The weakest source among the checks (ci > program > manual > agent): what the status ultimately rests on. none without checks."
+        },
         "checks": {
           "type": "array",
           "items": {
@@ -85,6 +107,10 @@
               "repo_id": { "$ref": "common.schema.json#/$defs/repo_id" },
               "source": { "enum": ["program", "ci", "manual", "agent"] },
               "result": { "$ref": "common.schema.json#/$defs/verification_result" },
+              "current": {
+                "type": ["boolean", "null"],
+                "description": "Against the latest repo.observed recorded after the check: true same content tree, false the code changed since, null unknown (no later observation, or no tree recorded)."
+              },
               "evidence_ref": { "type": "string" }
             },
             "required": ["id", "repo_id", "source", "result", "evidence_ref"],

@@ -44,11 +44,11 @@ Request and result shapes: `contracts/cli/<command>.request.schema.json` and
 | `discover` | Git root, credential-free remote, HEAD, branch and dirty state of the current directory and every path the host/agent knows; SDD candidates; existing tasks (new format, legacy Harness, invalid). | nothing |
 | `prepare` | Create a task in the home repository: resolve the engineering ref to a commit (D5), write `input.yaml` once, open the first Run (`run.started`, `assets.resolved`, `sdd.selected`), return the asset index and Policy hints. | task dir, run file |
 | `register` | Record artifacts (`artifact.registered`) with content digest and commit. | run file |
-| `record` | Append `approval.recorded` (Core adds artifact digests), `delivery.updated`, `observation.recorded`, or `session.linked` (SDD switches go through `resume`). | run file |
-| `verify` | Run check commands in their repository, or accept CI / manual / agent results (`verification.completed`), each bound to the repository's candidate fingerprint. | run file, `local/logs` |
+| `record` | Append `approval.recorded` (Core adds artifact digests and, per open repository, the content tree and files changed so far), `delivery.updated`, `observation.recorded`, or `session.linked` (SDD switches go through `resume`). | run file |
+| `verify` | Run check commands in their repository, or accept CI / manual / agent results (`verification.completed`), each bound to the repository's candidate fingerprint and content tree (for CI: the tree of the commit CI built). | run file, `local/logs` |
 | `resume` | Re-read the task, match its repositories to open paths, check the engineering source (D8), and open a new Run with `retry_of`. | run file |
 | `finalize` | Observe each repository (`repo.observed`), append `run.finished`, then regenerate `output.yaml` from all Run events. `rebuild: true` only regenerates. | run file, output.yaml |
-| `check` | Report missing or inconsistent task data and Policy hints for the changed paths. Never blocks (D3). | nothing |
+| `check` | Report missing or inconsistent task data, evidence that no longer describes the task (see below) and Policy hints for the changed paths. Never blocks (D3). | nothing |
 | `convert` | One-shot conversion of internal 0.1.0 `.nexum/tasks/*` into `.harness/tasks/`. | new task dirs |
 | `digest` | Content digest of a file, or the 0.1.0 spec/plan digests (golden vectors). | nothing |
 | `version` | Tool and protocol version. | nothing |
@@ -79,6 +79,31 @@ Request and result shapes: `contracts/cli/<command>.request.schema.json` and
   renamed.
 - `output.yaml` is a pure function of `input.yaml` and the Run events. If two machines produced
   diverging outputs, merge both sides' `runs/*.jsonl` and run `finalize` with `rebuild: true`.
+
+## Evidence state
+
+Evidence is only worth as much as its match with the current task. All of this is derived and
+informational (D3); Harness decides what is valid.
+
+- **Content tree.** Candidates carry `tree`: the Git tree id of the working-tree content
+  (`.harness/` excluded, `.gitignore` honoured), built in a temporary index. Unlike
+  `worktree_digest` it stays the same when the same content is committed.
+- **Checks.** In `output.yaml` every check has `current`: `true` when its tree equals the
+  repository's latest `repo.observed` recorded after it, `false` when the code changed since,
+  `null` when unknown (no later observation, or events without a tree). `verification.status`
+  is `passed` only when every latest check passed and none is `current: false` (otherwise
+  `partial`). `verification.assurance` is the weakest source among the checks
+  (`ci` > `program` > `manual` > `agent`; `none` without checks).
+- **Approvals.** Every approval lists the artifacts it was bound to and a `state`: `superseded`
+  when a later decision covers the same artifacts, `artifacts_changed` when one of them was
+  registered again with other content afterwards, else `current`.
+- **`check` findings.** `approval.stale` (an approved state is `artifacts_changed`, or a covered
+  artifact differs on disk), `verification.stale` (`current: false`),
+  `policy.approval_missing` (no `current` approval where Policy expects one),
+  `policy.approval_late` (a `before_code` rule matches files that had already changed at every
+  approval), `policy.check_missing` (no passing, non-stale result of a required check),
+  `output.older_format` (an `output.yaml` written by 0.2.0 that only lacks these fields; run
+  `finalize` with `rebuild: true`).
 
 ## Engineering assets (D5, D8)
 

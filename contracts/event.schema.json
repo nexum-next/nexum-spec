@@ -104,6 +104,21 @@
             "required": ["repo_id", "path", "digest"],
             "additionalProperties": false
           }
+        },
+        "candidates": {
+          "type": "array",
+          "description": "The code when the user decided, per open repository: content tree and the files changed since the base commit (registered artifacts excluded, at most 200). check uses it to tell an approval before code changes from one after them. Optional (absent in 0.2.0 events).",
+          "items": {
+            "type": "object",
+            "properties": {
+              "repo_id": { "$ref": "common.schema.json#/$defs/repo_id" },
+              "tree": { "oneOf": [{ "$ref": "common.schema.json#/$defs/content_tree" }, { "type": "null" }] },
+              "changed_paths": { "type": "array", "items": { "type": "string" } },
+              "changed_paths_truncated": { "type": "boolean" }
+            },
+            "required": ["repo_id", "tree", "changed_paths", "changed_paths_truncated"],
+            "additionalProperties": false
+          }
         }
       },
       "required": ["decision", "by", "artifacts"],
@@ -160,7 +175,8 @@
         "head": { "type": ["string", "null"] },
         "branch": { "type": ["string", "null"] },
         "dirty": { "type": "boolean" },
-        "worktree_digest": { "$ref": "common.schema.json#/$defs/digest" }
+        "worktree_digest": { "$ref": "common.schema.json#/$defs/digest" },
+        "tree": { "$ref": "common.schema.json#/$defs/content_tree" }
       },
       "required": ["repo_id", "head", "branch", "dirty", "worktree_digest"],
       "additionalProperties": false

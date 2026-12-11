@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+Evidence that no longer describes the task is reported instead of counted. Protocol v1,
+additive fields only; 0.2.0 task data stays readable and keeps its results.
+
+- Candidates, `repo.observed` and approvals record the content tree of each repository
+  (`tree`, Git tree id; unchanged by committing the same content). A CI result is bound to the
+  tree of the commit CI built.
+- `output.yaml`: each check has `current` (still the code observed last?), and
+  `verification.status` is no longer `passed` when a passing check ran on code that changed
+  since (`partial`). New `verification.assurance`: the weakest evidence source
+  (`ci` > `program` > `manual` > `agent`, or `none`).
+- `output.yaml`: each approval lists the artifacts it was bound to and a `state`
+  (`current`, `artifacts_changed`, `superseded`).
+- `approval.recorded` adds `candidates`: per open repository, the content tree and the files
+  changed since the base commit at the moment of the decision.
+- `check`: new findings `approval.stale`, `verification.stale`, `policy.approval_late` and
+  `output.older_format`; `policy.approval_missing` and `policy.check_missing` only accept current
+  evidence. An `output.yaml` written by 0.2.0 is reported as an older format (info), not as
+  stale; `finalize` with `rebuild: true` adds the new fields.
+
 ## 0.2.0 — 2026-12-10 (first public release)
 
 The Starter Kit: a new task model built on decisions D1–D8 of the technical design
