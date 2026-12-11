@@ -1,7 +1,7 @@
 {
   "name": "nexum-spec",
   "version": "0.2.0",
-  "description": "Assemble your team's rules, policy and chosen SDD for each task in Codex or Claude Code, and record artifacts, verification evidence and per-repository delivery in Git. Guides and records; enforcement belongs to Nexum Coding Harness.",
+  "description": "Extract reusable engineering rules, then use team assets to ship spec-driven changes with evidence in Git. Guides and records; enforcement belongs to Nexum Coding Harness.",
   "author": {
     "name": "Nexum"
   },

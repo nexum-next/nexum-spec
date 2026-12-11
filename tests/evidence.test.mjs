@@ -156,7 +156,7 @@ test('assurance names the weakest source a status rests on', () => {
   assert.equal(out.verification.assurance, 'agent');
 });
 
-test('an output.yaml written by Core 0.2.0 is reported as an older format, not as stale', () => {
+test('an output.yaml written by an earlier Core is reported as an older format, not as stale', () => {
   const { backend, task } = setup();
   approve(backend, task);
   write(backend, 'src/payments/callback.js', FIXED_CALLBACK);
@@ -164,7 +164,7 @@ test('an output.yaml written by Core 0.2.0 is reported as an older format, not a
   finalize(backend, task);
   const outPath = path.join(backend, '.harness/tasks', task, 'output.yaml');
   const current = fs.readFileSync(outPath, 'utf8');
-  // the same document without the fields 0.2.0 did not write
+  // the same document without the fields earlier builds did not write
   const old = current
     .replace(/^ {2}assurance: .*\n/m, '')
     .replace(/^ {6}current: .*\n/m, '')

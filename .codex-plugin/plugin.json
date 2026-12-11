@@ -1,7 +1,7 @@
 {
   "name": "nexum-spec",
   "version": "0.2.0",
-  "description": "Assemble your team's rules, policy and chosen SDD for each task in Codex or Claude Code, and record artifacts, verification evidence and per-repository delivery in Git. Guides and records; enforcement belongs to Nexum Coding Harness.",
+  "description": "Extract reusable engineering rules, then use team assets to ship spec-driven changes with evidence in Git.",
   "author": {
     "name": "Nexum"
   },
@@ -11,8 +11,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Nexum Spec",
-    "shortDescription": "Team rules + your SDD per task, with evidence recorded in Git.",
-    "longDescription": "Nexum Spec assembles your team's engineering assets (rules, skills, SDDs, policy) at a recorded version for each task, lets the agent follow Lite or your own SDD, and records artifacts, verification results and per-repository delivery as events under .harness/ in Git.",
+    "shortDescription": "Turn team rules into verified changes.",
+    "longDescription": "Use grill-with-rule to turn existing conventions into reviewable team assets. Use spec to develop with those assets and record artifacts and verification in Git. Nexum Spec guides and records; enforcement belongs to Nexum Coding Harness.",
     "developerName": "Nexum",
     "category": "Developer Tools",
     "capabilities": [
@@ -21,8 +21,8 @@
       "Write"
     ],
     "defaultPrompt": [
-      "Use Nexum Spec for this change",
-      "Connect Nexum Spec to our team engineering repository"
+      "Use spec for this change",
+      "Use grill-with-rule to extract team rules from our code and docs"
     ]
   }
 }

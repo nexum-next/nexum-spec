@@ -17,7 +17,7 @@ engineering:
 
 不支持其他字段：仓库清单、主仓、Workspace ID、本地路径都按任务决定，写在任务的 `input.yaml` 里。没有这个文件时，任务使用插件自带的 Starter Pack（`engineering.source: builtin`，以插件版本和目录摘要标识）。
 
-Schema：[`contracts/config.schema.json`](../contracts/config.schema.json)。生成与校验：nexum-setup Skill 或 `nexum setup`。
+Schema：[`contracts/config.schema.json`](../contracts/config.schema.json)。生成与校验使用 `spec` Skill 或 `nexum setup`。
 
 ## `.harness/.gitignore`
 

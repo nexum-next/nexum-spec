@@ -102,7 +102,7 @@ informational (D3); Harness decides what is valid.
   `policy.approval_missing` (no `current` approval where Policy expects one),
   `policy.approval_late` (a `before_code` rule matches files that had already changed at every
   approval), `policy.check_missing` (no passing, non-stale result of a required check),
-  `output.older_format` (an `output.yaml` written by 0.2.0 that only lacks these fields; run
+  `output.older_format` (an `output.yaml` written by an earlier Core that only lacks these fields; run
   `finalize` with `rebuild: true`).
 
 ## Engineering assets (D5, D8)

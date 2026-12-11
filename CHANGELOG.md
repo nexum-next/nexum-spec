@@ -1,27 +1,6 @@
 # Changelog
 
-## Unreleased
-
-Evidence that no longer describes the task is reported instead of counted. Protocol v1,
-additive fields only; 0.2.0 task data stays readable and keeps its results.
-
-- Candidates, `repo.observed` and approvals record the content tree of each repository
-  (`tree`, Git tree id; unchanged by committing the same content). A CI result is bound to the
-  tree of the commit CI built.
-- `output.yaml`: each check has `current` (still the code observed last?), and
-  `verification.status` is no longer `passed` when a passing check ran on code that changed
-  since (`partial`). New `verification.assurance`: the weakest evidence source
-  (`ci` > `program` > `manual` > `agent`, or `none`).
-- `output.yaml`: each approval lists the artifacts it was bound to and a `state`
-  (`current`, `artifacts_changed`, `superseded`).
-- `approval.recorded` adds `candidates`: per open repository, the content tree and the files
-  changed since the base commit at the moment of the decision.
-- `check`: new findings `approval.stale`, `verification.stale`, `policy.approval_late` and
-  `output.older_format`; `policy.approval_missing` and `policy.check_missing` only accept current
-  evidence. An `output.yaml` written by 0.2.0 is reported as an older format (info), not as
-  stale; `finalize` with `rebuild: true` adds the new fields.
-
-## 0.2.0 — 2026-12-10 (first public release)
+## 0.2.0 — Unreleased
 
 The Starter Kit: a new task model built on decisions D1–D8 of the technical design
 (`docs/design/starter-kit-technical-design.html`). Not compatible with 0.1.0 task files; use
@@ -48,9 +27,21 @@ The Starter Kit: a new task model built on decisions D1–D8 of the technical de
   artifact digests, `check` reports and exits 0. Enforcement belongs to Harness.
 - Resume keeps every Run (`retry_of`), including failed ones, across hosts and machines.
 - `policy.yaml` format: draft for review (`docs/policy.md`).
-- Skills: `nexum-spec` (entry) and `nexum-setup`; the 0.1.0 phase skills are removed.
+- Two entry Skills: `spec` runs tasks and handles setup and conversion. `grill-with-rule`
+  turns evidence and confirmed engineering decisions into team asset drafts.
+- Release downloads include one installable plugin ZIP and its SHA-256 checksum.
+- Evidence state: candidates, `repo.observed` and approvals record each repository's content
+  tree (Git tree id; unchanged by committing the same content), and CI results bind to the tree
+  of the commit CI built. `output.yaml` marks each check `current` (a passing check of code that
+  changed since makes the status `partial`), adds `verification.assurance` (the weakest source:
+  `ci` > `program` > `manual` > `agent`, or `none`), and gives each approval its artifacts and a
+  `state` (`current`, `artifacts_changed`, `superseded`). `approval.recorded` adds `candidates`
+  (tree and changed files at the decision). `check` reports `approval.stale`,
+  `verification.stale` and `policy.approval_late`; Policy obligations accept only current
+  evidence. Task data from pre-release builds stays readable: its `output.yaml` is reported as
+  `output.older_format` until `finalize` with `rebuild: true`.
 
-## 0.1.0 — internal trial (not published)
+## 0.1.0 — internal trial
 
 Kept for reference; see `docs/internal/0.1.0/`.
 

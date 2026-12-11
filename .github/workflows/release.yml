@@ -25,11 +25,16 @@ jobs:
           - { target: x86_64-pc-windows-msvc, os: windows-2022, test: false, ext: .exe }
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
       - name: Check the version
         shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
           v=$(node -p "require('./package.json').version")
-          [ "$v" = "${{ inputs.version }}" ] || { echo "package.json is $v, not ${{ inputs.version }}"; exit 1; }
+          [ "$v" = "$RELEASE_VERSION" ] || { echo "package.json is $v, not $RELEASE_VERSION"; exit 1; }
+          node scripts/dev/check-manifests.mjs
       - uses: dtolnay/rust-toolchain@stable
         with: { targets: "${{ matrix.target }}" }
       - if: matrix.musl
@@ -40,9 +45,6 @@ jobs:
           cargo build --release --locked --manifest-path cli/Cargo.toml --target ${{ matrix.target }}
           mkdir -p dist
           cp cli/target/${{ matrix.target }}/release/nexum${{ matrix.ext }} dist/nexum-${{ matrix.target }}${{ matrix.ext }}
-      - uses: actions/setup-node@v4
-        if: matrix.test
-        with: { node-version: "22" }
       # Test the shipped binary through the launcher, exactly as the Skills call it.
       - name: Test
         if: matrix.test
@@ -53,6 +55,15 @@ jobs:
           bin/nexum version | grep -q '"protocol": 1'
           NEXUM_SPEC_BIN=bin/nexum npm test
           bash examples/try-it.sh
+      - name: Test the packaged Windows launcher
+        if: matrix.ext == '.exe'
+        shell: pwsh
+        run: |
+          Copy-Item "dist/nexum-x86_64-pc-windows-msvc.exe" bin/
+          $response = & ./bin/nexum.cmd version | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or -not $response.ok -or $response.result.protocol -ne 1) {
+            throw "The packaged Windows launcher failed its protocol smoke test."
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: nexum-${{ matrix.target }}
@@ -68,9 +79,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { path: dist, merge-multiple: true }
       - name: Create the release commit and tag
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          tag="v${{ inputs.version }}"
+          tag="v$RELEASE_VERSION"
           if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then echo "$tag exists; never move a published tag"; exit 1; fi
           cp dist/nexum-* bin/
           chmod +x bin/nexum-*
@@ -80,11 +93,28 @@ jobs:
           git checkout --detach
           git add -f bin/nexum-* bin/SHA256SUMS
           git commit -m "release $tag: prebuilt nexum binaries"
+          package="nexum-spec-$tag.zip"
+          git archive --format=zip --prefix="nexum-spec-$tag/" --output="dist/$package" HEAD -- \
+            .agents .claude-plugin .codex-plugin bin contracts docs skills starter-pack \
+            package.json README.md CHANGELOG.md LICENSE examples/account-callback/make-backend.sh \
+            ':(exclude)docs/internal'
+          (cd dist && sha256sum "$package" > "$package.sha256")
+          smoke_dir=$(mktemp -d)
+          unzip -q "dist/$package" -d "$smoke_dir"
+          (cd "$smoke_dir/nexum-spec-$tag/bin" && sha256sum -c SHA256SUMS)
+          "$smoke_dir/nexum-spec-$tag/bin/nexum" version | jq -e '.ok and .result.protocol == 1'
           git tag -a "$tag" -m "nexum-spec $tag"
           git push origin "refs/tags/$tag"
       - name: Create the GitHub release
-        env: { GH_TOKEN: "${{ github.token }}" }
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
-          tag="v${{ inputs.version }}"
-          pre=""; case "$tag" in *-*) pre="--prerelease" ;; esac
-          gh release create "$tag" bin/nexum-* bin/SHA256SUMS --verify-tag --title "nexum-spec $tag" --notes "See CHANGELOG.md. Install the plugin from this tag; the binaries are included." $pre
+          set -euo pipefail
+          tag="v$RELEASE_VERSION"
+          package="nexum-spec-$tag.zip"
+          flags=()
+          if [[ "$tag" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$tag" "dist/$package" "dist/$package.sha256" bin/nexum-* bin/SHA256SUMS \
+            --verify-tag --title "nexum-spec $tag" \
+            --notes "Extract $package or check out this tag. See docs/quick-start.md for installation." "${flags[@]}"

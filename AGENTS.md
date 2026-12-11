@@ -27,5 +27,5 @@
 3. Run the checks above.
 4. Merge to main, then run the `release` workflow with the version (use `X.Y.Z-rc.N` for
    candidates). It builds and tests the binaries and creates the tag `vX.Y.Z` on a release
-   commit that adds `bin/nexum-<target>` and `bin/SHA256SUMS`. Users install from the tag;
-   never move a published tag.
+   commit that adds `bin/nexum-<target>` and `bin/SHA256SUMS`. The release also includes a plugin
+   ZIP and its checksum. Never move a published tag.

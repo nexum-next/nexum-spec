@@ -107,7 +107,7 @@
         },
         "candidates": {
           "type": "array",
-          "description": "The code when the user decided, per open repository: content tree and the files changed since the base commit (registered artifacts excluded, at most 200). check uses it to tell an approval before code changes from one after them. Optional (absent in 0.2.0 events).",
+          "description": "The code when the user decided, per open repository: content tree and the files changed since the base commit (registered artifacts excluded, at most 200). check uses it to tell an approval before code changes from one after them. Optional (absent in events from earlier builds).",
           "items": {
             "type": "object",
             "properties": {

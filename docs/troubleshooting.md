@@ -9,7 +9,7 @@ Core 是 `<plugin>/bin/nexum`（Windows：`bin\nexum.cmd`）。每次调用输�
 
 | 现象 | 原因与处理 |
 |---|---|
-| 安装后 Agent 没有使用插件 | 安装后要重新打开 Agent 会话；也可以直接说"用 Nexum Spec 做……" |
+| 安装后 Agent 没有使用插件 | 安装后重新打开会话。在 Codex 里使用 `$spec`，在 Claude Code 里使用 `/nexum-spec:spec`，或说“用 Nexum Spec 做……” |
 | `no nexum binary for this platform` | 插件不是从发布标签安装的（main 分支不带二进制）。改用发布标签，或运行提示里的 `cargo build` 命令 |
 | `confirmation_required` | 继续任务时团队规约的来源或版本变了（D8）。Agent 会请你选择沿用任务记录的版本还是更新；这是预期行为 |
 | `locked` | 另一个会话正在写同一个任务。等它结束后重试；进程已退出的锁会被自动接管 |

@@ -2,7 +2,14 @@
 
 **在已打开的工程里，为一次研发任务装配团队规约和所选的研发方法（SDD），把产物、验证证据和关键过程写回 Git。**
 
-Nexum Spec 是 Codex 与 Claude Code 的插件。你像平时一样用自然语言提需求，它负责：
+Nexum Spec 是 Codex 与 Claude Code 的插件，提供两个 Skill。
+
+| Skill | 用途 |
+|---|---|
+| `grill-with-rule` | 从现有工程提炼规约。核对来源、问清冲突和例外，经确认写成团队资产草稿。 |
+| `spec` | 用团队规约和选定的研发方法完成任务，记录可追溯的验证证据。也可接入团队资产。 |
+
+用 `spec` 做研发任务时，插件负责：
 
 - **装配**：读取团队工程资产仓库（规约 `rules/`、专业 Skills、SDD、Policy），每个任务记录所用的确切 commit；
 - **开放的研发方法**：默认用官方 **Lite**；团队可以在资产仓库里写自己的 SDD，也可以接入 Superpowers 等第三方方案；
@@ -23,15 +30,15 @@ Nexum Spec 是 Codex 与 Claude Code 的插件。你像平时一样用自然语�
 
 **1. 安装插件**（只需要 `git`；发布标签自带 macOS、Linux 与 Windows 的预编译程序）
 
-获取 nexum-spec 的某个发布标签（克隆后检出 `vX.Y.Z`，或下载发布包），下文用 `/path/to/nexum-spec` 表示。
+从 [GitHub Releases](https://github.com/nexum-next/nexum-spec/releases) 下载并解压 `nexum-spec-vX.Y.Z.zip`，或克隆后检出对应标签。拥有仓库访问权限的成员可以使用 GitHub 下载。下文用 `/path/to/nexum-spec` 表示解压或检出的目录。
 
 ```bash
 # Codex（实测 Codex CLI 0.172.0）
-codex plugin marketplace add /path/to/nexum-spec
+codex plugin marketplace add "/path/to/nexum-spec"
 codex plugin add nexum-spec@nexum-spec
 
 # Claude Code
-claude plugin marketplace add /path/to/nexum-spec
+claude plugin marketplace add "/path/to/nexum-spec"
 claude plugin install nexum-spec@nexum-spec
 ```
 
@@ -47,7 +54,7 @@ Agent 会识别仓库、选用 SDD（默认 Lite）、写一页 spec、实现、
 
 > 用 Nexum Spec 接入我们的团队规约：git@github.com:acme/team-engineering.git，跟随 v1.0.0
 
-这会生成 `.harness/config.yaml`（只记录资产来源）。团队还没有资产仓库时，从插件自带的 [Engineering Starter Pack](starter-pack/) 派生一个。
+确认后，`spec` 会写入 `.harness/config.yaml`。团队还没有资产仓库时，可以从 [Engineering Starter Pack](starter-pack/) 派生一个，然后用 `grill-with-rule` 补入自己的规约。
 
 ## 写进 Git 的内容
 
