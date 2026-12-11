@@ -776,6 +776,40 @@ fn open_for_write(req: &Request) -> Result<(String, String, store::Lock, Task)> 
     Ok((home, id, lock, task))
 }
 
+fn base_commit(task: &Task, repo_id: &str) -> Option<String> {
+    task.input.get("repositories").as_arr().and_then(|a| a.iter().find(|r| r.get("id").is_str(repo_id)).and_then(|r| r.get("base_commit").as_str().map(String::from)))
+}
+
+/// At most this many changed paths per repository are recorded with an approval.
+const APPROVAL_PATHS_MAX: usize = 200;
+
+/// What the code looked like when the user decided: per open repository, the content tree and
+/// the files changed since the task's base commit (registered artifacts excluded). `check`
+/// uses it to tell an approval given before code changes from one given after them.
+fn approval_candidates(task: &Task, loc: &[Located]) -> Result<Vec<Value>> {
+    let mut out = Vec::new();
+    for l in loc {
+        let Some(s) = &l.state else { continue };
+        let artifacts: Vec<String> = task
+            .events
+            .iter()
+            .filter(|e| e.get("type").is_str("artifact.registered") && e.get("data").get("repo_id").is_str(&l.id))
+            .map(|e| e.get("data").get("path").js_string())
+            .collect();
+        let mut changed: Vec<String> = repo::changed_files(&s.root, base_commit(task, &l.id).as_deref())?.into_iter().filter(|f| !artifacts.contains(f)).collect();
+        let truncated = changed.len() > APPROVAL_PATHS_MAX;
+        changed.truncate(APPROVAL_PATHS_MAX);
+        out.push(Value::Obj(
+            Obj::new()
+                .with("repo_id", l.id.as_str())
+                .with("tree", Value::from(repo::content_tree(&s.root)))
+                .with("changed_paths", Value::Arr(changed.into_iter().map(Value::from).collect()))
+                .with("changed_paths_truncated", truncated),
+        ));
+    }
+    Ok(out)
+}
+
 fn file_artifact(loc: &[Located], repo_id: &str, path: &str) -> Result<(String, Option<String>, Option<String>)> {
     let root = located_root(loc, repo_id)?.to_string();
     let rel = path.trim_start_matches("./").replace('\\', "/");
@@ -873,7 +907,15 @@ pub fn record(req: &Request) -> Result<Out> {
                 let (rel, digest, _) = file_artifact(&loc, &rid, &p)?;
                 arts.push(Value::Obj(Obj::new().with("repo_id", rid.as_str()).with("path", rel.as_str()).with("digest", Value::from(digest))));
             }
-            Value::Obj(Obj::new().with("decision", decision.as_str()).with("by", by).with("note", d.get("note").or(Value::Null)).with("artifacts", Value::Arr(arts)))
+            let candidates = approval_candidates(&task, &loc)?;
+            Value::Obj(
+                Obj::new()
+                    .with("decision", decision.as_str())
+                    .with("by", by)
+                    .with("note", d.get("note").or(Value::Null))
+                    .with("artifacts", Value::Arr(arts))
+                    .with("candidates", Value::Arr(candidates)),
+            )
         }
         "delivery.updated" => {
             allow_keys(d, "data", &["repo_id", "status", "pr", "commit", "branch"])?;
@@ -1129,10 +1171,26 @@ pub fn verify(req: &Request) -> Result<Out> {
             if kind == "manual" && !v.get("by").as_str().is_some_and(|s| !s.is_empty()) {
                 return usage(format!("check {cid}: manual.by is required"));
             }
-            let cand = match &root {
+            let mut cand = match &root {
                 Some(r) => repo::candidate(r)?,
                 None => Value::Null,
             };
+            // A CI result describes the commit CI built, not this working tree.
+            if kind == "ci" {
+                if let Value::Obj(o) = &mut cand {
+                    match (root.as_deref(), v.get("commit").as_str()) {
+                        (Some(r), Some(commit)) => match repo::commit_tree(r, commit) {
+                            Some(t) => o.set("tree", Value::from(t)),
+                            None => {
+                                o.remove("tree");
+                            }
+                        },
+                        _ => {
+                            o.remove("tree");
+                        }
+                    }
+                }
+            }
             data.set("check_source", Value::from(if kind == "ci" { "ci" } else { kind }));
             data.set("result", Value::from(result.as_str()));
             data.set("candidate", cand);
@@ -1477,9 +1535,12 @@ pub fn build_output(task: &Task) -> Result<Value> {
         ));
     }
     let mut artifacts: Vec<(String, String, Value)> = Vec::new();
-    let mut approvals = Vec::new();
-    let mut checks: Vec<(String, String, Value)> = Vec::new();
-    for e in &task.events {
+    // (event index, repo_id, path, digest) of every registration, and the approval events
+    let mut registrations: Vec<(usize, String, String, Value)> = Vec::new();
+    let mut approval_events: Vec<(usize, &Value)> = Vec::new();
+    // latest verification per (repo_id, check_id): event index
+    let mut checks: Vec<(String, String, usize)> = Vec::new();
+    for (i, e) in task.events.iter().enumerate() {
         let d = e.get("data");
         match e.get("type").as_str() {
             Some("artifact.registered") => {
@@ -1493,33 +1554,64 @@ pub fn build_output(task: &Task) -> Result<Value> {
                         .with("commit", d.get("commit").or(Value::Null))
                         .with("evidence_ref", store::evidence_ref(e)),
                 );
+                registrations.push((i, k.0.clone(), k.1.clone(), d.get("digest").clone()));
                 match artifacts.iter_mut().find(|(a, b, _)| *a == k.0 && *b == k.1) {
                     Some(slot) => slot.2 = v,
                     None => artifacts.push((k.0, k.1, v)),
                 }
             }
-            Some("approval.recorded") => approvals.push(Value::Obj(
-                Obj::new().with("decision", d.get("decision").js_string()).with("by", d.get("by").js_string()).with("evidence_ref", store::evidence_ref(e)),
-            )),
+            Some("approval.recorded") => approval_events.push((i, e)),
             Some("verification.completed") => {
                 let k = (d.get("repo_id").js_string(), d.get("check_id").js_string());
-                let v = Value::Obj(
-                    Obj::new()
-                        .with("id", k.1.as_str())
-                        .with("repo_id", k.0.as_str())
-                        .with("source", d.get("check_source").js_string())
-                        .with("result", d.get("result").js_string())
-                        .with("evidence_ref", store::evidence_ref(e)),
-                );
                 match checks.iter_mut().find(|(a, b, _)| *a == k.0 && *b == k.1) {
-                    Some(slot) => slot.2 = v,
-                    None => checks.push((k.0, k.1, v)),
+                    Some(slot) => slot.2 = i,
+                    None => checks.push((k.0, k.1, i)),
                 }
             }
             _ => {}
         }
     }
-    let status = aggregate(checks.iter().map(|c| c.2.get("result").js_string()).collect());
+    let approvals: Vec<Value> = approval_events
+        .iter()
+        .enumerate()
+        .map(|(n, (i, e))| {
+            let d = e.get("data");
+            let state = approval_state(*i, d, &approval_events[n + 1..], &registrations);
+            let arts: Vec<Value> = approval_artifacts(d)
+                .into_iter()
+                .map(|(r, p, dg)| Value::Obj(Obj::new().with("repo_id", r.as_str()).with("path", p.as_str()).with("digest", dg)))
+                .collect();
+            Value::Obj(
+                Obj::new()
+                    .with("decision", d.get("decision").js_string())
+                    .with("by", d.get("by").js_string())
+                    .with("artifacts", Value::Arr(arts))
+                    .with("state", state)
+                    .with("evidence_ref", store::evidence_ref(e)),
+            )
+        })
+        .collect();
+    let checks: Vec<Value> = checks
+        .iter()
+        .map(|(rid, cid, i)| {
+            let e = &task.events[*i];
+            let d = e.get("data");
+            Value::Obj(
+                Obj::new()
+                    .with("id", cid.as_str())
+                    .with("repo_id", rid.as_str())
+                    .with("source", d.get("check_source").js_string())
+                    .with("result", d.get("result").js_string())
+                    .with("current", Value::from(check_current(task, *i, rid, d)))
+                    .with("evidence_ref", store::evidence_ref(e)),
+            )
+        })
+        .collect();
+    let mut status = aggregate(checks.iter().map(|c| c.get("result").js_string()).collect());
+    if status == "passed" && checks.iter().any(|c| matches!(c.get("current"), Value::Bool(false))) {
+        status = "partial";
+    }
+    let assurance = assurance(checks.iter().map(|c| c.get("source").js_string()).collect());
     Ok(Value::Obj(
         Obj::new()
             .with("kind", store::OUTPUT_KIND)
@@ -1533,8 +1625,90 @@ pub fn build_output(task: &Task) -> Result<Value> {
             .with("repositories", Value::Arr(repos))
             .with("artifacts", Value::Arr(artifacts.into_iter().map(|a| a.2).collect()))
             .with("approvals", Value::Arr(approvals))
-            .with("verification", Value::Obj(Obj::new().with("status", status).with("checks", Value::Arr(checks.into_iter().map(|c| c.2).collect())))),
+            .with("verification", Value::Obj(Obj::new().with("status", status).with("assurance", assurance).with("checks", Value::Arr(checks)))),
     ))
+}
+
+/// The output as Core 0.2.0 wrote it: without the evidence-state fields added after 0.2.0.
+fn without_evidence_state(output: &Value) -> Value {
+    let mut o = output.clone();
+    let strip = |v: &mut Value, keys: &[&str]| {
+        if let Value::Obj(m) = v {
+            for k in keys {
+                m.remove(k);
+            }
+        }
+    };
+    if let Value::Obj(m) = &mut o {
+        if let Some(Value::Arr(a)) = m.get_mut("approvals") {
+            a.iter_mut().for_each(|x| strip(x, &["artifacts", "state"]));
+        }
+        if let Some(ver) = m.get_mut("verification") {
+            strip(ver, &["assurance"]);
+            if let Value::Obj(vm) = ver {
+                if let Some(Value::Arr(a)) = vm.get_mut("checks") {
+                    a.iter_mut().for_each(|x| strip(x, &["current"]));
+                }
+            }
+        }
+    }
+    o
+}
+
+/// (repo_id, path, digest) of the artifacts an approval event was bound to.
+fn approval_artifacts(d: &Value) -> Vec<(String, String, Value)> {
+    d.get("artifacts").as_arr().cloned().unwrap_or_default().iter().map(|a| (a.get("repo_id").js_string(), a.get("path").js_string(), a.get("digest").or(Value::Null))).collect()
+}
+
+/// `superseded` when a later decision covers the same artifacts (or both cover none);
+/// `artifacts_changed` when one of its artifacts was registered again with other content after
+/// the decision; otherwise `current`. Pure function of the events (D6).
+fn approval_state(at: usize, d: &Value, later: &[(usize, &Value)], registrations: &[(usize, String, String, Value)]) -> &'static str {
+    let mine = approval_artifacts(d);
+    let superseded = later.iter().any(|(_, e)| {
+        let theirs = approval_artifacts(e.get("data"));
+        (mine.is_empty() && theirs.is_empty()) || theirs.iter().any(|(r, p, _)| mine.iter().any(|(r2, p2, _)| r == r2 && p == p2))
+    });
+    if superseded {
+        return "superseded";
+    }
+    let changed = mine.iter().any(|(r, p, dg)| registrations.iter().any(|(j, r2, p2, d2)| *j > at && r == r2 && p == p2 && !strict_eq(d2, dg)));
+    if changed {
+        "artifacts_changed"
+    } else {
+        "current"
+    }
+}
+
+/// Does a verification still describe the code? Compared with the latest observation of its
+/// repository recorded after it: `Some(true)` same content tree, `Some(false)` the code changed,
+/// `None` when either side has no content tree (no later observation yet, or older events).
+fn check_current(task: &Task, at: usize, repo_id: &str, d: &Value) -> Option<bool> {
+    let tree = d.get("candidate").get("tree").as_str()?.to_string();
+    let observed = task.events[at + 1..]
+        .iter()
+        .rev()
+        .find(|e| e.get("type").is_str("repo.observed") && e.get("data").get("repo_id").is_str(repo_id))?;
+    let obs_tree = observed.get("data").get("tree").as_str()?;
+    Some(obs_tree == tree)
+}
+
+/// The weakest evidence source among the checks: `ci` > `program` > `manual` > `agent`; `none`
+/// without checks. It says what the verification status ultimately rests on.
+fn assurance(sources: Vec<String>) -> &'static str {
+    let rank = |s: &str| match s {
+        "ci" => 3,
+        "program" => 2,
+        "manual" => 1,
+        _ => 0,
+    };
+    match sources.iter().map(|s| rank(s)).min() {
+        None => "none",
+        Some(3) => "ci",
+        Some(2) => "program",
+        Some(1) => "manual",
+        Some(_) => "agent",
+    }
 }
 
 pub fn finalize(req: &Request) -> Result<Out> {
@@ -1552,20 +1726,16 @@ pub fn finalize(req: &Request) -> Result<Out> {
             match &l.state {
                 Some(s) => {
                     let cand = repo::candidate(&s.root)?;
-                    store::append_event(
-                        &mut task,
-                        &run_id,
-                        "repo.observed",
-                        "core",
-                        Value::Obj(
-                            Obj::new()
-                                .with("repo_id", l.id.as_str())
-                                .with("head", cand.get("head").clone())
-                                .with("branch", Value::from(s.branch.clone()))
-                                .with("dirty", cand.get("dirty").clone())
-                                .with("worktree_digest", cand.get("worktree_digest").clone()),
-                        ),
-                    )?;
+                    let mut obs = Obj::new()
+                        .with("repo_id", l.id.as_str())
+                        .with("head", cand.get("head").clone())
+                        .with("branch", Value::from(s.branch.clone()))
+                        .with("dirty", cand.get("dirty").clone())
+                        .with("worktree_digest", cand.get("worktree_digest").clone());
+                    if let Some(t) = cand.get("tree").as_str() {
+                        obs.set("tree", Value::from(t));
+                    }
+                    store::append_event(&mut task, &run_id, "repo.observed", "core", Value::Obj(obs))?;
                 }
                 None => warnings.push(format!("repository {} was not observed: {}", l.id, l.note.clone().unwrap_or_default())),
             }
@@ -1665,8 +1835,15 @@ fn check_task(task: &Task, paths: &[String]) -> Result<Vec<Value>> {
         if last.finished.is_some() {
             f.push(finding("warning", "output.missing", "output.yaml is missing; run finalize with rebuild: true".into()));
         }
-    } else if read_text(&out_path)? != expected {
-        f.push(finding("warning", "output.stale", "output.yaml does not match the Run events; run finalize with rebuild: true (events win)".into()));
+    } else {
+        let actual = read_text(&out_path)?;
+        if actual != expected {
+            if actual == crate::yaml::to_yaml(&without_evidence_state(&output)) {
+                f.push(finding("info", "output.older_format", "output.yaml was generated by Core 0.2.0 without evidence state (approval state, check currency, assurance); run finalize with rebuild: true to add it".into()));
+            } else {
+                f.push(finding("warning", "output.stale", "output.yaml does not match the Run events; run finalize with rebuild: true (events win)".into()));
+            }
+        }
     }
     // artifacts that disappeared or changed
     let loc = locate(task, paths)?;
@@ -1679,6 +1856,31 @@ fn check_task(task: &Task, paths: &[String]) -> Result<Vec<Value>> {
             } else if !a.get("digest").is_str(&sha256(&read_bytes(&p)?)) {
                 f.push(finding("info", "artifact.changed", format!("artifact {}:{} changed since it was registered; register it again", rid, a.get("path").js_string())));
             }
+        }
+    }
+    // evidence that no longer describes the artifacts or the code
+    for a in output.get("approvals").as_arr().cloned().unwrap_or_default() {
+        if !a.get("decision").is_str("approved") {
+            continue;
+        }
+        let who = a.get("by").js_string();
+        if a.get("state").is_str("artifacts_changed") {
+            f.push(finding("warning", "approval.stale", format!("the approval by {who} ({}) predates later changes to the artifacts it covered; ask for a new decision", a.get("evidence_ref").js_string())));
+        } else if a.get("state").is_str("current") {
+            for art in a.get("artifacts").as_arr().cloned().unwrap_or_default() {
+                let rid = art.get("repo_id").js_string();
+                let Ok(root) = located_root(&loc, &rid) else { continue };
+                let p = join(&[root, &art.get("path").js_string()]);
+                let now = if exists(&p) { Value::from(sha256(&read_bytes(&p)?)) } else { Value::Null };
+                if !strict_eq(&now, &art.get("digest").or(Value::Null)) {
+                    f.push(finding("warning", "approval.stale", format!("{rid}:{} changed after the approval by {who}; ask for a new decision", art.get("path").js_string())));
+                }
+            }
+        }
+    }
+    for c in output.get("verification").get("checks").as_arr().cloned().unwrap_or_default() {
+        if matches!(c.get("current"), Value::Bool(false)) {
+            f.push(finding("warning", "verification.stale", format!("check {} in {} ran on code that has changed since; verify again", c.get("id").js_string(), c.get("repo_id").js_string())));
         }
     }
     // policy obligations (hints only, D3)
@@ -1702,18 +1904,24 @@ fn check_task(task: &Task, paths: &[String]) -> Result<Vec<Value>> {
                 for c in req.get("checks").as_arr().cloned().unwrap_or_default() {
                     let cid = c.js_string();
                     let passed = output.get("verification").get("checks").as_arr().is_some_and(|a| {
-                        a.iter().any(|x| x.get("id").is_str(&cid) && x.get("repo_id").is_str(&hint_repo) && x.get("result").is_str("passed"))
+                        a.iter().any(|x| {
+                            x.get("id").is_str(&cid) && x.get("repo_id").is_str(&hint_repo) && x.get("result").is_str("passed") && !matches!(x.get("current"), Value::Bool(false))
+                        })
                     });
                     if !passed {
-                        f.push(finding("warning", "policy.check_missing", format!("policy {} expects check {cid} in {hint_repo} to pass; no passing verification is recorded", h.get("rule").js_string())));
+                        f.push(finding("warning", "policy.check_missing", format!("policy {} expects check {cid} in {hint_repo} to pass; no passing verification of the current code is recorded", h.get("rule").js_string())));
                     }
                 }
                 let has_approved = output
                     .get("approvals")
                     .as_arr()
-                    .is_some_and(|a| a.iter().any(|x| x.get("decision").is_str("approved")));
+                    .is_some_and(|a| a.iter().any(|x| x.get("decision").is_str("approved") && x.get("state").is_str("current")));
+                let rule = h.get("rule").js_string();
                 if matches!(req.get("approval").as_str(), Some("before_code") | Some("before_merge")) && !has_approved {
-                    f.push(finding("warning", "policy.approval_missing", format!("policy {} expects an approval; none is recorded (Harness enforces it in Hub)", h.get("rule").js_string())));
+                    f.push(finding("warning", "policy.approval_missing", format!("policy {rule} expects an approval; no approval of the current artifacts is recorded (Harness enforces it in Hub)")));
+                }
+                if req.get("approval").is_str("before_code") && approved_only_after_code(task, &policy, &loc, &hint_repo, &rule) {
+                    f.push(finding("warning", "policy.approval_late", format!("policy {rule} expects an approval before code changes; every approval was recorded after files it covers in {hint_repo} had changed")));
                 }
             }
         }
@@ -1727,6 +1935,25 @@ fn check_task(task: &Task, paths: &[String]) -> Result<Vec<Value>> {
         f.push(finding("info", "verification.status", format!("the task finished with verification status {ver}")));
     }
     Ok(f)
+}
+
+/// True when approvals exist that recorded what had changed, and every one of them was given
+/// after files matching `rule` had already changed in `repo_id`. Approvals without that record
+/// (older events) count as given in time.
+fn approved_only_after_code(task: &Task, policy: &Value, loc: &[Located], repo_id: &str, rule: &str) -> bool {
+    let remote = loc.iter().find(|l| l.id == repo_id).and_then(|l| l.remote.clone());
+    let mut any = false;
+    for e in task.events.iter().filter(|e| e.get("type").is_str("approval.recorded") && e.get("data").get("decision").is_str("approved")) {
+        let Some(cands) = e.get("data").get("candidates").as_arr() else { return false };
+        let Some(c) = cands.iter().find(|c| c.get("repo_id").is_str(repo_id)) else { return false };
+        let paths: Vec<(String, Option<String>, String)> =
+            c.get("changed_paths").as_arr().cloned().unwrap_or_default().iter().map(|p| (repo_id.to_string(), remote.clone(), p.js_string())).collect();
+        if !assets::policy_hints(policy, &paths).iter().any(|h| h.get("rule").is_str(rule)) {
+            return false;
+        }
+        any = true;
+    }
+    any
 }
 
 pub fn check(req: &Request) -> Result<Out> {

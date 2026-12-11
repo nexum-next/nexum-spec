@@ -55,10 +55,16 @@
       "properties": {
         "head": { "type": ["string", "null"] },
         "dirty": { "type": "boolean" },
-        "worktree_digest": { "$ref": "#/$defs/digest" }
+        "worktree_digest": { "$ref": "#/$defs/digest" },
+        "tree": { "$ref": "#/$defs/content_tree" }
       },
       "required": ["head", "dirty", "worktree_digest"],
       "additionalProperties": false
+    },
+    "content_tree": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+      "description": "Git tree id of the working-tree content (.harness/ excluded, .gitignore honoured): equal trees mean equal code, committed or not. For a CI result, the tree of the commit CI built. Optional; absent when unknown."
     },
     "delivery_status": { "enum": ["unchanged", "uncommitted", "committed", "pr_open", "merged", "closed", "unknown"] },
     "verification_result": { "enum": ["passed", "failed", "error", "not_run", "unknown"] }
