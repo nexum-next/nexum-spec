@@ -25,6 +25,10 @@
 
 任务继续时，若来源地址变了，或 `ref` 现在指向另一个 commit，Core 会停下来，由用户选择沿用还是更新（D8）。资产按 commit 缓存在用户目录（`$NEXUM_SPEC_CACHE`，默认 `~/.cache/nexum-spec`），只读使用。
 
+## 官方 SDD
+
+Starter Pack 自带两个 SDD：**Lite** 用于局部、易评审、易回滚的改动；**Strict** 用于出错代价高或难以撤销的改动（资金、鉴权、数据迁移、对外接口与持久化格式）：spec 和计划在改代码前由用户决定，每条验收标准先记录失败的测试，再由没写代码的人（独立的评审 Agent 或同事）评审后做最终验证。团队可以直接用、改写，或在 `policy.yaml` 的 `require.sdd` 里指定。
+
 ## 写一个自定义 SDD
 
 `sdd/<name>/SKILL.md` 是一个自包含的研发方法：
