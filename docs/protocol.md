@@ -41,7 +41,7 @@ Request and result shapes: `contracts/cli/<command>.request.schema.json` and
 | Command | Does | Writes |
 |---|---|---|
 | `setup` | Validate and (with `write: true`) write `.harness/config.yaml` and `.harness/.gitignore`. Resolves the engineering ref to prove the source is reachable. | config, .gitignore |
-| `discover` | Git root, credential-free remote, HEAD, branch and dirty state of the current directory and every path the host/agent knows; SDD candidates; existing tasks (new format, legacy Harness, invalid). | nothing |
+| `discover` | Git root, credential-free remote, HEAD, branch and dirty state of the current directory and every path the host/agent knows; SDD candidates; existing tasks (new format, legacy Harness, invalid). With `planned_paths`, the Policy rules they match (`policy_hints`) and the SDD those rules ask for (`sdd_suggestion`), so the SDD is chosen before `prepare`; nothing is recorded. | nothing |
 | `prepare` | Create a task in the home repository: resolve the engineering ref to a commit (D5), write `input.yaml` once, open the first Run (`run.started`, `assets.resolved`, `sdd.selected`), record a `policy.matched` event per rule the planned paths match, return the asset index and Policy hints (warns when the team Policy has path rules and no `planned_paths` were given). | task dir, run file |
 | `register` | Record artifacts (`artifact.registered`) with content digest and commit. | run file |
 | `record` | Append `approval.recorded` (Core adds artifact digests and, per open repository, the content tree and files changed so far), `delivery.updated`, `observation.recorded`, or `session.linked` (SDD switches go through `resume`). | run file |

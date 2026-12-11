@@ -39,7 +39,9 @@ The Starter Kit: a new task model built on decisions D1–D8 of the technical de
   and `resume` (returned as hints and warnings). `prepare` warns when the Policy has path rules
   and no planned paths were given. Hints note an SDD the rule does not accept, and `check`
   reports `policy.sdd_mismatch`. `output.yaml` `policy` lists each matched rule with the state of
-  its obligations (`met` or `open`).
+  its obligations (`met` or `open`). `discover` takes `planned_paths` too and returns the matching
+  rules and the SDD they ask for (`sdd_suggestion`), so the agent picks e.g. Strict before
+  `prepare` instead of switching on `resume`.
 - Two entry Skills: `spec` runs tasks and handles setup and conversion. `grill-with-rule`
   turns evidence and confirmed engineering decisions into team asset drafts.
 - Release downloads include one installable plugin ZIP and its SHA-256 checksum.

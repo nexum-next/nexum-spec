@@ -39,7 +39,7 @@ rules:
 
 | Field | Harness task contract group (`docs/harness-mapping.md`) | Plugin behaviour | Harness behaviour |
 |---|---|---|---|
-| `when.paths`, `when.repositories` | Task Scope | Matched against `prepare.planned_paths`, then against the files actually changed whenever `register`, `record`, `verify` or `resume` runs; the first match per rule and repository is recorded as a `policy.matched` event (`trigger: planned` or `changed`) and returned as a hint | Matched against the real diff of the candidate |
+| `when.paths`, `when.repositories` | Task Scope | Shown by `discover` for its `planned_paths` before an SDD is chosen (with an `sdd_suggestion` from `require.sdd`, not recorded); matched against `prepare.planned_paths`, then against the files actually changed whenever `register`, `record`, `verify` or `resume` runs; the first match per rule and repository is recorded as a `policy.matched` event (`trigger: planned` or `changed`) and returned as a hint | Matched against the real diff of the candidate |
 | `require.sdd` | Development Profile | Hint: "the team expects one of these SDDs", noting when the selected SDD is not one of them; `check` reports `policy.sdd_mismatch`; `sdd.selected` records what was chosen and why | Task returns to draft when the chosen SDD is not acceptable |
 | `require.approval` | Verification Obligations (approval) | Hint: "Harness requires approval in Hub before code / before merge"; a conversation approval is recorded as `approval.recorded` only | Approval in Hub, bound to the contract version and candidate; invalid after artifacts change |
 | `require.checks` | Verification Obligations | `check` reports listed checks without a passing, current `verification.completed` | Protected CI re-runs them as required checks |

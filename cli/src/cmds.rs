@@ -347,7 +347,7 @@ fn task_summaries(home: &str) -> Result<(Vec<Value>, Vec<Value>)> {
 }
 
 pub fn discover(req: &Request) -> Result<Out> {
-    req.allow(&["paths"])?;
+    req.allow(&["paths", "planned_paths"])?;
     let cwd = req.cwd();
     let mut paths = vec![cwd.clone()];
     for p in req.strings("paths")? {
@@ -370,6 +370,7 @@ pub fn discover(req: &Request) -> Result<Out> {
     let mut tasks = Vec::new();
     let mut invalid = Vec::new();
     let mut warnings = Vec::new();
+    let mut states: Vec<(String, RepoState)> = Vec::new();
     for s in &repos {
         let mut id = repo::derive_id(s);
         let base = id.clone();
@@ -379,6 +380,7 @@ pub fn discover(req: &Request) -> Result<Out> {
             n += 1;
         }
         ids.push(id.clone());
+        states.push((id.clone(), s.clone()));
         let mut v = repo_value(&id, Some(s), Some(s.root.clone()), true);
         if let Some(o) = v.as_obj_mut() {
             o.set("has_harness", Value::Bool(exists(&join(&[&s.root, HARNESS_DIR]))));
@@ -392,6 +394,7 @@ pub fn discover(req: &Request) -> Result<Out> {
     // SDD candidates from the first repository with .harness/config.yaml (preferring cwd's repo).
     let mut engineering = Value::Obj(Obj::new().with("configured", false));
     let mut sdd = Vec::new();
+    let mut policy_tree: Option<String> = None;
     if let Some(cfg_repo) = repos.iter().find(|r| exists(&join(&[&r.root, HARNESS_DIR, "config.yaml"]))).or_else(|| repos.first()) {
         match assets::read_config(&cfg_repo.root) {
             Ok(Some(cfg)) if !cfg.get("engineering").is_nullish() => {
@@ -409,6 +412,7 @@ pub fn discover(req: &Request) -> Result<Out> {
                         for s in assets::list_sdds(&r.tree) {
                             sdd.push(sdd_candidate("engineering", &s, &r.commit));
                         }
+                        policy_tree = Some(r.tree.clone());
                     }
                     Err(e2) => {
                         engineering = Value::Obj(Obj::new().with("configured", true).with("repository", repository.as_str()).with("error", e2.message()));
@@ -425,17 +429,60 @@ pub fn discover(req: &Request) -> Result<Out> {
         for s in assets::list_sdds(b.tree.as_deref().unwrap_or("")) {
             sdd.push(sdd_candidate("builtin", &s, &v));
         }
+        policy_tree = b.tree.clone();
     }
+    // Policy rules that match the planned paths, before an SDD is chosen (never blocks, D3).
+    let home_id = ids.first().cloned().unwrap_or_default();
+    let planned = planned_paths(req, &states, &home_id)?;
+    let policy = match &policy_tree {
+        Some(t) => assets::read_policy(t)?,
+        None => Value::Null,
+    };
+    let policy_hints = assets::policy_hints(&policy, &planned);
+    if policy.get("rules").as_arr().is_some_and(|a| !a.is_empty()) && planned.is_empty() {
+        warnings.push("the team Policy has path rules: pass planned_paths to see which apply before choosing an SDD".into());
+    }
+    let suggestion = sdd_suggestion(&policy_hints, &sdd);
     let mut o = Obj::new()
         .with("repositories", Value::Arr(repo_values))
         .with("engineering", engineering)
         .with("sdd", Value::Arr(sdd))
+        .with("policy_hints", Value::Arr(policy_hints))
+        .with("sdd_suggestion", suggestion)
         .with("tasks", Value::Arr(tasks))
         .with("invalid", Value::Arr(invalid));
     if !not_repos.is_empty() {
         o.set("not_repositories", Value::Arr(not_repos));
     }
     Ok(Out { result: Value::Obj(o), warnings })
+}
+
+/// The SDD the matched rules ask for: the first one every rule with `require.sdd` accepts, in the
+/// order of the first such rule, that is also a candidate. `Null` when no rule names an SDD;
+/// `{name: null}` with the reason when the rules disagree or no candidate fits.
+fn sdd_suggestion(hints: &[Value], candidates: &[Value]) -> Value {
+    let lists: Vec<(String, Vec<String>)> = hints
+        .iter()
+        .filter_map(|h| {
+            let a = h.get("require").get("sdd").as_arr().filter(|a| !a.is_empty())?;
+            Some((h.get("rule").js_string(), a.iter().map(|x| x.js_string()).collect()))
+        })
+        .collect();
+    if lists.is_empty() {
+        return Value::Null;
+    }
+    let mut rules: Vec<String> = Vec::new();
+    for (r, _) in &lists {
+        if !rules.contains(r) {
+            rules.push(r.clone());
+        }
+    }
+    let found = lists[0].1.iter().find(|n| lists.iter().all(|(_, l)| l.contains(n)) && candidates.iter().any(|c| c.get("name").is_str(n)));
+    let mut o = Obj::new().with("name", Value::from(found.cloned())).with("rules", Value::from(rules));
+    if found.is_none() {
+        o.set("reason", Value::from("no SDD candidate is accepted by every matched rule; ask the user"));
+    }
+    Value::Obj(o)
 }
 
 fn sdd_candidate(source: &str, s: &Value, version: &str) -> Value {

@@ -2,6 +2,7 @@
 // as the code changes, the SDD a rule expects, and per-rule obligations in output.yaml.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import {
   tmpdir, write, gitq, ok, nexum, events, makeRepo, makeEngineering, validateWith, BACKEND_FILES, FIXED_CALLBACK,
@@ -169,4 +170,38 @@ test('rules may require checks the registry does not define: prepare says so', (
   const backend = setup();
   const r = prepare(backend, 'careful');
   assert.ok(r.res.warnings.some((w) => /registry does not define: payment-review/.test(w)), r.res.warnings.join('\n'));
+});
+
+test('discover shows the rules that match the planned paths and the SDD they ask for', () => {
+  const backend = setup();
+  const bare = nexum(backend, 'discover');
+  assert.deepEqual(bare.result.policy_hints, []);
+  assert.equal(bare.result.sdd_suggestion, null);
+  assert.ok(bare.res.warnings.some((w) => /pass planned_paths/.test(w)), bare.res.warnings.join('\n'));
+
+  const d = nexum(backend, 'discover', { planned_paths: [{ path: 'src/payments/callback.js' }, { path: 'README.md' }] });
+  assert.equal(d.result.policy_hints.length, 1);
+  assert.deepEqual(d.result.policy_hints[0].paths, ['src/payments/callback.js']);
+  assert.deepEqual(d.result.sdd_suggestion, { name: 'careful', rules: ['payments'] });
+  assert.ok(!d.res.warnings.some((w) => /pass planned_paths/.test(w)));
+  assert.ok(!fs.existsSync(path.join(backend, '.harness', 'tasks')), 'discover writes nothing');
+
+  // paths that match no rule: nothing to suggest
+  assert.equal(ok(backend, 'discover', { planned_paths: [{ path: 'README.md' }] }).sdd_suggestion, null);
+  // an unknown repository is an error
+  assert.equal(nexum(backend, 'discover', { planned_paths: [{ repo_id: 'nope', path: 'a' }] }).error.code, 'not_found');
+});
+
+test('discover says when the matched rules accept no common SDD', () => {
+  const policy = POLICY + `  - id: audit
+    when:
+      paths: ["**/callback.js"]
+    require:
+      sdd: [lite]
+`;
+  const d = ok(setup(policy), 'discover', { planned_paths: [{ path: 'src/payments/callback.js' }] });
+  assert.deepEqual(d.policy_hints.map((h) => h.rule), ['payments', 'audit']);
+  assert.equal(d.sdd_suggestion.name, null);
+  assert.deepEqual(d.sdd_suggestion.rules, ['payments', 'audit']);
+  assert.match(d.sdd_suggestion.reason, /ask the user/);
 });
