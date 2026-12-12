@@ -368,6 +368,16 @@ static PLUGIN_ROOT: OnceLock<std::result::Result<String, String>> = OnceLock::ne
 pub fn plugin_root() -> Result<String> {
     PLUGIN_ROOT
         .get_or_init(|| {
+            if let Ok(env_root) = std::env::var("NEXUM_SPEC_PLUGIN_ROOT") {
+                let candidate = Path::new(&env_root);
+                if candidate.join("starter-pack").join("sdd").is_dir() && candidate.join("package.json").is_file() {
+                    let resolved = fs::canonicalize(candidate).unwrap_or_else(|_| candidate.to_path_buf());
+                    let s = to_slash(&resolved.to_string_lossy());
+                    #[cfg(windows)]
+                    let s = s.trim_start_matches("//?/").to_string();
+                    return Ok(s);
+                }
+            }
             let exe = std::env::current_exe().map_err(|e| format!("cannot locate the executable: {e}"))?;
             let exe = fs::canonicalize(&exe).unwrap_or(exe);
             for dir in exe.ancestors().skip(1) {

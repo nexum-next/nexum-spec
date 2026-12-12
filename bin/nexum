@@ -1,31 +1,101 @@
 #!/bin/sh
 # Launcher for the nexum-spec internal tool. Runs the prebuilt binary for this platform
 # (bin/nexum-<target>, shipped in release tags); in a source checkout it falls back to a
-# local cargo build (cli/target/release, then cli/target/debug).
-dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+# local cargo build (cli/target/release, then cli/target/debug); when installed from Git
+# or `npx skills add` without bundled binaries, lazily downloads & SHA-256 verifies the
+# matching release binary into ~/.cache/nexum-spec/v<version>/bin/ (opt out via NEXUM_NO_AUTO_DOWNLOAD=1).
+set -eu
+
+self="$0"
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case "$link" in
+    /*) self="$link" ;;
+    *) self="$(dirname -- "$self")/$link" ;;
+  esac
+done
+dir=$(CDPATH= cd -- "$(dirname -- "$self")" && pwd -P)
+pkg_root=$(CDPATH= cd -- "$dir/.." && pwd -P)
+
 ext=
-case "$(uname -s 2>/dev/null)" in
+case "$(uname -s 2>/dev/null || echo unknown)" in
   Darwin) os=apple-darwin ;;
   Linux) os=unknown-linux-musl ;;
   MINGW*|MSYS*|CYGWIN*) os=pc-windows-msvc; ext=.exe ;;
-  *) os="unsupported-os($(uname -s 2>/dev/null))" ;;
+  *) os="unsupported-os($(uname -s 2>/dev/null || echo unknown))" ;;
 esac
-case "$(uname -m 2>/dev/null)" in
+case "$(uname -m 2>/dev/null || echo unknown)" in
   arm64|aarch64) arch=aarch64 ;;
   x86_64|amd64) arch=x86_64 ;;
-  *) arch="unsupported-arch($(uname -m 2>/dev/null))" ;;
+  *) arch="unsupported-arch($(uname -m 2>/dev/null || echo unknown))" ;;
 esac
 target="$arch-$os"
-for bin in "$dir/nexum-$target$ext" "$dir/../cli/target/release/nexum$ext" "$dir/../cli/target/debug/nexum$ext"; do
+asset="nexum-$target$ext"
+
+ver="0.2.0"
+if [ -f "$pkg_root/package.json" ]; then
+  parsed=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$pkg_root/package.json" | head -n 1 || true)
+  [ -n "$parsed" ] && ver="$parsed"
+fi
+cache_root="${NEXUM_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/nexum-spec}"
+cache_ver="$cache_root/v$ver"
+cached="$cache_ver/bin/$asset"
+
+sync_cache_links() {
+  if [ -d "$pkg_root/starter-pack/sdd" ] && [ -f "$pkg_root/package.json" ]; then
+    ln -sfn "$pkg_root/starter-pack" "$cache_ver/starter-pack" 2>/dev/null || true
+    ln -sfn "$pkg_root/package.json" "$cache_ver/package.json" 2>/dev/null || true
+  fi
+}
+
+export NEXUM_SPEC_PLUGIN_ROOT="$pkg_root"
+
+for bin in "$dir/$asset" "$pkg_root/cli/target/release/nexum$ext" "$pkg_root/cli/target/debug/nexum$ext"; do
   if [ -f "$bin" ] && [ -x "$bin" ]; then
     exec "$bin" "$@"
   fi
 done
+
+if [ -f "$cached" ] && [ -x "$cached" ]; then
+  sync_cache_links
+  exec "$cached" "$@"
+fi
+
+if [ "${NEXUM_NO_AUTO_DOWNLOAD:-0}" != "1" ] && command -v curl >/dev/null 2>&1; then
+  base="${NEXUM_RELEASE_BASE:-https://github.com/nexum-next/nexum-spec/releases/download/v$ver}"
+  mkdir -p "$cache_ver/bin"
+  tmp_bin="$cached.tmp.$$"
+  tmp_sum="$cache_ver/SHA256SUMS.tmp.$$"
+  cleanup() { rm -f "$tmp_bin" "$tmp_sum"; }
+  trap cleanup EXIT INT TERM
+  if curl -fsSL "$base/$asset" -o "$tmp_bin" && curl -fsSL "$base/SHA256SUMS" -o "$tmp_sum"; then
+    expected=$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1; exit }' "$tmp_sum")
+    actual=""
+    if command -v sha256sum >/dev/null 2>&1; then
+      actual=$(sha256sum "$tmp_bin" | awk '{ print $1 }')
+    elif command -v shasum >/dev/null 2>&1; then
+      actual=$(shasum -a 256 "$tmp_bin" | awk '{ print $1 }')
+    fi
+    if [ -n "$expected" ] && [ -n "$actual" ] && [ "$expected" = "$actual" ]; then
+      chmod +x "$tmp_bin"
+      mv -f "$tmp_bin" "$cached"
+      rm -f "$tmp_sum"
+      sync_cache_links
+      trap - EXIT INT TERM
+      exec "$cached" "$@"
+    else
+      echo "nexum: SHA-256 verification failed for $asset (expected=${expected:-missing}, actual=${actual:-unavailable})" >&2
+    fi
+  fi
+  cleanup
+  trap - EXIT INT TERM
+fi
+
 cat >&2 <<MSG
 nexum: no nexum binary for this platform ($target).
-  looked for: $dir/nexum-$target$ext
+  looked for: $dir/$asset and $cached
   Release tags of nexum-spec ship binaries for aarch64/x86_64 macOS, aarch64/x86_64 Linux
-  and x86_64 Windows. Install the plugin from a release tag, or build it from source:
-    cargo build --release --manifest-path "$(dirname "$dir")/cli/Cargo.toml"
+  and x86_64 Windows. Download v$ver or build from source:
+    cargo build --release --manifest-path "$pkg_root/cli/Cargo.toml"
 MSG
 exit 2
