@@ -6,14 +6,36 @@
 
 | 需要 | 说明 |
 |---|---|
-| Coding Agent | Codex CLI（支持 `codex plugin`，实测 0.172.0），或 Claude Code |
+| Coding Agent | Codex CLI（支持 `codex plugin`，实测 0.172.0），或 Claude Code（实测 2.1.332） |
 | 运行环境 | `git`。插件自带预编译的 Core，不需要 Node.js 或其他运行时。验证命令在 Unix 上通过 `$SHELL`/`sh` 执行，Windows 原生环境通过 `cmd /C`（或 Git Bash/WSL）执行 |
-| 插件 | 从 [Releases](https://github.com/nexum-next/nexum-spec/releases) 下载 `nexum-spec-vX.Y.Z.zip` 后解压，或检出同版本标签。两者均包含 macOS、Linux 和 Windows 的 Core。使用源码分支时先运行 `cargo build --release --manifest-path cli/Cargo.toml` |
 | 业务仓库 | 任意 git 仓库，最好已有可运行的测试命令 |
 
+<a id="install"></a>
 ## 2. 安装
 
-将下面的 `/path/to/nexum-spec` 替换为解压或检出的目录。发布页提供 ZIP 的 SHA-256 校验文件。
+首次安装时按客户端选择一组命令。第一行从 GitHub 注册指定版本的市场，第二行安装插件。保留版本标签，`main` 没有预编译的 Core。
+
+**Codex CLI**
+
+```bash
+codex plugin marketplace add nexum-next/nexum-spec --ref v0.2.0
+codex plugin add nexum-spec@nexum-spec
+```
+
+**Claude Code**
+
+```bash
+claude plugin marketplace add https://github.com/nexum-next/nexum-spec.git#v0.2.0
+claude plugin install nexum-spec@nexum-spec
+```
+
+运行 `codex plugin list --marketplace nexum-spec` 或 `claude plugin list` 查看安装状态。已注册过同名市场时，先用 `codex plugin marketplace list` 或 `claude plugin marketplace list` 核对来源。要沿用现有版本，只运行对应的第二行。
+
+### 使用本地目录安装（可选）
+
+从 [GitHub Releases](https://github.com/nexum-next/nexum-spec/releases) 下载 `nexum-spec-vX.Y.Z.zip` 和同名的 `.sha256` 校验文件。校验并解压后，将下面的路径替换为包含 `.agents/`、`.claude-plugin/` 和 `bin/` 的插件根目录，例如 `/path/to/nexum-spec-v0.2.0`。请保留该目录供客户端读取。
+
+使用源码分支时，先在仓库根目录运行 `cargo build --release --manifest-path cli/Cargo.toml`。
 
 ```bash
 # Codex
@@ -24,6 +46,8 @@ codex plugin add nexum-spec@nexum-spec
 claude plugin marketplace add "/path/to/nexum-spec"
 claude plugin install nexum-spec@nexum-spec
 ```
+
+### 确认安装结果
 
 重新打开 Agent 会话。Codex 中可用 `$spec` 和 `$grill-with-rule`，Claude Code 中可用 `/nexum-spec:spec` 和 `/nexum-spec:grill-with-rule`。也可以直接描述任务。
 

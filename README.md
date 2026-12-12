@@ -26,23 +26,25 @@ Nexum Spec 是 Codex 与 Claude Code 的插件，把研发流程控制权 100% �
 
 ## 快速开始
 
-完整步骤见 **[快速开始](docs/quick-start.md)**。
+**1. 选择你的客户端，在终端依次执行两行命令。**
 
-**1. 安装插件**（只需要 `git`；发布标签自带 macOS、Linux 与 Windows 的预编译程序）
+需要 Git。发布标签包含 macOS、Linux 和 Windows 的预编译程序，无需安装 Rust 或手动下载 ZIP。
 
-从 [GitHub Releases](https://github.com/nexum-next/nexum-spec/releases) 下载并解压 `nexum-spec-vX.Y.Z.zip`，或克隆后检出对应标签。拥有仓库访问权限的成员可以使用 GitHub 下载。下文用 `/path/to/nexum-spec` 表示解压或检出的目录。
+**Codex CLI**
 
 ```bash
-# Codex（实测 Codex CLI 0.172.0）
-codex plugin marketplace add "/path/to/nexum-spec"
+codex plugin marketplace add nexum-next/nexum-spec --ref v0.2.0
 codex plugin add nexum-spec@nexum-spec
+```
 
-# Claude Code
-claude plugin marketplace add "/path/to/nexum-spec"
+**Claude Code**
+
+```bash
+claude plugin marketplace add https://github.com/nexum-next/nexum-spec.git#v0.2.0
 claude plugin install nexum-spec@nexum-spec
 ```
 
-装好后重新打开 Agent 会话。
+安装后新建会话。已有本地市场或需要离线安装时，见[快速开始](docs/quick-start.md#install)。
 
 **2. 在业务仓库里直接提需求**
 

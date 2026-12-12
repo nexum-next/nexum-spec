@@ -15,6 +15,16 @@ for (const [p, m] of Object.entries(manifests)) {
   if (m.name !== 'nexum-spec') errors.push(`${p}: name must be nexum-spec`);
   if (m.version !== pkg.version) errors.push(`${p}: version ${m.version} != package.json ${pkg.version}`);
 }
+const codex = manifests['.codex-plugin/plugin.json'];
+if (codex.requires_local_executor !== true) errors.push('Codex: local execution is required for bin/nexum');
+const subtitle = codex.interface?.shortDescription;
+if (!subtitle?.trim() || [...subtitle].length > 30) errors.push('Codex: shortDescription must be 1–30 characters');
+for (const field of ['logo', 'composerIcon']) {
+  const icon = codex.interface?.[field];
+  if (!icon?.startsWith('./assets/') || icon.includes('..') || !fs.statSync(path.join(root, icon), { throwIfNoEntry: false })?.isFile()) {
+    errors.push(`Codex: ${field} must point to a file under ./assets/`);
+  }
+}
 const cargo = fs.readFileSync(path.join(root, 'cli', 'Cargo.toml'), 'utf8').match(/^version\s*=\s*"([^"]+)"/m);
 if (!cargo || cargo[1] !== pkg.version) errors.push(`cli/Cargo.toml: version ${cargo && cargo[1]} != package.json ${pkg.version}`);
 const launcher = path.join(root, 'bin', 'nexum');
