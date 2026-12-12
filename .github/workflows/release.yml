@@ -95,7 +95,7 @@ jobs:
           git commit -m "release $tag: prebuilt nexum binaries"
           package="nexum-spec-$tag.zip"
           git archive --format=zip --prefix="nexum-spec-$tag/" --output="dist/$package" HEAD -- \
-            .agents .claude-plugin .codex-plugin bin contracts docs skills starter-pack \
+            .agents .claude-plugin .codex-plugin bin contracts docs skills starter-pack templates \
             package.json README.md CHANGELOG.md LICENSE examples/account-callback/make-backend.sh \
             ':(exclude)docs/internal'
           (cd dist && sha256sum "$package" > "$package.sha256")
