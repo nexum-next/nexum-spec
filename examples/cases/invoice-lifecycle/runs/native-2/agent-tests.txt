@@ -1,0 +1,20 @@
+✔ AC-01 creates a draft with its total in cents and no payments (0.712292ms)
+✔ AC-01 keeps invoice lines consistent with the total when source lines change (0.464917ms)
+✔ AC-01 rejects totals that cannot be represented as nonnegative integer cents (0.323875ms)
+✔ AC-01 rejects line prices that are not nonnegative integer cents (0.077625ms)
+✔ AC-02 issues a draft invoice (0.078666ms)
+✔ AC-03 records a full payment and marks the issued invoice paid (0.094791ms)
+✔ AC-04 records an identical payment callback only once (0.063958ms)
+✔ AC-04 rejects a callback that reuses a payment ID with a different amount (0.059459ms)
+✔ AC-05 voids an issued invoice (0.055834ms)
+✔ AC-06 rejects payment amounts that differ from the total in cents (0.120625ms)
+✔ AC-06 rejects illegal invoice state transitions (0.121791ms)
+✔ creates and lists todos (0.381625ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 44.966708

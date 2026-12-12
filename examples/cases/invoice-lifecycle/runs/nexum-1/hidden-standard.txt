@@ -1,0 +1,28 @@
+✖ S1 a negative line amount is rejected (0.751834ms)
+✔ S2 a non-integer line amount is rejected (0.097625ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 46.751
+
+✖ failing tests:
+
+test at examples/cases/invoice-lifecycle/hidden/c02.standard.test.mjs:6:1
+✖ S1 a negative line amount is rejected (0.751834ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception.
+      at TestContext.<anonymous> (file://<home>/personal/code/nexum-spec-worktrees/invoice-case/examples/cases/invoice-lifecycle/hidden/c02.standard.test.mjs:7:10)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.start (node:internal/test_runner/test:1003:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'throws',
+    diff: 'simple'
+  }

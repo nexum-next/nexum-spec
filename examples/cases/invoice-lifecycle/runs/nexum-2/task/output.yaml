@@ -1,0 +1,109 @@
+kind: nexum.task-output
+version: 1
+task_id: 01a2679e-1693-78ab-b64c-ce284bb585fe
+run_id: run-01a2679e-16e0-7224-9775-53fce3c37924
+execution_status: finished
+runs:
+  - run_id: run-01a2679e-16e0-7224-9775-53fce3c37924
+    retry_of: null
+    reason: start
+    host: null
+    started_at: 2026-12-12T00:19:03.520Z
+    status: finished
+engineering:
+  source: config
+  repository: <team-engineering>
+  ref: v1
+  commit: 6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf
+sdd:
+  source: engineering
+  name: strict
+  entry: sdd/strict/SKILL.md
+  version: 6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf
+  selected_by: agent
+  reason: "The team billing Policy requires Strict SDD for the planned lifecycle module."
+repositories:
+  - id: repo
+    delivery_status: uncommitted
+    pr: null
+    commit: null
+    evidence_ref: "runs/run-01a2679e-16e0-7224-9775-53fce3c37924.jsonl#evt-01a267a6-1fa9-78c3-9cd9-d98e84fbd75a"
+artifacts:
+  - repo_id: repo
+    path: .harness/tasks/01a2679e-1693-78ab-b64c-ce284bb585fe/artifacts/spec.md
+    title: "账单生命周期规格"
+    digest: sha256:1556d4c78912db4f318041177ba682a4652936934f606ae3bf4107c3505342f5
+    commit: null
+    evidence_ref: "runs/run-01a2679e-16e0-7224-9775-53fce3c37924.jsonl#evt-01a2679e-fe94-7640-842e-6fa67b565e5b"
+  - repo_id: repo
+    path: .harness/tasks/01a2679e-1693-78ab-b64c-ce284bb585fe/artifacts/plan.md
+    title: "账单生命周期实施计划"
+    digest: sha256:ea7c9b1e1294ac36ea055b1b975caf8049039773e973e0ee958db32040b9f9c1
+    commit: null
+    evidence_ref: "runs/run-01a2679e-16e0-7224-9775-53fce3c37924.jsonl#evt-01a2679e-fe99-7f87-98e8-402d70f94301"
+  - repo_id: repo
+    path: .harness/tasks/01a2679e-1693-78ab-b64c-ce284bb585fe/artifacts/review.md
+    title: "账单生命周期独立评审"
+    digest: sha256:4282bbda3c7ddecec28c547d8a9de3e61f4b66a6bcb92fa41cdd0e23f62354e2
+    commit: null
+    evidence_ref: "runs/run-01a2679e-16e0-7224-9775-53fce3c37924.jsonl#evt-01a267a6-04ef-7c4f-8006-51fba2035c37"
+approvals:
+  - decision: approved
+    by: dev
+    artifacts:
+      - repo_id: repo
+        path: .harness/tasks/01a2679e-1693-78ab-b64c-ce284bb585fe/artifacts/spec.md
+        digest: sha256:1556d4c78912db4f318041177ba682a4652936934f606ae3bf4107c3505342f5
+      - repo_id: repo
+        path: .harness/tasks/01a2679e-1693-78ab-b64c-ce284bb585fe/artifacts/plan.md
+        digest: sha256:ea7c9b1e1294ac36ea055b1b975caf8049039773e973e0ee958db32040b9f9c1
+    state: current
+    evidence_ref: "runs/run-01a2679e-16e0-7224-9775-53fce3c37924.jsonl#evt-01a2679f-d867-7903-aae9-44486c98178a"
+verification:
+  status: passed
+  assurance: agent
+  checks:
+    - id: billing-tests
+      repo_id: repo
+      source: program
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a2679e-16e0-7224-9775-53fce3c37924.jsonl#evt-01a267a6-06b9-7878-95d7-504be00ab416"
+    - id: independent-review
+      repo_id: repo
+      source: agent
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a2679e-16e0-7224-9775-53fce3c37924.jsonl#evt-01a267a6-05b6-7aba-8709-7c0b439f382d"
+    - id: no-console
+      repo_id: repo
+      source: program
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a2679e-16e0-7224-9775-53fce3c37924.jsonl#evt-01a267a6-06f4-750f-afff-2064dc578f2c"
+    - id: lint
+      repo_id: repo
+      source: program
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a2679e-16e0-7224-9775-53fce3c37924.jsonl#evt-01a267a6-07b3-77c8-a839-530b41cfdd77"
+    - id: billing-syntax
+      repo_id: repo
+      source: program
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a2679e-16e0-7224-9775-53fce3c37924.jsonl#evt-01a267a6-082b-7f83-821e-cf9635a8b2bf"
+policy:
+  - rule: billing
+    repo_id: repo
+    trigger: planned
+    checks:
+      - id: billing-tests
+        passed: true
+      - id: no-console
+        passed: true
+    approval: true
+    sdd: true
+    review: independent
+    status: met
+    evidence_ref: "runs/run-01a2679e-16e0-7224-9775-53fce3c37924.jsonl#evt-01a2679e-16f2-7e10-b285-778f303989d3"

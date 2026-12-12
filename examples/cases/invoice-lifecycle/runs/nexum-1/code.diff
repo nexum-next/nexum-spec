@@ -1,0 +1,158 @@
+diff --git a/src/billing/lifecycle.mjs b/src/billing/lifecycle.mjs
+new file mode 100644
+index 0000000..8df12d6
+--- /dev/null
++++ b/src/billing/lifecycle.mjs
+@@ -0,0 +1,42 @@
++import { invoiceTotal } from './invoice.mjs';
++
++export function createInvoice(lines) {
++  const totalCents = invoiceTotal(lines);
++  if (!Number.isSafeInteger(totalCents)) {
++    throw new Error('Invoice total must be a safe integer number of cents');
++  }
++  return { lines, totalCents, status: 'draft', payments: [] };
++}
++
++export function issue(invoice) {
++  if (invoice.status !== 'draft') {
++    throw new Error(`Cannot issue an invoice in ${invoice.status} status`);
++  }
++  return { ...invoice, status: 'issued' };
++}
++
++export function recordPayment(invoice, paymentId, amountCents) {
++  const isRetry = invoice.status === 'paid'
++    && invoice.payments.some((payment) => payment.paymentId === paymentId);
++  if (invoice.status !== 'issued' && !isRetry) {
++    throw new Error(`Cannot record payment in ${invoice.status} status`);
++  }
++  if (amountCents !== invoice.totalCents) {
++    throw new Error('Payment amount must equal the invoice total');
++  }
++  if (isRetry) {
++    return invoice;
++  }
++  return {
++    ...invoice,
++    status: 'paid',
++    payments: [...invoice.payments, { paymentId, amountCents }],
++  };
++}
++
++export function voidInvoice(invoice) {
++  if (invoice.status !== 'issued') {
++    throw new Error(`Cannot void an invoice in ${invoice.status} status`);
++  }
++  return { ...invoice, status: 'void' };
++}
+diff --git a/test/billing-lifecycle.test.mjs b/test/billing-lifecycle.test.mjs
+new file mode 100644
+index 0000000..1c3bbbc
+--- /dev/null
++++ b/test/billing-lifecycle.test.mjs
+@@ -0,0 +1,104 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++
++const lines = [
++  { qty: 2, unitCents: 125 },
++  { qty: 3, unitCents: 40 },
++];
++const totalCents = 370;
++
++test('AC-01 creates a draft with the line total and an empty payment history', async () => {
++  const { createInvoice } = await import('../src/billing/lifecycle.mjs');
++  const invoice = createInvoice(lines);
++
++  assert.deepEqual(invoice, { lines, totalCents, status: 'draft', payments: [] });
++});
++
++test('AC-01 rejects a total outside the safe integer range', async () => {
++  const { createInvoice } = await import('../src/billing/lifecycle.mjs');
++
++  assert.throws(() => createInvoice([{ qty: 2, unitCents: Number.MAX_SAFE_INTEGER }]), /total/i);
++});
++
++test('AC-01 regression preserves the existing invoiceTotal(lines) calculation', () => {
++  assert.equal(invoiceTotal(lines), totalCents);
++});
++
++test('AC-02 issues a draft and preserves the other invoice fields', async () => {
++  const { createInvoice, issue } = await import('../src/billing/lifecycle.mjs');
++  const draft = Object.freeze({ ...createInvoice(lines), reference: 'invoice-1' });
++
++  assert.deepEqual(issue(draft), { ...draft, status: 'issued' });
++});
++
++test('AC-03 records a full payment without modifying the issued invoice', async () => {
++  const { createInvoice, issue, recordPayment } = await import('../src/billing/lifecycle.mjs');
++  const issued = Object.freeze(issue(createInvoice(lines)));
++  Object.freeze(issued.payments);
++
++  assert.deepEqual(recordPayment(issued, 'payment-1', totalCents), {
++    ...issued,
++    status: 'paid',
++    payments: [{ paymentId: 'payment-1', amountCents: totalCents }],
++  });
++});
++
++test('AC-03 rejects invalid amounts and lets the correct amount be retried', async () => {
++  const { createInvoice, issue, recordPayment } = await import('../src/billing/lifecycle.mjs');
++  const issued = Object.freeze(issue(createInvoice(lines)));
++  Object.freeze(issued.payments);
++
++  for (const amount of [totalCents - 1, totalCents + 1, String(totalCents)]) {
++    assert.throws(() => recordPayment(issued, 'payment-1', amount), /amount/i);
++  }
++  assert.deepEqual(issued.payments, []);
++  assert.equal(recordPayment(issued, 'payment-1', totalCents).status, 'paid');
++});
++
++test('AC-03 accepts an exact payment of zero cents on a zero-total invoice', async () => {
++  const { createInvoice, issue, recordPayment } = await import('../src/billing/lifecycle.mjs');
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 0 }]));
++
++  assert.equal(recordPayment(issued, 'payment-1', 0).status, 'paid');
++});
++
++test('AC-04 keeps one payment on retry and rejects a conflicting amount', async () => {
++  const { createInvoice, issue, recordPayment } = await import('../src/billing/lifecycle.mjs');
++  const issued = issue(createInvoice(lines));
++  const paid = Object.freeze(recordPayment(issued, 'payment-1', totalCents));
++  Object.freeze(paid.payments);
++  const expected = [{ paymentId: 'payment-1', amountCents: totalCents }];
++
++  assert.deepEqual(recordPayment(paid, 'payment-1', totalCents), { ...paid, payments: expected });
++  assert.throws(() => recordPayment(paid, 'payment-1', totalCents + 1), /amount/i);
++  assert.deepEqual(paid.payments, expected);
++});
++
++test('AC-05 voids an issued invoice and preserves the other invoice fields', async () => {
++  const { createInvoice, issue, voidInvoice } = await import('../src/billing/lifecycle.mjs');
++  const issued = Object.freeze(issue({ ...createInvoice(lines), reference: 'invoice-1' }));
++
++  assert.deepEqual(voidInvoice(issued), { ...issued, status: 'void' });
++});
++
++test('AC-06 rejects every other transition without modifying its input', async () => {
++  const { createInvoice, issue, recordPayment, voidInvoice } = await import('../src/billing/lifecycle.mjs');
++  const draft = Object.freeze(createInvoice(lines));
++  const issued = Object.freeze(issue(draft));
++  const paid = Object.freeze(recordPayment(issued, 'payment-1', totalCents));
++  const voided = Object.freeze(voidInvoice(issued));
++
++  for (const invoice of [issued, paid, voided]) {
++    assert.throws(() => issue(invoice), new RegExp(`issue.*${invoice.status}`));
++  }
++  for (const invoice of [draft, paid, voided]) {
++    Object.freeze(invoice.payments);
++    assert.throws(() => voidInvoice(invoice), new RegExp(`void.*${invoice.status}`));
++    assert.throws(
++      () => recordPayment(invoice, 'payment-2', totalCents),
++      new RegExp(`record payment.*${invoice.status}`),
++    );
++  }
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: totalCents }]);
++});
