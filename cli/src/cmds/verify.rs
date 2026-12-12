@@ -227,8 +227,9 @@ pub fn verify(req: &Request) -> Result<Out> {
         let mut shown = Obj::new().with("id", cid.as_str()).with("repo_id", rid.as_str());
         if let Some(pr) = probe_def {
             let root = root.clone().unwrap();
+            let base = base_commit(&task, &rid);
             let started = Instant::now();
-            let (passed, out_text) = assets::run_probe(pr, &root)?;
+            let (passed, out_text) = assets::run_probe(pr, &root, base.as_deref())?;
             let duration = started.elapsed().as_millis() as i64;
             let result = if passed { "passed" } else { "failed" };
             let out_bytes = out_text.as_bytes();

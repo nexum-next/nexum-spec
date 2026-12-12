@@ -1,6 +1,6 @@
 ---
 name: spec
-description: Provide enterprise Context (locked team invariants and skills) and deterministic Eval (checks, probes, tamper-evident delivery evidence) for any SDD or native workflow.
+description: Provide enterprise Context (locked team invariants, risk-tiered SDD suggestion, and skills) and deterministic Eval (diff-scoped probes, checks, tamper-evident delivery evidence) for any SDD or native workflow.
 ---
 
 # Nexum Context & Eval
@@ -11,9 +11,13 @@ Do **not** read `docs/protocol.md` or `contracts/`, and do **not** alter your SD
 
 1. **Before starting — load Context:**
    `<plugin>/bin/nexum context --paths <expected files> --query "<brief task summary>"`
-   Read the **Invariants** it prints (and any referenced Skill if relevant). Then follow your SDD normally.
+   Read the **Invariants** and **Method (suggested)** it prints (and any referenced Skill if relevant):
+   - If `Method (suggested)` is `lite` (standard/low-risk change), read and follow the printed Lite guide for a fast single-turn delivery — do not escalate into multi-turn brainstorming or subagent orchestration unless the user explicitly asked for it.
+   - If a high-risk policy requires `superpowers` or a team SDD, follow that SDD natively without altering its format.
 2. **Before handover — run Eval:**
-   `<plugin>/bin/nexum eval` (if an independent review ran, add `--review passed|failed --note "<brief verdict>"`)
+   `<plugin>/bin/nexum eval`
+   - If an independent review ran, pass `--review passed|failed --note "<brief verdict>"`.
+   - If the user explicitly approved the design in conversation, pass `--approved-by <name>` (recorded as informational; Hub enforces formal sign-off).
    Core runs required checks and portable probes, binds evidence to the code tree, and writes `.harness/tasks/<id>/output.yaml`.
 
 ## Review guardrail

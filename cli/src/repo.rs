@@ -22,12 +22,20 @@ fn observe_cache() -> &'static Mutex<HashMap<String, RepoState>> {
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Clear cached repo observations and content trees (call after running external commands that may modify files).
+fn fingerprint_cache() -> &'static Mutex<HashMap<String, Value>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Value>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Clear cached repo observations, fingerprints, and content trees (call after running external commands that may modify files).
 pub fn clear_tree_cache() {
     if let Ok(mut g) = tree_cache().lock() {
         g.clear();
     }
     if let Ok(mut g) = observe_cache().lock() {
+        g.clear();
+    }
+    if let Ok(mut g) = fingerprint_cache().lock() {
         g.clear();
     }
 }
@@ -224,8 +232,13 @@ pub fn candidate_ignoring(root: &str, ignore: &[String]) -> Result<Value> {
     Ok(c)
 }
 
-/// `{ head, dirty, worktree_digest }` without the content tree (cheaper; for dirty checks).
+/// `{ head, dirty, worktree_digest }` without the content tree (cheaper; cached per process).
 fn fingerprint(root: &str) -> Result<Value> {
+    if let Ok(g) = fingerprint_cache().lock() {
+        if let Some(cached) = g.get(root) {
+            return Ok(cached.clone());
+        }
+    }
     let ex = exclude();
     let h = head(root)?;
     let diff = if h.is_some() { git_buffer(root, &["diff", "--binary", "HEAD", "--", ".", &ex])? } else { Vec::new() };
@@ -241,7 +254,11 @@ fn fingerprint(root: &str) -> Result<Value> {
         }
     }
     let dirty = !diff.is_empty() || !staged.is_empty() || !files.is_empty();
-    Ok(Value::Obj(Obj::new().with("head", Value::from(h)).with("dirty", dirty).with("worktree_digest", sha256(&buf))))
+    let val = Value::Obj(Obj::new().with("head", Value::from(h)).with("dirty", dirty).with("worktree_digest", sha256(&buf)));
+    if let Ok(mut g) = fingerprint_cache().lock() {
+        g.insert(root.to_string(), val.clone());
+    }
+    Ok(val)
 }
 
 pub fn observe(path: &str) -> Result<Option<RepoState>> {

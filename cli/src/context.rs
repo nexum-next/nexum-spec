@@ -91,11 +91,15 @@ pub fn execute_raw(home: &str, paths: &[String], query: Option<&str>, diff: bool
     let mut rule_filter: Vec<String> = Vec::new();
     let mut skill_filter: Vec<String> = Vec::new();
     let mut eval_checks: Vec<String> = Vec::new();
+    let mut sdd_reqs: Vec<Vec<String>> = Vec::new();
     let mut needs_review = false;
     let mut matched_rule_ids: Vec<String> = Vec::new();
     for m in &matches {
         matched_rule_ids.push(m.get("rule").js_string());
         let req = m.get("require");
+        if let Some(sdds) = req.get("sdd").as_arr().filter(|a| !a.is_empty()) {
+            sdd_reqs.push(sdds.iter().map(|x| x.js_string()).collect());
+        }
         for r in req.get("rules").as_arr().cloned().unwrap_or_default() {
             let s = r.js_string();
             if !rule_filter.contains(&s) {
@@ -192,6 +196,44 @@ pub fn execute_raw(home: &str, paths: &[String], query: Option<&str>, diff: bool
         eval_items.push(Value::Obj(Obj::new().with("id", cid.as_str()).with("how", kind).with("waived", waived)));
     }
 
+    // Risk-tiered SDD method suggestion (low-risk -> Lite; high-risk policy -> required SDD).
+    let suggested_method: Value = {
+        let pick_required = if !sdd_reqs.is_empty() {
+            let common: Vec<String> = sdd_reqs[0]
+                .iter()
+                .filter(|cand| sdd_reqs[1..].iter().all(|other| other.contains(cand)))
+                .cloned()
+                .collect();
+            common.into_iter().next().or_else(|| sdd_reqs[0].first().cloned())
+        } else {
+            None
+        };
+        if let Some(name) = pick_required {
+            let local_sdd = crate::util::join(&[tree, "sdd", &name, "SKILL.md"]);
+            let path = if crate::util::exists(&local_sdd) { Some(local_sdd) } else { None };
+            let source = if path.is_some() { "engineering" } else { "third_party" };
+            Value::Obj(
+                Obj::new()
+                    .with("name", name.as_str())
+                    .with("tier", "high-risk")
+                    .with("source", source)
+                    .with("path", Value::from(path))
+                    .with("reason", format!("matched policy ({}) expects SDD `{name}`", matched_rule_ids.join(", "))),
+            )
+        } else {
+            let lite_path = crate::util::join(&[tree, "sdd", "lite", "SKILL.md"]);
+            let path = if crate::util::exists(&lite_path) { Some(lite_path) } else { None };
+            Value::Obj(
+                Obj::new()
+                    .with("name", "lite")
+                    .with("tier", "standard")
+                    .with("source", if path.is_some() { "engineering" } else { "builtin" })
+                    .with("path", Value::from(path))
+                    .with("reason", "no high-risk SDD required — use Lite (single-turn half-page spec + TDD, no plan file or subagent overhead)"),
+            )
+        }
+    };
+
     // Render concise human/agent text (zero workflow control instructions).
     let eng_label = match loaded.engineering.get("source").as_str() {
         Some("config") => {
@@ -204,6 +246,16 @@ pub fn execute_raw(home: &str, paths: &[String], query: Option<&str>, diff: bool
     let mut lines: Vec<String> = Vec::new();
     let pol_label = if matched_rule_ids.is_empty() { "none".to_string() } else { matched_rule_ids.join(", ") };
     lines.push(format!("Nexum Context (assets: {eng_label}, policy: {pol_label})"));
+    {
+        let m_name = suggested_method.get("name").js_string();
+        let m_tier = suggested_method.get("tier").js_string();
+        let m_reason = suggested_method.get("reason").js_string();
+        lines.push(String::new());
+        lines.push(format!("Method (suggested): {m_name} [{m_tier}] — {m_reason}"));
+        if let Some(p) = suggested_method.get("path").as_str() {
+            lines.push(format!("  - Guide: {p}"));
+        }
+    }
     if !inv_groups.is_empty() {
         lines.push(String::new());
         lines.push("Invariants (must hold):".into());
@@ -253,6 +305,7 @@ pub fn execute_raw(home: &str, paths: &[String], query: Option<&str>, diff: bool
         .with("repo_id", repo_id)
         .with("paths", Value::from(target_paths))
         .with("matched_policies", Value::Arr(matches))
+        .with("suggested_method", suggested_method)
         .with("invariants", Value::Arr(inv_json))
         .with("skills", Value::Arr(skill_json))
         .with("eval", Value::Arr(eval_items))

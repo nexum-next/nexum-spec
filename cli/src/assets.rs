@@ -547,7 +547,7 @@ fn validate_probes(v: &Value) -> Result<()> {
     for (i, k) in list.iter().enumerate() {
         let ko = k.as_obj().ok_or_else(|| Error::InvalidTask(format!("policy.yaml: probes[{i}] must be a mapping")))?;
         for key in ko.keys() {
-            if !["id", "description", "type", "pattern", "paths", "repositories", "covers"].contains(&key.as_str()) {
+            if !["id", "description", "type", "scope", "pattern", "paths", "repositories", "covers"].contains(&key.as_str()) {
                 return Err(Error::InvalidTask(format!("policy.yaml: probes[{i}]: unknown field {key:?}")));
             }
         }
@@ -563,6 +563,13 @@ fn validate_probes(v: &Value) -> Result<()> {
         let ty = k.get("type").as_str().unwrap_or("");
         if !["regex_forbid", "regex_require"].contains(&ty) {
             return Err(Error::InvalidTask(format!("policy.yaml: probes[{i}].type must be regex_forbid or regex_require")));
+        }
+        if let Some(sc) = k.get("scope").as_str() {
+            if !["changed_lines", "changed_files", "all_files"].contains(&sc) {
+                return Err(Error::InvalidTask(format!("policy.yaml: probes[{i}].scope must be changed_lines, changed_files or all_files")));
+            }
+        } else if !k.get("scope").is_nullish() {
+            return Err(Error::InvalidTask(format!("policy.yaml: probes[{i}].scope must be a string")));
         }
         let pat = k.get("pattern").as_str().filter(|s| !s.is_empty()).ok_or_else(|| Error::InvalidTask(format!("policy.yaml: probes[{i}].pattern is required")))?;
         if let Err(e) = regex::Regex::new(pat) {
@@ -587,45 +594,175 @@ pub fn registered_probe(policy: &Value, id: &str, repo_id: &str, remote: Option<
     check_applies(&entry, repo_id, remote).then_some(entry)
 }
 
+/// Extract added/modified `(rel_path, 1-based line_no, line_text)` from unified `git diff -U0`.
+fn parse_diff_added_lines(diff: &str) -> Vec<(String, usize, String)> {
+    let mut out = Vec::new();
+    let mut current_file: Option<String> = None;
+    let mut cur_line: usize = 0;
+    for line in diff.lines() {
+        if let Some(rest) = line.strip_prefix("+++ b/") {
+            current_file = Some(rest.to_string());
+            continue;
+        }
+        if line.starts_with("+++ /dev/null") {
+            current_file = None;
+            continue;
+        }
+        if line.starts_with("@@ ") {
+            if let Some(plus_idx) = line.find(" +") {
+                let after = &line[plus_idx + 2..];
+                let num_str: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+                cur_line = num_str.parse::<usize>().unwrap_or(1);
+            }
+            continue;
+        }
+        if let Some(added) = line.strip_prefix('+') {
+            if !line.starts_with("+++") {
+                if let Some(f) = &current_file {
+                    out.push((f.clone(), cur_line, added.to_string()));
+                }
+                cur_line = cur_line.saturating_add(1);
+            }
+        }
+    }
+    out
+}
+
 /// Run a portable probe (`regex_forbid` or `regex_require`) natively across repository files.
-pub fn run_probe(probe: &Value, root: &str) -> Result<(bool, String)> {
+/// Supports `scope`: `changed_lines` (default for `regex_forbid` — zero legacy-debt false positives),
+/// `changed_files` (default for `regex_require`), or `all_files`.
+pub fn run_probe(probe: &Value, root: &str, base: Option<&str>) -> Result<(bool, String)> {
     let ty = probe.get("type").js_string();
     let pat = probe.get("pattern").js_string();
     let re = regex::Regex::new(&pat).map_err(|e| Error::InvalidTask(format!("probe regex error: {e}")))?;
     let globs: Vec<String> = probe.get("paths").as_arr().map(|a| a.iter().map(|x| x.js_string()).collect()).unwrap_or_default();
-    // Collect tracked + non-ignored untracked files via git ls-files.
-    let out = crate::util::git_out(root, &["ls-files", "--cached", "--others", "--exclude-standard", "-z"])?;
-    let mut files: Vec<String> = out
-        .split('\0')
-        .filter(|s| !s.is_empty() && !s.starts_with(".harness/"))
-        .filter(|f| globs.iter().any(|g| glob_match(g, f)))
-        .map(String::from)
-        .collect();
-    files.sort();
-    files.dedup();
+    let scope = probe
+        .get("scope")
+        .as_str()
+        .unwrap_or(if ty == "regex_forbid" { "changed_lines" } else { "changed_files" });
+
     let mut hits: Vec<String> = Vec::new();
-    for rel in &files {
-        let abs = join(&[root, rel]);
-        let Ok(text) = read_text(&abs) else { continue };
-        for (idx, line) in text.lines().enumerate() {
-            if re.is_match(line) {
-                hits.push(format!("{rel}:{}: {}", idx + 1, line.trim()));
+    let mut scanned_files = 0usize;
+    let mut scanned_lines = 0usize;
+
+    match scope {
+        "changed_lines" => {
+            let changed = crate::repo::changed_files(root, base)?;
+            let matching_changed: Vec<String> = changed
+                .into_iter()
+                .filter(|f| !f.starts_with(".harness/") && globs.iter().any(|g| glob_match(g, f)))
+                .collect();
+            let untracked_raw = crate::util::git_out(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+            let untracked_set: std::collections::HashSet<String> = untracked_raw
+                .split('\0')
+                .filter(|s| !s.is_empty() && !s.starts_with(".harness/"))
+                .map(String::from)
+                .collect();
+
+            // 1. Scan all lines of untracked matching files (brand-new files)
+            let mut tracked_changed: Vec<String> = Vec::new();
+            for rel in &matching_changed {
+                scanned_files += 1;
+                if untracked_set.contains(rel) {
+                    let abs = join(&[root, rel]);
+                    let Ok(text) = read_text(&abs) else { continue };
+                    for (idx, line) in text.lines().enumerate() {
+                        scanned_lines += 1;
+                        if re.is_match(line) {
+                            hits.push(format!("{rel}:{}: {}", idx + 1, line.trim()));
+                        }
+                    }
+                } else {
+                    tracked_changed.push(rel.clone());
+                }
+            }
+            // 2. Scan only added/modified lines of tracked changed files via `git diff -U0`
+            if !tracked_changed.is_empty() {
+                let mut diff_args: Vec<String> = vec!["diff".into(), "-U0".into(), "--no-color".into()];
+                let valid_base = match base {
+                    Some(b) if crate::util::git(root, &["cat-file", "-e", &format!("{b}^{{commit}}")], true)?.is_some() => Some(b.to_string()),
+                    _ => crate::repo::head(root)?,
+                };
+                if let Some(ref b) = valid_base {
+                    diff_args.push(b.clone());
+                } else {
+                    diff_args.push("--cached".into());
+                }
+                diff_args.push("--".into());
+                for f in &tracked_changed {
+                    diff_args.push(f.clone());
+                }
+                let refs: Vec<&str> = diff_args.iter().map(String::as_str).collect();
+                let diff_text = crate::util::git(root, &refs, true)?.unwrap_or_default();
+                for (rel, line_no, line_text) in parse_diff_added_lines(&diff_text) {
+                    if globs.iter().any(|g| glob_match(g, &rel)) {
+                        scanned_lines += 1;
+                        if re.is_match(&line_text) {
+                            hits.push(format!("{rel}:{line_no}: {}", line_text.trim()));
+                        }
+                    }
+                }
+            }
+        }
+        "changed_files" => {
+            let mut files: Vec<String> = crate::repo::changed_files(root, base)?
+                .into_iter()
+                .filter(|f| !f.starts_with(".harness/") && globs.iter().any(|g| glob_match(g, f)))
+                .collect();
+            files.sort();
+            files.dedup();
+            scanned_files = files.len();
+            for rel in &files {
+                let abs = join(&[root, rel]);
+                let Ok(text) = read_text(&abs) else { continue };
+                for (idx, line) in text.lines().enumerate() {
+                    scanned_lines += 1;
+                    if re.is_match(line) {
+                        hits.push(format!("{rel}:{}: {}", idx + 1, line.trim()));
+                    }
+                }
+            }
+        }
+        _ => {
+            // "all_files": tracked + non-ignored untracked files via git ls-files.
+            let out = crate::util::git_out(root, &["ls-files", "--cached", "--others", "--exclude-standard", "-z"])?;
+            let mut files: Vec<String> = out
+                .split('\0')
+                .filter(|s| !s.is_empty() && !s.starts_with(".harness/"))
+                .filter(|f| globs.iter().any(|g| glob_match(g, f)))
+                .map(String::from)
+                .collect();
+            files.sort();
+            files.dedup();
+            scanned_files = files.len();
+            for rel in &files {
+                let abs = join(&[root, rel]);
+                let Ok(text) = read_text(&abs) else { continue };
+                for (idx, line) in text.lines().enumerate() {
+                    scanned_lines += 1;
+                    if re.is_match(line) {
+                        hits.push(format!("{rel}:{}: {}", idx + 1, line.trim()));
+                    }
+                }
             }
         }
     }
+
     match ty.as_str() {
         "regex_forbid" => {
             if hits.is_empty() {
-                Ok((true, format!("0 forbidden matches across {} file(s)", files.len())))
+                Ok((true, format!("0 forbidden matches ({scope}: {scanned_lines} line(s) across {scanned_files} file(s))")))
             } else {
                 Ok((false, hits.into_iter().take(20).collect::<Vec<_>>().join("\n")))
             }
         }
         "regex_require" => {
-            if !hits.is_empty() {
-                Ok((true, format!("{} required match(es) across {} file(s)", hits.len(), files.len())))
+            if scanned_files == 0 && scope != "all_files" {
+                Ok((true, format!("0 matching changed files ({scope})")))
+            } else if !hits.is_empty() {
+                Ok((true, format!("{} required match(es) ({scope}: {scanned_files} file(s))", hits.len())))
             } else {
-                Ok((false, format!("required pattern `{pat}` not found in {} matching file(s)", files.len())))
+                Ok((false, format!("required pattern `{pat}` not found ({scope}: {scanned_files} matching file(s))")))
             }
         }
         other => Err(Error::InvalidTask(format!("unknown probe type {other:?}"))),

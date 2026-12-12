@@ -1,23 +1,29 @@
-# Structured Policy — DRAFT format for review (docs/policy.md in nexum-spec).
-# The plugin turns matches into hints; Nexum Coding Harness enforces them.
+# Structured Policy (protocol v1, docs/policy.md in nexum-spec).
+# The plugin turns matches into Context + Eval hints (D3); Nexum Coding Harness enforces them.
 kind: nexum.policy
 version: 1
-# Check registry: what a check id runs, from the repository root. `verify` with only the id runs
-# this command; Harness re-runs it in protected CI. Commands are project-specific: register yours,
-# for example:
-# checks:
-#   - id: duplicate-callback
-#     command: node --test --test-name-pattern "duplicate"
-#     repositories: ["*backend*"]
-#     covers: [payments]
+# Portable probes run natively by Core across macOS/Linux/Windows (no shell or Node required).
+# Default scope for regex_forbid is `changed_lines` so legacy repos adopt with zero debt noise.
+probes:
+  - id: no-console
+    description: Forbid debug console.log in newly added or modified source lines
+    type: regex_forbid
+    scope: changed_lines
+    pattern: "console\\.log\\("
+    paths: ["src/**"]
+    covers: [baseline, payments]
 rules:
   - id: payments
     description: Money movement
     when:
       paths: ["**/payments/**", "**/billing/**", "**/*payment*"]
+      keywords: ["payment", "billing", "invoice", "refund", "支付", "账单", "退款", "充值"]
     require:
       approval: before_code
       sdd: [superpowers]
-      checks: [duplicate-callback, payment-review]
+      checks: [duplicate-callback, payment-review, no-console]
+      rules: [payment]
+      skills: [payment-review]
+      tree_ignore: ["docs/superpowers/plans/**", ".harness/specs/**"]
       review: independent
     reason: A duplicate provider callback must never book money twice.
