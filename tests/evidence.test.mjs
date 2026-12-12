@@ -186,7 +186,7 @@ test('an output.yaml written by an earlier Core is reported as an older format, 
 test('check compares the evidence with the code as it is now, even after finalize', () => {
   const root = tmpdir();
   const backend = makeRepo(path.join(root, 'backend'), { files: BACKEND_FILES, remote: 'git@github.com:example/backend.git' });
-  const p = ok(backend, 'prepare', { requirement: { title: 'callback' }, sdd: { source: 'builtin', name: 'strict', selected_by: 'agent' }, planned_paths: [{ path: 'src/payments/callback.js' }] });
+  const p = ok(backend, 'prepare', { requirement: { title: 'callback' }, sdd: { source: 'third_party', name: 'superpowers', entry: 'superpowers:brainstorming', selected_by: 'agent' }, planned_paths: [{ path: 'src/payments/callback.js' }] });
   write(backend, 'src/payments/callback.js', FIXED_CALLBACK);
   ok(backend, 'verify', { task_id: p.task_id, checks: [{ id: 'duplicate-callback', repo_id: 'backend', command: 'sh test/duplicate.sh' }] });
   ok(backend, 'finalize', { task_id: p.task_id });

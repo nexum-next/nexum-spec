@@ -1,0 +1,27 @@
+kind: nexum.task
+version: 1
+task_id: 01a267c2-c8bc-7c57-8b02-60b02a721f66
+created_at: 2026-12-12T00:59:08.421Z
+requirement:
+  title: "账单生命周期"
+  external_id: null
+  summary: null
+home_repo: repo
+repositories:
+  - id: repo
+    remote: null
+    path: .
+    base_commit: 3442c92bd5e0d6f94e5381ff7a11f45be9270a34
+    branch: main
+engineering:
+  source: config
+  repository: <team-engineering>
+  ref: v1
+  commit: f8fa05faa3638b8444d71f93cc24c6aaaaa3373c
+sdd:
+  source: third_party
+  name: superpowers
+  entry: superpowers:brainstorming
+  version: 7.0.2
+  selected_by: agent
+  reason: "采用团队 billing Policy 指定的 SDD"

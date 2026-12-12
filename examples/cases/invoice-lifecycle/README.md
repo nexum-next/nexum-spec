@@ -1,5 +1,7 @@
 # 案例：账单生命周期与幂等付款（0.2.0 重跑）
 
+> 后续：根据本案例，nexum-spec 去掉了官方 Strict SDD，高风险改动改用 Superpowers，并要求任何 SDD 的 spec 都逐条覆盖团队规则。第 2 轮见 [invoice-lifecycle-superpowers](../invoice-lifecycle-superpowers/)。
+
 这是原 Case 02（0.1.0，各跑 1 次）的 0.2.0 重跑。两组用同一模型、同一需求、同一基线和同一套团队规范，各跑 3 次。
 
 | 组 | 做法 |

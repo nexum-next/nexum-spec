@@ -133,7 +133,7 @@ test('setup validates the source and writes only on request; discover lists task
   const dry = ok(app, 'setup', { engineering: { repository: '../eng', ref: 'v1.0.0' } });
   assert.equal(dry.written, false);
   assert.ok(!fs.existsSync(path.join(app, '.harness/config.yaml')));
-  assert.deepEqual(dry.resolved.sdd.sort(), ['lite', 'strict']);
+  assert.deepEqual(dry.resolved.sdd.sort(), ['lite']);
   assert.equal(nexum(app, 'setup', { engineering: { repository: '../eng', ref: 'v9' } }).error.code, 'not_found');
   assert.equal(nexum(app, 'setup', { engineering: { repository: '../missing' } }).code, 1);
   const w = ok(app, 'setup', { engineering: { repository: '../eng', ref: 'v1.0.0' }, write: true });

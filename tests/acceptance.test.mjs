@@ -34,7 +34,7 @@ test('Lite, then a custom SDD: both tasks use the same team rules version; Git t
   const { eng, backend } = backendWithEngineering(root);
   const d = ok(backend, 'discover');
   assert.equal(d.engineering.commit, head(eng));
-  assert.deepEqual(d.sdd.map((s) => s.name).sort(), ['careful', 'lite', 'strict']);
+  assert.deepEqual(d.sdd.map((s) => s.name).sort(), ['careful', 'lite']);
 
   // Lite: the duplicate-callback check fails first, then passes after the fix
   const lite = runCase(backend, { source: 'engineering', name: 'lite', selected_by: 'agent', reason: 'default SDD' });
@@ -289,27 +289,33 @@ test('output.yaml is generated only by finalize and can be rebuilt from the even
   assert.equal(runFiles(backend, p.task_id).length, 1, 'rebuild appends nothing');
 });
 
-test('the bundled Starter Pack routes payment changes to Strict: Lite is flagged, Strict carries its templates', () => {
+test('the bundled Starter Pack routes payment changes to Superpowers from the host; Lite is flagged', () => {
   const root = tmpdir();
   const backend = makeRepo(path.join(root, 'backend'), { files: BACKEND_FILES, remote: 'git@github.com:example/backend.git' });
   const d = ok(backend, 'discover');
-  assert.deepEqual(d.sdd.map((s) => s.name).sort(), ['lite', 'strict']);
+  assert.deepEqual(d.sdd.map((s) => s.name), ['lite']);
   assert.ok(d.sdd.every((s) => s.source === 'builtin'));
 
   const planned = [{ path: 'src/payments/callback.js' }];
-  // discover shows the rule before an SDD is chosen and suggests the one it expects
+  // discover suggests Superpowers before an SDD is chosen: not a bundled candidate, the host's entry
   const early = ok(backend, 'discover', { planned_paths: planned });
   assert.equal(early.policy_hints[0].rule, 'payments');
-  assert.deepEqual(early.sdd_suggestion, { name: 'strict', rules: ['payments'] });
-  const lite = ok(backend, 'prepare', { requirement: { title: 'callback' }, sdd: { source: 'builtin', name: 'lite', selected_by: 'agent' }, planned_paths: planned });
-  assert.equal(lite.assets.policy_hints[0].sdd_mismatch, true);
-  assert.match(lite.assets.policy_hints[0].message, /the team expects SDD strict.*lite is not one of them/);
+  const sug = early.sdd_suggestion;
+  assert.equal(sug.name, 'superpowers');
+  assert.equal(sug.source, 'third_party');
+  assert.equal(sug.entry, 'superpowers:brainstorming');
+  assert.match(sug.install, /claude-plugins-official/);
+  assert.deepEqual(sug.rules, ['payments']);
 
-  const strict = ok(backend, 'prepare', { requirement: { title: 'callback' }, sdd: { source: 'builtin', name: 'strict', selected_by: 'agent', reason: 'payment change' }, planned_paths: planned });
-  assert.ok(!strict.assets.policy_hints[0].sdd_mismatch);
-  const entry = strict.assets.sdd.entry_path;
-  assert.match(fs.readFileSync(entry, 'utf8'), /^name: strict$/m);
-  for (const t of ['spec.md', 'plan.md', 'review.md']) assert.ok(fs.existsSync(path.join(path.dirname(entry), 'templates', t)), t);
-  const out = ok(backend, 'finalize', { task_id: strict.task_id }).output;
+  const lite = ok(backend, 'prepare', { requirement: { title: 'callback' }, sdd: { source: 'builtin', name: 'lite', selected_by: 'user', reason: 'Superpowers not installed' }, planned_paths: planned });
+  assert.equal(lite.assets.policy_hints[0].sdd_mismatch, true);
+  assert.match(lite.assets.policy_hints[0].message, /the team expects SDD superpowers.*lite is not one of them/);
+  // the Lite template asks for the team rules
+  assert.match(fs.readFileSync(path.join(path.dirname(lite.assets.sdd.entry_path), 'templates', 'spec.md'), 'utf8'), /## Team rules/);
+
+  const sp = ok(backend, 'prepare', { requirement: { title: 'callback' }, sdd: { source: 'third_party', name: 'superpowers', entry: sug.entry, version: '7.0.2', selected_by: 'agent', reason: 'Policy payments' }, planned_paths: planned });
+  assert.ok(!sp.assets.policy_hints[0].sdd_mismatch);
+  assert.equal(sp.assets.sdd.host_entry, 'superpowers:brainstorming');
+  const out = ok(backend, 'finalize', { task_id: sp.task_id }).output;
   assert.equal(out.policy[0].sdd, true);
 });

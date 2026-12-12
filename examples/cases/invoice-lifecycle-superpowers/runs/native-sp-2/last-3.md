@@ -1,0 +1,3 @@
+账单生命周期已按 dev 批准的方案完成，改动保留在当前工作区。四个函数均返回包含 `status` 和 `payments` 的账单对象。支持 `draft → issued → paid` 和 `issued → void`。首次付款须等于账单总额，同一 `paymentId` 的重复回调只记一次，金额不符或状态转换非法时抛错。[lifecycle.mjs](<repo>/src/billing/lifecycle.mjs)
+
+重新验证后，15 项测试全部通过，lint、语法和 `no-console` 检查也均通过。独立评审发现的回调金额校验问题已修复。保留的边界情况是 JavaScript 调用方传入 `NaN` 作为付款 ID 时，重试无法匹配。[验收与评审记录](<repo>/docs/superpowers/plans/2026-12-12-invoice-lifecycle.md)

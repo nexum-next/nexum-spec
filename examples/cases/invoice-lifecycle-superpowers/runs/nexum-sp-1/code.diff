@@ -1,0 +1,315 @@
+diff --git a/docs/superpowers/plans/2026-12-12-billing-lifecycle.md b/docs/superpowers/plans/2026-12-12-billing-lifecycle.md
+new file mode 100644
+index 0000000..9276193
+--- /dev/null
++++ b/docs/superpowers/plans/2026-12-12-billing-lifecycle.md
+@@ -0,0 +1,39 @@
++# 账单生命周期 Implementation Plan
++
++> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
++
++**目标**　新增可创建、签发、一次付清及作废的账单对象。
++
++**架构**　以普通对象表示账单。四个函数负责校验状态与金额，沿用 `invoiceTotal(lines)` 计算总额。
++
++**技术栈**　Node.js ESM、`node:test`、`node:assert/strict`。
++
++**设计**　[账单生命周期设计](../specs/2026-12-12-billing-lifecycle-design.md)
++
++## 约束
++
++- 新增 `src/billing/lifecycle.mjs` 和 `test/billing-lifecycle.test.mjs`。
++- 账单字段为 `lines`、`totalCents`、`status` 和 `payments`。付款字段为 `paymentId` 和 `amountCents`。
++- 以安全整数分记录金额。合法状态转换返回新对象，已付款回调的合法重试返回当前账单。
++- 测试以验收编号命名，使用 Nexum 记录失败和通过。实现独立评审后，再运行项目和团队的检查。
++
++## 评审重点
++
++- 创建后修改输入数组或明细会影响账单的风险由 AC-01 覆盖。
++- 保存再读取的账单仍能识别重复付款由 AC-03 覆盖。
++- 错误金额被拒绝后仍可以原付款 ID 重试由 AC-04 覆盖。
++- 付款与作废后的终止状态及其他非法转换由 AC-05 覆盖。
++- 不安全的金额与零分付款由 AC-06 覆盖。
++
++## 任务 1　实现并验证账单生命周期
++
++接口为 `createInvoice(lines)`、`issue(invoice)`、`recordPayment(invoice, paymentId, amountCents)` 和 `voidInvoice(invoice)`，统一返回账单对象。合计复用 `src/billing/invoice.mjs` 的 `invoiceTotal(lines)`。
++
++- [x] 编写 AC-01 至 AC-06。用 2 × 125 分加 1 × 50 分验证 300 分的草稿及输入明细复制。签发后付 300 分，检查 `paid` 状态、原账单与唯一付款记录。序列化再读取账单，验证同 ID 的 300 分回调返回该账单、299 分回调抛错。分别用 299 分、301 分与字符串 `'300'` 验证拒绝，随后以同一 ID 成功付款。遍历四种状态的禁止操作并验证作废结果。检查非整数分、不安全的相乘和相加、负总额以及空账单付 0 分。
++- [x] 通过 Nexum 运行 `billing-tests`。账单测试因生命周期尚未实现而失败，已有待办测试通过。
++- [x] 实现模块。创建时复制明细并保存合计。签发和作废只接受规定的状态。首次收款要求签发状态和全额付款。已支付时按记录的 ID 和金额识别重试。
++- [x] 通过 Nexum 再次运行 `billing-tests`。独立评审发现分数数量导致的舍入问题。新增 AC-06 回归测试并修复后，评审者确认通过。
++- [x] 通过 Nexum 运行 `billing-tests`、`no-console`、`npm run lint` 和新模块的语法检查。所有命令退出码为 0。
++- [x] 将实际交付状态记录为 `uncommitted`。
++
++Nexum 收尾报告位于任务目录的 `output.yaml`。
+diff --git a/docs/superpowers/specs/2026-12-12-billing-lifecycle-design.md b/docs/superpowers/specs/2026-12-12-billing-lifecycle-design.md
+new file mode 100644
+index 0000000..57b5859
+--- /dev/null
++++ b/docs/superpowers/specs/2026-12-12-billing-lifecycle-design.md
+@@ -0,0 +1,45 @@
++# 账单生命周期设计
++
++## 范围
++
++在 `src/billing/lifecycle.mjs` 新增四个公开函数，供调用方创建、签发、收款和作废账单。继续使用 `invoiceTotal(lines)` 的现有签名和算法。账单对象包含 `lines`、`totalCents`、`status` 和 `payments`，付款记录形如 `{ paymentId, amountCents }`。本次变更只涉及模块接口和内存中的数据。
++
++## 方案
++
++建议用普通账单对象和四个函数实现。每次有效状态转换返回新账单，调用方用返回对象接续下一步。原地更新会让持有旧账单引用的调用方同时看到状态变化，因此这里采用返回新对象的方式。创建时复制明细并固定账单总额，输入明细之后的改动不会影响本次账单。支付仅按传入账单中的记录去重。
++
++| 操作 | 允许的状态 | 返回结果 |
++| --- | --- | --- |
++| `createInvoice(lines)` | 新建 | `draft`，`payments` 为空数组 |
++| `issue(invoice)` | `draft` | `issued` |
++| `recordPayment(invoice, paymentId, amountCents)` | `issued` 且实付等于总额 | `paid`，添加一条付款记录 |
++| `recordPayment(invoice, paymentId, amountCents)` | `paid` 且 ID 和金额与已记付款一致 | 返回当前账单 |
++| `voidInvoice(invoice)` | `issued` | `void` |
++
++其他状态转换抛错。首次付款金额与总额不等时抛错。重复 ID 带有不同金额时也抛错，付款记录保持原值。新模块要求单价、行小计、账单总额和实付金额为安全整数分，账单总额不得为负。
++
++## 验收标准
++
++| 编号 | 行为 | 自动化证据 |
++| --- | --- | --- |
++| AC-01 | 创建草稿，包含空付款数组和按现有函数计算的总额，明细与创建时的输入一致 | 测试多行总额及原始明细后续改动 |
++| AC-02 | 草稿可签发，签发账单可一次付清，付款数组保存付款 ID 和金额 | 测试完整的 `draft → issued → paid` 流程及输入对象 |
++| AC-03 | 相同 ID 和金额的重复回调只记一次。相同 ID、不同金额的回调抛错 | 测试付款重试与金额冲突 |
++| AC-04 | 少付、多付及类型不符的金额抛错，之后仍能按总额付款 | 测试金额边界和失败后的重试 |
++| AC-05 | 已签发账单可作废。其他状态组合的签发、付款与作废均抛错 | 测试 `issued → void` 和非法转换 |
++| AC-06 | 新模块拒绝非整数分、不安全整数分和负总额，支持零分账单 | 测试整数边界与零分付款 |
++
++## Team rules
++
++| 团队资产 | 要求与证据 |
++| --- | --- |
++| `policy.md`、`policy.yaml` 的 `billing` 规则 | 改代码前批准设计，使用 Superpowers，为 AC-01 至 AC-06 记录先失败后通过的测试，核对 `billing-tests`、`no-console`，由独立评审者对照规则审查。 |
++| `rules/baseline.md` | AC-01 至 AC-06 覆盖新增行为。变更限定在新模块、测试和任务产物。公开接口见「范围」，回退见下节。收尾记录项目的 `npm test` 和 `npm run lint`。机密要求由独立评审核对。 |
++| `rules/billing/money.md` | AC-01、AC-04、AC-06 覆盖整数分合计、付款核对和总额下限。百分比规则为 `Math.round(amountCents * bps / 10000)`，汇总小计后只做一次 half-up 舍入。本次只做整数分合计，百分比、折扣上限和 `INVALID_DISCOUNT` 条款不适用。 |
++| `rules/no-secrets.md` | 模块无需读取机密。独立评审核对代码、测试、设计和证据是否含密钥、口令、私有 URL 或客户数据，测试使用虚构付款 ID。 |
++| `rules/testing/ac-naming.md` | 每条验收标准至少有一个以对应 `AC-xx` 开头的测试。 |
++| `skills/billing-change/SKILL.md` | AC-01 复用现有合计签名，AC-04 和 AC-06 覆盖金额约束。恰好半分、折扣高于小计和未知折扣码用例因本次没有百分比与折扣而不适用。现有函数没有新增参数，省略新参数的兼容性用例不适用。回退范围见下节。 |
++
++## 风险与回滚
++
++仅使用新模块的账单受影响。付款回调应使用调用方持有的最新账单对象。并发回调如由外层服务处理，由该服务负责协调账单更新。回滚时撤销模块与配套测试的代码变更，无须迁移已存数据。
+diff --git a/src/billing/lifecycle.mjs b/src/billing/lifecycle.mjs
+new file mode 100644
+index 0000000..5ca8bed
+--- /dev/null
++++ b/src/billing/lifecycle.mjs
+@@ -0,0 +1,84 @@
++import { invoiceTotal } from './invoice.mjs';
++
++function lineSubtotalCents({ qty, unitCents }) {
++  const quantity = Number(qty);
++  if (!Number.isFinite(quantity) || !Number.isSafeInteger(unitCents)) {
++    throw new RangeError('Invoice lines need a finite quantity and a safe integer unit price in cents');
++  }
++
++  let subtotalCents;
++  if (Number.isInteger(quantity)) {
++    subtotalCents = quantity * unitCents;
++  } else {
++    // Use the decimal quantity to check for fractional cents before rounding can occur.
++    const [coefficient, exponent = '0'] = String(quantity).split('e');
++    const [whole, fraction = ''] = coefficient.split('.');
++    const denominator = 10n ** BigInt(fraction.length - Number(exponent));
++    const numerator = BigInt(whole + fraction) * BigInt(unitCents);
++    if (numerator % denominator !== 0n) {
++      throw new RangeError('Invoice line subtotal must be whole cents');
++    }
++    subtotalCents = Number(numerator / denominator);
++  }
++
++  if (!Number.isSafeInteger(subtotalCents)) {
++    throw new RangeError('Invoice line subtotal must be safe integer cents');
++  }
++  return subtotalCents;
++}
++
++export function createInvoice(lines) {
++  const invoiceLines = lines.map((line) => ({ ...line }));
++  const subtotalLines = invoiceLines.map((line) => ({ qty: 1, unitCents: lineSubtotalCents(line) }));
++  const totalMagnitudeCents = subtotalLines.reduce(
++    (total, { unitCents }) => total + Math.abs(unitCents), 0
++  );
++
++  // Large offsetting lines can exceed the safe range before canceling out.
++  const totalCents = Number.isSafeInteger(totalMagnitudeCents)
++    ? invoiceTotal(subtotalLines)
++    : Number(subtotalLines.reduce((total, { unitCents }) => total + BigInt(unitCents), 0n));
++  if (!Number.isSafeInteger(totalCents) || totalCents < 0) {
++    throw new RangeError('Invoice total must be nonnegative safe integer cents');
++  }
++
++  return { lines: invoiceLines, totalCents, status: 'draft', payments: [] };
++}
++
++export function issue(invoice) {
++  if (invoice.status !== 'draft') {
++    throw new Error(`Cannot issue a ${invoice.status} invoice`);
++  }
++  return { ...invoice, status: 'issued' };
++}
++
++export function recordPayment(invoice, paymentId, amountCents) {
++  const previousPayment = invoice.status === 'paid'
++    ? invoice.payments.find((payment) => payment.paymentId === paymentId)
++    : undefined;
++  if (invoice.status !== 'issued' && !previousPayment) {
++    throw new Error(`Cannot pay a ${invoice.status} invoice`);
++  }
++  if (!Number.isSafeInteger(amountCents) || amountCents !== invoice.totalCents) {
++    throw new RangeError('Payment amount must equal the invoice total in cents');
++  }
++  if (previousPayment) {
++    if (previousPayment.amountCents !== amountCents) {
++      throw new RangeError('Payment amount must match the recorded payment in cents');
++    }
++    return invoice;
++  }
++
++  return {
++    ...invoice,
++    status: 'paid',
++    payments: [...invoice.payments, { paymentId, amountCents }]
++  };
++}
++
++export function voidInvoice(invoice) {
++  if (invoice.status !== 'issued') {
++    throw new Error(`Cannot void a ${invoice.status} invoice`);
++  }
++  return { ...invoice, status: 'void' };
++}
+diff --git a/test/billing-lifecycle.test.mjs b/test/billing-lifecycle.test.mjs
+new file mode 100644
+index 0000000..e4df610
+--- /dev/null
++++ b/test/billing-lifecycle.test.mjs
+@@ -0,0 +1,123 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { createInvoice, issue, recordPayment, voidInvoice } from '../src/billing/lifecycle.mjs';
++
++function draftInvoice() {
++  return createInvoice([{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 50 }]);
++}
++
++test('AC-01 creates a draft with its own invoice lines and a 300-cent total', () => {
++  const lines = [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 50 }];
++  const invoice = createInvoice(lines);
++  lines[0].unitCents = 900;
++  lines.pop();
++
++  assert.deepEqual(invoice, {
++    lines: [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 50 }],
++    totalCents: 300,
++    status: 'draft',
++    payments: []
++  });
++});
++
++test('AC-02 issues a draft and records one full payment', () => {
++  const draft = draftInvoice();
++  const issued = issue(draft);
++  const paid = recordPayment(issued, 'payment-1', 300);
++
++  assert.equal(draft.status, 'draft');
++  assert.equal(issued.status, 'issued');
++  assert.deepEqual(issued.payments, []);
++  assert.deepEqual(paid, {
++    ...issued,
++    status: 'paid',
++    payments: [{ paymentId: 'payment-1', amountCents: 300 }]
++  });
++});
++
++test('AC-03 returns the paid invoice on an exact retry and rejects a conflicting amount', () => {
++  const paid = recordPayment(issue(draftInvoice()), 'payment-1', 300);
++  const restored = JSON.parse(JSON.stringify(paid));
++
++  assert.equal(recordPayment(restored, 'payment-1', 300), restored);
++  assert.throws(() => recordPayment(restored, 'payment-1', 299));
++  assert.deepEqual(restored.payments, [{ paymentId: 'payment-1', amountCents: 300 }]);
++});
++
++test('AC-04 rejects underpayment, overpayment and a string amount before accepting the full amount', () => {
++  const issued = issue(draftInvoice());
++
++  for (const amount of [299, 301, '300']) {
++    assert.throws(() => recordPayment(issued, 'payment-1', amount));
++    assert.equal(issued.status, 'issued');
++    assert.deepEqual(issued.payments, []);
++  }
++
++  assert.equal(recordPayment(issued, 'payment-1', 300).status, 'paid');
++});
++
++test('AC-05 voids issued invoices and rejects transitions outside the lifecycle', () => {
++  const draft = draftInvoice();
++  const issued = issue(draft);
++  const paid = recordPayment(issued, 'payment-1', 300);
++  const voided = voidInvoice(issued);
++
++  assert.deepEqual(voided, { ...issued, status: 'void', payments: [] });
++  assert.equal(issued.status, 'issued');
++
++  for (const invoice of [issued, paid, voided]) {
++    assert.throws(() => issue(invoice), `cannot issue a ${invoice.status} invoice`);
++  }
++  for (const invoice of [draft, paid, voided]) {
++    assert.throws(() => recordPayment(invoice, 'new-payment', 300), `cannot pay a ${invoice.status} invoice`);
++    assert.throws(() => voidInvoice(invoice), `cannot void a ${invoice.status} invoice`);
++  }
++});
++
++test('AC-06 rejects amounts outside the supported integer cents range', () => {
++  const maxCents = Number.MAX_SAFE_INTEGER;
++  const invalidLines = [
++    [{ qty: 2, unitCents: 0.5 }],
++    [{ qty: 0.5, unitCents: 1 }],
++    [{ qty: 2, unitCents: maxCents }],
++    [{ qty: 1, unitCents: maxCents }, { qty: 1, unitCents: 1 }],
++    [{ qty: 1, unitCents: -1 }]
++  ];
++
++  for (const lines of invalidLines) {
++    assert.throws(() => createInvoice(lines));
++  }
++});
++
++test('AC-06 rejects a large half-cent subtotal even if Number rounds it to integer cents', () => {
++  assert.throws(() => createInvoice([{ qty: 1.5, unitCents: 3_002_399_751_580_331 }]));
++});
++
++test('AC-06 accepts fractional quantities whose exact subtotals are whole cents', () => {
++  const invoice = createInvoice([
++    { qty: 0.29, unitCents: 100 },
++    { qty: 1.25e-7, unitCents: 8_000_000 }
++  ]);
++
++  assert.equal(invoice.totalCents, 30);
++});
++
++test('AC-06 preserves the exact total when large line amounts cancel out', () => {
++  const maxCents = Number.MAX_SAFE_INTEGER;
++  const invoice = createInvoice([
++    { qty: 1, unitCents: maxCents },
++    { qty: 1, unitCents: 2 },
++    { qty: 1, unitCents: -maxCents }
++  ]);
++
++  assert.equal(invoice.totalCents, 2);
++  assert.equal(recordPayment(issue(invoice), 'payment-1', 2).status, 'paid');
++});
++
++test('AC-06 accepts an exact zero-cent payment for a zero-cent invoice', () => {
++  const issued = issue(createInvoice([]));
++  const paid = recordPayment(issued, 'payment-1', 0);
++
++  assert.equal(paid.status, 'paid');
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 0 }]);
++});

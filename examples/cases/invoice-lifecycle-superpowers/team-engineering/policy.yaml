@@ -1,0 +1,20 @@
+kind: nexum.policy
+version: 1
+checks:
+  - id: billing-tests
+    command: npm test
+    covers: [billing]
+  - id: no-console
+    command: "! grep -rn 'console.log' src"
+    covers: [billing]
+rules:
+  - id: billing
+    description: Billing moves money
+    when:
+      paths: ["src/billing/**"]
+    require:
+      approval: before_code
+      sdd: [superpowers]
+      checks: [billing-tests, no-console]
+      review: independent
+    reason: Billing code moves money; approve the design before changing it.

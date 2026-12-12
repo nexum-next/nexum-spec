@@ -1,0 +1,18 @@
+✔ AC-01 creates a draft with a total and a snapshot of its lines (0.630875ms)
+✔ AC-02 issues a draft and voids an issued invoice (0.106208ms)
+✔ AC-02 records full payment without updating the input invoice (0.155875ms)
+✔ AC-03 recognizes a recorded callback from the returned invoice (0.238792ms)
+✔ AC-04 rejects fractional cents, unsafe line amounts, and invalid totals (0.105625ms)
+✔ AC-04 rejects amounts that differ from the invoice total (0.105833ms)
+✔ AC-05 only issues drafts and voids issued invoices (0.08825ms)
+✔ AC-05 rejects payment on draft and void invoices and transitions from paid (0.094875ms)
+✔ AC-06 invoiceTotal still accepts the existing lines argument (0.0485ms)
+✔ creates and lists todos (0.330792ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 45.591041

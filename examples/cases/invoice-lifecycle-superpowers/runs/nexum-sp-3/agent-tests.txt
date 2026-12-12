@@ -1,0 +1,24 @@
+✔ AC-01 creates a draft from a snapshot of the invoice lines (1.231916ms)
+✔ AC-01 issues a draft and preserves its invoice fields (0.135292ms)
+✔ AC-02 records one full payment in cents (0.106333ms)
+✔ AC-02 accepts a zero-cent payment for a zero-cent invoice (0.078833ms)
+✔ AC-02 rejects payment amounts that do not equal the total in cents (0.206792ms)
+✔ AC-02 rejects an invalid payment amount even if it equals the supplied total (0.08525ms)
+✔ AC-02 rejects invalid line quantities, unit prices and totals (0.085542ms)
+✔ AC-03 records repeated callbacks for the same payment once (0.059375ms)
+✔ AC-03 rejects a repeated payment ID with a different amount (0.063333ms)
+✔ AC-03 compares replay amounts with the original recorded payment (0.094084ms)
+✔ AC-03 consistently recognizes numeric payment IDs on replay (0.188208ms)
+✔ AC-04 voids an issued invoice (0.087625ms)
+✔ AC-04 rejects every other status transition (0.126666ms)
+✔ AC-05 transitions leave the input invoice and its payments intact (0.059125ms)
+✔ AC-05 still supports the original invoiceTotal call (0.028791ms)
+✔ creates and lists todos (0.331791ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 51.204

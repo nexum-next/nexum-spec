@@ -12,9 +12,10 @@ Core is `<plugin>/bin/nexum` (`bin\nexum.cmd` on native Windows). The plugin roo
 ## Run a task
 
 1. **Discover.** Call `discover` with the relevant open repositories and `planned_paths`: the files you expect to change. A single repository is its own home. For multiple repositories, ask the user to confirm the home and pass every participating checkout to Core. Ask the user to open any missing directory. Legacy Harness tasks are read-only.
-2. **Start or resume.** Keep an open Run across turns of the same conversation, including after asking for approval. In a new session, use `resume` for an existing task. Otherwise `prepare` with the requirement title, repository scope, the selected SDD, and `planned_paths`: the files you expect to change, so rules that need a decision before code changes show up in time. Choose the SDD before `prepare`: when `discover` returns `policy_hints`, show them to the user; if its `sdd_suggestion` names an SDD, use it unless the user decides otherwise (when its `name` is null, ask the user). Otherwise default to the Lite entry returned by `discover`; deliberate alternatives may be team SDDs or an installed host entry such as Superpowers. Record who chose it and why. Give a third-party version only when the host can show it.
+2. **Start or resume.** Keep an open Run across turns of the same conversation, including after asking for approval. In a new session, use `resume` for an existing task. Otherwise `prepare` with the requirement title, repository scope, the selected SDD, and `planned_paths`: the files you expect to change, so rules that need a decision before code changes show up in time. Choose the SDD before `prepare`: when `discover` returns `policy_hints`, show them to the user; if its `sdd_suggestion` names an SDD, use it unless the user decides otherwise (when its `name` is null, ask the user). A suggestion with `source: third_party` (Superpowers) runs from the host's own installation: if the host does not list its entry, stop, tell the user the Policy expects it and how to install it (`install`), and wait; if they decline, continue with Lite (the task then records an SDD the rule does not accept). Otherwise default to the Lite entry returned by `discover`; deliberate alternatives are team SDDs or Superpowers. Record who chose it and why. Give a third-party version only when the host can show it.
 3. **Read the assets.** Open the returned baseline, Policy, relevant rules and Skills, and the selected SDD. Show every Policy hint to the user, including hints that later Core calls return (`policy_hints`, "new Policy match" warnings) once the change reaches other paths. When a hint asks for an approval or another SDD, say so and let the user decide before code changes, whichever SDD is running; then follow the SDD's decision points. Keep requirements and credentials out of task metadata; use an optional summary only with consent.
-4. **Follow the SDD and record evidence.** Use these Core calls at the point the event happens, including re-registering changed artifacts.
+4. **Cover the team rules, whatever the SDD.** The spec (Lite's `spec.md`, Superpowers' design doc) has a **Team rules** section: every rule file that applies to the change and every Skill a matched Policy names, and for each requirement in them the AC that proves it or why it does not apply. Show this section with the spec when you ask for a decision. Reviews compare the code with these rules' text, not only with the spec: give reviewers the rule files.
+5. **Follow the SDD and record evidence.** Use these Core calls at the point the event happens, including re-registering changed artifacts.
 
    | Event | Core call |
    |---|---|
@@ -24,9 +25,25 @@ Core is `<plugin>/bin/nexum` (`bin\nexum.cmd` on native Windows). The plugin roo
    | A commit or PR status is observed | `record delivery.updated` with the actual repository and status |
 
    Keep program, CI, manual and agent evidence distinct. A conversation decision is informational. The selected SDD owns when to pause, and Harness owns formal gates.
-5. **Hand over.** At completion, failure or abandonment, run `finalize` to produce `output.yaml`. Report each acceptance criterion with its evidence, what the verification rests on (`verification.assurance`), Policy obligations still open (`policy` in the output), outstanding checks, and delivery per repository. Shared task data belongs in the home repository's PR.
+6. **Hand over.** At completion, failure or abandonment, run `finalize` to produce `output.yaml`. Report each acceptance criterion with its evidence, what the verification rests on (`verification.assurance`), Policy obligations still open (`policy` in the output), outstanding checks, and delivery per repository. Shared task data belongs in the home repository's PR.
 
 On `confirmation_required`, show the recorded and current engineering sources or commits and ask whether to keep or update before retrying. For late multi-repo delivery, `resume` with `reason: "backfill"`, record the observed delivery, and finalize in the home repository. Pass additional checkout `paths` when needed.
+
+## With Superpowers
+
+Superpowers keeps its own flow and files; do not rewrite it. Map its steps to Core calls:
+
+| Superpowers step | Nexum |
+|---|---|
+| Workspace | Code and task data stay in one checkout. Decide before `prepare`: if the user wants an isolated worktree, create it first and run the whole task from it; otherwise tell Superpowers to work in the current checkout. |
+| `brainstorming` design doc (`docs/superpowers/specs/…`) | It is the spec: include the Team rules section, `register` it, and record the user's approval of it as `approval.recorded` (the decision before code). |
+| `writing-plans` plan (`docs/superpowers/plans/…`) | `register` it. Changes to the design after the approval need a new decision. |
+| Test-first steps | `verify` the failing run and the passing run through Core (registered check ids, or the test command), at least per plan task. |
+| Task and final reviews | Give reviewers the rule files too. Record the final review as check `independent-review`, an `agent` result naming the reviewer subagent. |
+| `verification-before-completion` | `verify` the Policy's required checks on the final code. |
+| `finishing-a-development-branch` | The user picks merge, PR or keep; `record delivery.updated` with what happened. |
+
+Superpowers commits as it goes; evidence follows the content, not the commits.
 
 ## Ground rules
 
