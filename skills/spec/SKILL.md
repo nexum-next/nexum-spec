@@ -28,5 +28,6 @@ When an independent review runs, scope it strictly to the diff, acceptance crite
 
 - Never edit acceptance criteria or tests to make a check pass.
 - Report program results separately from agent impressions; never edit `.harness/tasks/` by hand.
+- `.harness/` files (`.harness/specs/*.md` and `.harness/tasks/`) are delivery metadata, not business code — always keep them in the home repository even when the user restricts code-change paths; never run `nexum eval` in a throwaway copy or delete `.harness/`.
 - Committing and opening PRs stay with the user unless requested.
 - Explicit setup, 0.1.0 conversion, or multi-repo task orchestration use `docs/protocol.md`.

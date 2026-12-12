@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 — Unreleased
+## 0.2.0 — 2026-12-12
 
 The Starter Kit: a new task model built on decisions D1–D8 of the technical design
 (`docs/design/starter-kit-technical-design.html`). Not compatible with 0.1.0 task files; use
@@ -45,15 +45,20 @@ The Starter Kit: a new task model built on decisions D1–D8 of the technical de
   rules and the SDD they ask for (`sdd_suggestion`; for `superpowers`, the host entry and how to
   install it), so the agent picks the method before `prepare` instead of switching on `resume`.
 - **Context & Eval architecture (SDD-first, zero dual-controller)**: `nexum context` (stateless
-  L0 hard-invariant injection with token budget and keyword+path routing), `nexum eval` (portable
-  `probes:` + central/repo-mapped checks + scoped code tree via `tree_ignore` + `--strict` CI
-  mode), `nexum summary --markdown` (PR Delivery Evidence Card), `nexum assets lint`, and
-  `nexum policy explain`. `.harness/config.yaml` adds optional `checks:` (repository-local command
-  mappings for abstract team check ids) and time-bounded `waivers:`. `check` now fails closed on
-  missing code tree snapshots (`verification.unverified_tree`) and enforces `require.review:
-  independent` (`policy.review_missing`). Ships ready-to-use templates for GitHub Actions PR
-  evidence cards (`templates/github-actions/nexum-eval.yml`) and Claude Code lifecycle Hooks
-  (`templates/hooks/claude-code-hooks.json`).
+  L0 hard-invariant injection with CJK-aware token budget, keyword+path routing, and risk-tiered
+  `Method (suggested)` routing between builtin `lite` and policy-required SDDs), `nexum eval`
+  (diff-scoped portable `probes:` defaulting to `scope: changed_lines` for `regex_forbid` with zero
+  legacy-debt false positives, central/repo-mapped checks, auto-registration of `.harness/specs/*.md`,
+  informational `--approved-by`, scoped code tree via `tree_ignore`, and `--strict` CI mode),
+  `nexum summary --markdown` (PR Delivery Evidence Card), native zero-Node `nexum hook`
+  (`session-start | pre-tool-use | stop` with per-session rule deduplication), `nexum assets lint`,
+  and `nexum policy explain`. `.harness/config.yaml` adds optional `checks:` (always executed on
+  standard Lite tasks alongside explicit `covers: [baseline]` probes) and time-bounded `waivers:`.
+  `check` fails closed on missing code tree snapshots (`verification.unverified_tree`) and enforces
+  `require.review: independent` (`policy.review_missing`). Ships ready-to-use templates for GitHub
+  Actions PR evidence cards (`templates/github-actions/nexum-eval.yml`) and zero-Node Claude Code
+  lifecycle Hooks (`templates/hooks/claude-code-hooks.json`), plus Round 4 Context+Eval benchmark
+  data (`examples/cases/invoice-lifecycle-context-eval/`).
 - Agent verbs: `nexum task start | decide | verify | done | resume` with short options and a few
   lines of text, on top of the same commands and events. Core finds the task, registers changed
   artifacts (including Superpowers' design docs and plans), auto-selects host-installed Superpowers

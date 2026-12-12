@@ -21,7 +21,7 @@ Write a concise spec to `.harness/specs/<YYYY-MM-DD>-<short-slug>.md` (create th
 - **Applicable Invariants**: bullet the invariants from `nexum context` that apply.
 - **Steps**: 1–3 crisp implementation steps.
 
-Half a page is enough. Do **not** create a separate plan document.
+Half a page is enough. Do **not** create a separate plan document. Keep `.harness/specs/` and `.harness/tasks/` in the home repository as delivery metadata even when the user restricts business-code file scope.
 
 ## 3. TDD implement
 
