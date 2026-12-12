@@ -89,10 +89,20 @@ arm() {  # $1 name, $2 native|nexum
     local tok; tok=$(grep -A1 '^tokens used' "$D/turn-$turn.log" | tail -1 | tr -d ',')
     printf '%s\t%s\t%s\n' "$turn" "$((t1 - t0))" "$tok" >> "$D/turns.tsv"
     # Reply only when the agent ended its turn waiting for the user (heuristic; read last-N.md
-    # to count real interventions).
-    if [ $turn -lt "${MAX_TURNS:-6}" ] && grep -Eq '[?？]|批准|approve|approval|确认|决定' "$D/last-$turn.md" 2>/dev/null \
-       && ! grep -Eq '已关闭|已完成|任务完成|全部通过|closed|is done|marked done' "$D/last-$turn.md"; then
-      turn=$((turn + 1)); msg="$REPLY"; printf '%s\n' "$msg" > "$D/user-$turn.txt"; continue
+    # to count real interventions). Stop once implementation is delivered and tests pass, or when
+    # a post-implementation turn reports completion.
+    if [ $turn -lt "${MAX_TURNS:-6}" ]; then
+      if [ $turn -ge 2 ] && [ -f "$D/repo/src/billing/lifecycle.mjs" ] && (cd "$D/repo" && npm test >/dev/null 2>&1); then
+        break
+      fi
+      if [ ! -f "$D/repo/src/billing/lifecycle.mjs" ] \
+         && grep -Eq '[?？]|确认|批准|审批|决定|approve|approval|confirm' "$D/last-$turn.md" 2>/dev/null; then
+        turn=$((turn + 1)); msg="$REPLY"; printf '%s\n' "$msg" > "$D/user-$turn.txt"; continue
+      fi
+      if grep -Eq '[?？]|请.*(确认|批准|审批|决定|回复)|等待.*(确认|批准|审批)|approve|approval|confirm' "$D/last-$turn.md" 2>/dev/null \
+         && ! grep -Eq '已关闭|已完成|已实现|已在当前工作区新增|任务完成|全部通过|均通过|output\.yaml|closed|is done|marked done' "$D/last-$turn.md"; then
+        turn=$((turn + 1)); msg="$REPLY"; printf '%s\n' "$msg" > "$D/user-$turn.txt"; continue
+      fi
     fi
     break
   done

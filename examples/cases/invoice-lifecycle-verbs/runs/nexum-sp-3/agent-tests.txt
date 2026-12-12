@@ -1,0 +1,21 @@
+✔ AC-01 creates a draft with the sum of its lines and no payments (0.66425ms)
+✔ AC-01 rejects invalid cent amounts before creating an invoice (0.548333ms)
+✔ AC-01 detects fractional cents hidden by floating-point rounding (0.064ms)
+✔ AC-01 totals the same line values it validates and stores (0.064583ms)
+✔ AC-02 issues a draft and voids an issued invoice with immutable updates (0.301375ms)
+✔ AC-03 records exactly one full payment on an issued invoice (0.097042ms)
+✔ AC-03 rejects incorrect amounts and accepts a subsequent correct payment (0.1795ms)
+✔ AC-03 accepts zero cents when the invoice total is zero (0.044333ms)
+✔ AC-04 replays an identical callback once and rejects a conflicting amount (0.068417ms)
+✔ AC-04 deduplicates numeric IDs using the same equality as map keys (0.19075ms)
+✔ AC-05 rejects every disallowed transition (0.117834ms)
+✔ AC-06 keeps invoiceTotal compatible with existing callers (0.03725ms)
+✔ creates and lists todos (0.329625ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 42.302959

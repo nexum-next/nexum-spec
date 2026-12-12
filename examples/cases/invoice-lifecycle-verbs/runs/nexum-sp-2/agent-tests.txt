@@ -1,0 +1,19 @@
+✔ AC-01 creates a draft with the total and a snapshot of its lines (0.694167ms)
+✔ AC-01 rejects invalid unit prices, line amounts and totals (0.23575ms)
+✔ AC-01 validates fractional quantities near the safe-integer limit (0.520417ms)
+✔ AC-02 issues a draft and voids an issued invoice (0.112667ms)
+✔ AC-03 records a full payment in an updated snapshot (0.085083ms)
+✔ AC-03 rejects mismatched amounts and allows a corrected retry (0.110125ms)
+✔ AC-03 accepts a zero-cent payment for an empty invoice (0.056208ms)
+✔ AC-04 returns the current invoice on an identical payment replay (0.056625ms)
+✔ AC-04 rejects a replay with a different amount (0.064125ms)
+✔ AC-05 rejects each illegal lifecycle transition without changing the invoice (0.232709ms)
+✔ creates and lists todos (0.331834ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 45.735

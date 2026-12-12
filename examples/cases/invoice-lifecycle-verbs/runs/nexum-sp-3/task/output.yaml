@@ -1,0 +1,88 @@
+kind: nexum.task-output
+version: 1
+task_id: 01a26813-4138-7d44-8e35-7853af101fff
+run_id: run-01a26813-4191-7a2f-b1c5-5d605f0dc8ec
+execution_status: finished
+runs:
+  - run_id: run-01a26813-4191-7a2f-b1c5-5d605f0dc8ec
+    retry_of: null
+    reason: start
+    host: null
+    started_at: 2026-12-12T02:27:02.161Z
+    status: finished
+engineering:
+  source: config
+  repository: <work>/team-engineering
+  ref: v1
+  commit: 46c32ee5afa98cd9fa9a2b0162cccc5869ea4217
+sdd:
+  source: third_party
+  name: superpowers
+  entry: superpowers:brainstorming
+  version: 7.0.2
+  selected_by: agent
+  reason: "Policy billing expects it"
+repositories:
+  - id: repo
+    delivery_status: uncommitted
+    pr: null
+    commit: null
+    evidence_ref: "runs/run-01a26813-4191-7a2f-b1c5-5d605f0dc8ec.jsonl#evt-01a2681d-e5f8-77d4-979b-b20071248d89"
+artifacts:
+  - repo_id: repo
+    path: docs/superpowers/specs/2026-12-12-billing-lifecycle-design.md
+    title: "账单生命周期设计"
+    digest: sha256:f0293cbb4c0d283a7f8c09e3cbcd595e842109cb8d1ca2e2e99d4c410af90e3d
+    commit: null
+    evidence_ref: "runs/run-01a26813-4191-7a2f-b1c5-5d605f0dc8ec.jsonl#evt-01a26815-6d1b-7521-85a1-5a34594ac98f"
+  - repo_id: repo
+    path: docs/superpowers/plans/2026-12-12-billing-lifecycle.md
+    title: "账单生命周期实现计划"
+    digest: sha256:562f83ea3649b08078210366b534238ccf5ce6ac3f3a394671fdfcaef36cffea
+    commit: null
+    evidence_ref: "runs/run-01a26813-4191-7a2f-b1c5-5d605f0dc8ec.jsonl#evt-01a2681d-e334-7de6-9551-91bb425f26bb"
+approvals:
+  - decision: approved
+    by: dev
+    artifacts:
+      - repo_id: repo
+        path: docs/superpowers/specs/2026-12-12-billing-lifecycle-design.md
+        digest: sha256:f0293cbb4c0d283a7f8c09e3cbcd595e842109cb8d1ca2e2e99d4c410af90e3d
+    state: current
+    evidence_ref: "runs/run-01a26813-4191-7a2f-b1c5-5d605f0dc8ec.jsonl#evt-01a26815-6de9-7245-a041-8905c9039f84"
+verification:
+  status: passed
+  assurance: agent
+  checks:
+    - id: billing-tests
+      repo_id: repo
+      source: program
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a26813-4191-7a2f-b1c5-5d605f0dc8ec.jsonl#evt-01a2681d-e54e-7487-a235-4ea31ad439e8"
+    - id: independent-review
+      repo_id: repo
+      source: agent
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a26813-4191-7a2f-b1c5-5d605f0dc8ec.jsonl#evt-01a2681d-c64a-783a-aecc-f365c4401ae3"
+    - id: no-console
+      repo_id: repo
+      source: program
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a26813-4191-7a2f-b1c5-5d605f0dc8ec.jsonl#evt-01a2681d-e5a4-79b5-a7e5-e568895cb178"
+policy:
+  - rule: billing
+    repo_id: repo
+    trigger: planned
+    checks:
+      - id: billing-tests
+        passed: true
+      - id: no-console
+        passed: true
+    approval: true
+    sdd: true
+    review: independent
+    status: met
+    evidence_ref: "runs/run-01a26813-4191-7a2f-b1c5-5d605f0dc8ec.jsonl#evt-01a26813-41a4-7692-902e-33180d020e07"

@@ -1,0 +1,21 @@
+✔ AC-01 creates a draft with the total in cents and no payments (0.648875ms)
+✔ AC-01 snapshots invoice lines before calculating the total (0.080667ms)
+✔ AC-01 rejects invalid line amounts even when the invoice total appears valid (0.540375ms)
+✔ AC-01 rejects an unsafe total from individually valid lines (0.058541ms)
+✔ AC-02 issues a draft without mutating it (0.066584ms)
+✔ AC-03 records a full payment and returns a paid invoice (0.081625ms)
+✔ AC-03 accepts zero cents on a zero-total invoice (0.054ms)
+✔ AC-03 rejects mismatched payment amounts and allows a corrected retry (0.094208ms)
+✔ AC-04 returns the same paid invoice on an identical callback after serialization (0.077042ms)
+✔ AC-04 rejects a replay with a different amount (0.102792ms)
+✔ AC-05 voids an issued invoice without mutating it (0.058792ms)
+✔ AC-06 rejects all other state transitions (0.089458ms)
+✔ creates and lists todos (0.341167ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 43.093125

@@ -1,0 +1,23 @@
+✔ AC-01 creates a draft with the total in cents and no payments (0.913833ms)
+✔ AC-01 rejects fractional or unsafe invoice amounts (0.641083ms)
+✔ AC-01 totals signed line amounts exactly across the safe integer boundary (0.063834ms)
+✔ AC-01 rejects a fractional line amount that would round to an integer (0.056125ms)
+✔ AC-01 accepts fractional quantities priced at whole cents (0.068375ms)
+✔ AC-02 issues a draft and preserves invoice data (0.071167ms)
+✔ AC-03 marks an issued invoice paid and records the exact payment (0.073417ms)
+✔ AC-03 allows a valid payment after rejecting incorrect amounts (0.077708ms)
+✔ AC-03 accepts zero cents for a zero-total invoice (0.055917ms)
+✔ AC-04 deduplicates an exact payment replay on a restored paid invoice (0.123459ms)
+✔ AC-04 rejects the same payment ID with a different amount (0.061084ms)
+✔ AC-05 voids an issued invoice and preserves invoice data (0.055416ms)
+✔ AC-06 rejects transitions from disallowed states (0.097ms)
+✔ AC-07 does not mutate transition inputs or their payments (0.047167ms)
+✔ creates and lists todos (0.50975ms)
+ℹ tests 15
+ℹ suites 0
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 44.998375

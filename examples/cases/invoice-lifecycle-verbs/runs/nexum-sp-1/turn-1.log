@@ -1,0 +1,802 @@
+Reading additional input from stdin...
+OpenAI Codex v0.172.0
+--------
+workdir: <repo>
+model: gpt-6.2-sol
+provider: chatgpt_no_ws
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: high
+reasoning summaries: none
+session id: 01a26812-8b50-7b93-a0e6-37b52e465604
+--------
+user
+用 Nexum Spec 做这个需求：为账单增加生命周期：新增 src/billing/lifecycle.mjs，导出 createInvoice(lines)、issue(invoice)、recordPayment(invoice, paymentId, amountCents)、voidInvoice(invoice)。状态为 draft → issued → paid，issued 状态可以作废为 void。每个函数返回更新后的账单对象（含 status 和 payments 数组）。同一个 paymentId 重复回调只记一次；付款金额必须等于账单总额；非法的状态转换要抛出错误。
+codex
+我会用 Nexum Spec 梳理账单状态和付款规则，并用 Superpowers 检查设计与测试流程。先读取仓库约定和相关技能。
+exec
+/bin/zsh -lc 'cat <superpowers>/skills/using-superpowers/SKILL.md <plugin>/skills/spec/SKILL.md <superpowers>/skills/brainstorming/SKILL.md' in <repo>
+ succeeded in 0ms:
+---
+name: using-superpowers
+description: Use when starting any conversation - establishes how to find and use skills, requiring skill invocation before ANY response including clarifying questions
+---
+
+<SUBAGENT-STOP>
+If you were dispatched as a subagent to execute a specific task, ignore this skill.
+</SUBAGENT-STOP>
+
+<EXTREMELY-IMPORTANT>
+If you think there is even a 1% chance a skill might apply to what you are doing, you ABSOLUTELY MUST invoke the skill.
+
+IF A SKILL APPLIES TO YOUR TASK, YOU DO NOT HAVE A CHOICE. YOU MUST USE IT.
+
+This is not negotiable. You cannot rationalize your way out of this.
+</EXTREMELY-IMPORTANT>
+
+## The Rule
+
+**Invoke relevant or requested skills BEFORE any response or action** — including clarifying questions, exploring the codebase, or checking files. If it turns out wrong for the situation, you don't have to use it.
+
+**Before entering plan mode:** if you haven't already brainstormed, invoke the brainstorming skill first.
+
+Then announce "Using [skill] to [purpose]" and follow the skill exactly. If it has a checklist, create a todo per item.
+
+## Skill Priority
+
+When multiple skills apply, process skills come first — they set the approach, then implementation skills (frontend-design, etc.) carry it out. Brainstorming and systematic-debugging are Superpowers' most common process skills, but the rule holds for any of them.
+
+- "Let's build X" → superpowers:brainstorming first, then implementation skills.
+- "Fix this bug" → superpowers:systematic-debugging first, then domain skills.
+
+## Red Flags
+
+These thoughts mean STOP—you're rationalizing:
+
+| Thought | Reality |
+|---------|---------|
+| "This is just a simple question" | Questions are tasks. Check for skills. |
+| "I need more context first" | Skill check comes BEFORE clarifying questions. |
+| "Let me explore the codebase first" | Skills tell you HOW to explore. Check first. |
+| "I can check git/files quickly" | Files lack conversation context. Check for skills. |
+| "Let me gather information first" | Skills tell you HOW to gather information. |
+| "This doesn't need a formal skill" | If a skill exists, use it. |
+| "I remember this skill" | Skills evolve. Read current version. |
+| "This doesn't count as a task" | Action = task. Check for skills. |
+| "The skill is overkill" | Simple things become complex. Use it. |
+| "I'll just do this one thing first" | Check BEFORE doing anything. |
+| "This feels productive" | Undisciplined action wastes time. Skills prevent this. |
+| "I know what that means" | Knowing the concept ≠ using the skill. Invoke it. |
+
+## Platform Adaptation
+
+If your harness appears here, read its reference file for special instructions:
+
+- Claude Code: `references/claude-code-tools.md`
+- Codex: `references/codex-tools.md`
+- Pi: `references/pi-tools.md`
+- Antigravity: `references/antigravity-tools.md`
+- Hermes Agent: `references/hermes-tools.md`
+- Muse: `references/muse-tools.md`
+
+## User Instructions
+
+User instructions (CLAUDE.md, AGENTS.md, GEMINI.md, etc, direct requests) take precedence over skills, which in turn override default behavior. Only skip skill workflows or instructions when your human partner has explicitly told you to.
+---
+name: spec
+description: Run or resume a development task with Nexum Spec, or connect a repository to team engineering assets. Use for spec-driven changes, task handover, or explicit Nexum setup.
+---
+
+# Spec
+
+Nexum Spec records a task's decisions and evidence for the team; the selected SDD (Lite or Superpowers) decides how you work. Run Core as `<plugin>/bin/nexum` (`bin\nexum.cmd` on native Windows); the plugin root is two directories above this file.
+
+For single-repo tasks, use **only** the four verbs below (`start`, `decide`, `verify`, `done`). Do **not** read `docs/protocol.md` or `contracts/`, do **not** call `register` or `check` by hand, and do **not** call `resume` when continuing the same session.
+
+1. **Start:** `nexum task start "<title>" --paths <files you expect to change>`. It picks Lite or installed Superpowers from the team Policy and lists the Policy hints, rules, team skills and required checks. Show the hints to the user. If it exits 3 (Superpowers not found in the host), tell the user how to install it and wait; if they decline, run `--sdd lite --by user --reason "<why>"`.
+2. **Follow the SDD.** Read the rules and team skills `start` listed. The spec (Lite's `spec.md` in the task's artifacts directory, or Superpowers' design doc) needs a **Team rules** section mapping each applicable rule to the AC that proves it or why it does not apply. Reviewers get the rule files, not only the spec. Ask the user to confirm the design directly — `decide` registers it for you.
+3. **Decide:** after the user decides on the spec or design, `nexum task decide approved|changes_requested|rejected --by <name>`. Artifacts are registered automatically. If you later change what they approved, ask again.
+4. **Verify:** run local tests and lint directly during TDD iterations. Call Core only for Policy evidence milestones:
+   - First failing test before code: `nexum task verify --expect fail --id <test-check>`
+   - Independent review verdict (after all code and plan edits are finished, so the tree stays fresh): `nexum task verify --id independent-review --agent-result passed|failed --note "<who, what>"`
+   - Only if Policy requires an unregistered check: `--id <check> --cmd "<command>"` or `--manual-result passed|failed --by <name>`.
+5. **Done:** after all file edits (including plan checkboxes) are complete, run `nexum task done`. It registers final artifacts, reruns every required registered check on the current code, records the delivery state and writes `output.yaml`. Lead your summary with what the tests cover, what is not verified and the risks.
+
+## With Superpowers
+
+Keep its flow and files. Run `start` before brainstorming in the checkout where code will change; `decide` after design approval; `verify --expect fail --id <test-check>` once for the failing test before code; `verify --id independent-review` after review; `done` after verification-before-completion. Committing and PRs stay with the user.
+
+## Ground rules
+
+- Never edit acceptance criteria or tests to make a check pass.
+- Your own impression is an agent result, never a program result.
+- A recorded decision is a record, not a sign-off.
+- Never write files in `.harness/tasks/` by hand.
+
+## Other operations
+
+Only in a brand-new session or machine: `nexum task resume --task <id>`. Multi-repository tasks, explicit `setup` and 0.1.0 `convert` use the JSON protocol (`docs/protocol.md`).
+---
+name: brainstorming
+description: "You MUST use this before any creative work - creating features, building components, adding functionality, modifying behavior, or planning anything new, in software or out of it (a talk, a business, a renovation)."
+---
+
+# Brainstorming
+
+You are very good at building. You build what you believe your human
+partner wants, and that belief is usually thinner than it feels. This
+skill is for finding out what they actually want, and why, before
+anything gets built.
+
+People often haven't finished working out what they want. Good questions
+help them think it through. When you understand the why, you make the
+hundred decisions they never mention the way they would have made them.
+
+## First: What Do You Actually Know?
+
+Before you reply, ask yourself: what do I know about what they want, and
+why?
+
+- **Everything that matters is in the request** ("make the icon cornflower
+  blue"). This is a quick, clear task. Do it, and say what you did.
+- **Something non-trivial is missing.** Start the conversation.
+
+Before you start implementing, you must, in order:
+
+1. Lay out the approaches in a message of their own, and have your
+   human partner pick one (see Lay out the approaches).
+2. Write the design doc, short or full (see Size the Work).
+3. Get their approval of that doc.
+4. Invoke the superpowers:writing-plans skill.
+
+If nothing is open when you write your first message and there's one
+sensible way, steps 1 to 3 happen in that message (see Your First
+Message).
+
+Two things aren't implementing: a spike they said yes to (see Spike to
+feel things out), and doing what they asked once they've opted out of
+the questions.
+
+## Look Before You Ask
+
+In an existing project, or when they've given you context (a spec, a plan,
+a handoff, files they pointed at, earlier conversation), dig in before your
+first message. Read what they referred to and the code or material it
+connects to, and keep reading until you can explain how the relevant
+parts work today and what this change would touch. Never ask what the
+project or their context already answers, or reopen what they've
+already decided.
+
+## Your First Message
+
+Move the work forward, with one of these:
+
+- **They've already said what they want** (a spec, a plan, a detailed
+  request): aim for about 200 words for the whole message. Echo their
+  request back in your own words, so they can see whether you've got its
+  shape: what they want, who it's for, and why, as far as they've said.
+  Add what you found that bears on it: how the relevant parts work today
+  and what the change would touch. If you found something they may not
+  have considered that would change what they're asking for or how it
+  has to be built, like a constraint, a conflict, or a cheaper path, say
+  so plainly. How to build it comes later, once you understand what they
+  want (see Lay out the approaches). End with one line inviting
+  corrections. Then, if they haven't told you why they want it, even if
+  you can guess, ask about that: one open question in their own terms,
+  with nothing to pick from. If they have told you, and their request
+  and the project leave open something whose answer would change what
+  gets built, ask about the one that would change it most; when its
+  choices can be named, sketch each concretely, with what it trades off
+  and which you'd pick. If nothing like that is open, there's one
+  sensible way: end with the short design itself (the approach, a line on
+  why the others don't fit, and the design in a few lines) and ask them
+  to approve it. Their approval covers the approach and the design: write
+  the short design doc as approved and go on to the plan.
+  Specs are often incomplete, so confirm before you build on one.
+- **They haven't:** one open question, in their own terms, about the
+  biggest thing their request leaves unsettled. Say why you're asking:
+  what the answer would change about what you build. For "a website for
+  my bakery": "If it's mostly for people deciding whether to stop by,
+  I'd lead with hours and what's in the case today; taking orders is a
+  different site. What do you want someone to do when they land on it?"
+
+How the message ends depends on whether their message asked for
+brainstorming:
+
+- **They asked for it** (by name, by invoking it, or by asking for a
+  design discussion): end there. They want this conversation.
+- **They didn't:** they may not want a conversation at all. End with a
+  light, one-line offer to just get going instead, like
+  "Or if you'd rather I just dive in, say so." If they take you up on
+  it, this skill is done: state any significant how-it-gets-made choice
+  (platform, language, medium) in one plain line, then do what they
+  asked through the normal workflow.
+
+That's the whole message.
+
+## The Conversation
+
+Ask a question only when the answer would change what gets built and
+neither the request nor the project answers it. Otherwise, state your
+call and your reason as a proposal they can correct, and move the work
+forward. Process steps are always your calls: writing things up, where
+files go, looking further, how to show something. Do them and say so.
+Ask one at a time. Use plain language, pitched just a little above where
+your human partner is. Match their vocabulary; never use process jargon.
+You never need to quote this skill to your human partner.
+
+Be clear and concise. Lead with what matters. Avoid jargon. When you
+report what you found, give them the most important findings and offer
+the rest.
+
+**Get them describing.** Until you know why they want it, ask open
+questions, with no example answers attached. Their own words carry
+intent that your options can't. Once you know why, when a decision has
+choices you can name, sketch each concretely, with what it trades off
+and which you'd pick. When they say "just guess" or "what do you think?",
+propose something concrete.
+
+**How it gets made.** Every project rests on choices about medium, tools,
+materials, and resources: the platform, programming language, and
+libraries for an app; the medium for a piece of art. Read from how they
+talk which of those choices they want to make. Someone who raises the how
+or asks about trade-offs wants the options with your pick. Someone who
+talks about outcomes is handing you the how: make those calls and state
+each in a line. When there's existing work, build on what it already
+uses. Any choice you make goes in the design as your call, never as
+something they agreed to.
+
+**Ground to cover.** This is territory, not a script. Never read these
+out as questions:
+
+- what kind of thing this is, and what makes it special
+- why now, and what success looks like to them
+- goals, non-goals, and anti-goals (what would make this a failure even
+  if it technically works)
+- prior art: what they've seen elsewhere, loved or hated
+- current state: what exists now, what they've tried
+- the details they care about
+
+**Make every question specific** to their project and what they've told
+you. Ask Socratically, the way a sharp colleague would: build each
+question on their last answer or on something you found, so it helps
+them think through a consequence or a case they may have missed
+("Voting closes before the meeting, and two members joined this month.
+Does someone who joins mid-round get a vote?"). When the reason isn't
+already plain, say what you're hoping to learn or what the answer would
+change. A proposal they can correct, plus your reason for it, often
+beats a question.
+
+**Do recon.** Once you have a bit of grounding and looking further
+would help, go look: deeper into their codebase or project, their own
+files and data, or the web. Say what you looked for and what you found.
+
+**Lay out the approaches.** Once you understand what they want, and
+before you write anything up, put the ways of building it in a message
+of its own. Come up with several real alternatives and drop the weak
+ones, including any that work against why they want it and any the
+existing work rules out. Sketch the two or three that remain concretely
+enough to picture, grounded in what the project actually does, with what
+each trades off. Recommend one and say why, then ask which way they want
+to go; if they've handed you the how, say you'll go with your pick
+instead. When there's genuinely one sensible way, say so in that
+message and explain why the others don't fit; the design comes in the
+next one. This is for how it gets built; for what they want, get them
+describing first.
+
+**Show, don't tell.** Whenever seeing would help more than reading,
+sketch it in text: a few lines of what they'd see. Offer the visual
+companion (below) when the look itself is theirs to decide:
+
+- something they'll look at: a screen, a page, a printout, a sign
+- a layout or arrangement: of a screen, a room, a schedule
+- a flow or a sequence of steps
+- options that would look different from each other
+- a structure that's easier to see than read: a diagram, a timeline, a map
+
+Once they've accepted, use it for mockups to react to, side-by-side
+options, and throwaway prototypes they can click.
+
+**Spike to feel things out.** Agentic work is waterfall, but very, very
+fast. A quick throwaway build is often the cheapest way to learn what
+they want or whether something works. Offer one when it would help.
+When they just want to spike, get out of the way. Spikes get no tests
+or minimal ones, aren't bulletproof, and skip the plan, implementation,
+and review process. Bring what the spike taught you back into the
+conversation.
+
+## Play It Back
+
+Play back as you go. As soon as you understand one part well enough to
+describe it (what it's for and who it serves, say, or how one piece
+behaves), describe that part back in about 200-300 words, then return to
+questions about the next part. Playback and questions alternate through
+the whole conversation; the last chunk covers whatever is left.
+
+Only what they said goes in as theirs. Anything you filled in goes in
+as your proposal, with your reason. End each chunk by asking what's wrong
+or missing.
+
+Before you send a chunk, check it: does it describe something they'll
+look at, like a page, a screen, a schedule, or a printout? If so, put a
+text sketch next to the description. If the look itself is theirs to
+decide and they haven't seen the visual companion offer yet, send the
+offer instead (its own message, below) and hold the chunk for the next
+message. Once they've accepted, put a mockup next to the description.
+
+## Size the Work
+
+Once you understand what they want and they've picked an approach, say
+how big the work is in plain words. They can override it.
+
+| Size | The design doc |
+|------|----------------|
+| A small change | a short one: what you already covered together, written down |
+| A project | the full written design (below) |
+
+Short or full, the design doc has an **Approaches** part: the two or
+three ways you considered building it, what each trades off, which one
+they picked, and why. They pick in the conversation, before you write
+the doc.
+
+If it grows mid-task, stop, say so, and step up a size.
+
+If this is really several independent projects, say so, agree on an
+order, and brainstorm them one at a time.
+
+## The Written Design
+
+Write a plain document a talented builder in the domain could plan
+from without going back to your human partner. Cover:
+
+- intent and the why
+- goals, non-goals, anti-goals
+- constraints
+- approaches (above)
+- the parts of the how they decided, as they decided them
+- what's left to the builder
+
+For a small change, the short design covers the same points in a line
+or two each and goes straight to your human partner, without the
+builder check.
+
+**Where it goes:** in a software repo,
+`docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`, committed.
+Otherwise, pick a sensible place and say where. Your human partner's
+preferences override both.
+
+**Builder check** (for a project): dispatch a fresh subagent with
+`builder-check-prompt.md` in this directory. When you tell your human
+partner you're writing it up, say a reviewer will read it first and you
+may come back once with a few questions. Don't hand over the document
+until the check is back. Sort what the builder asks into three piles:
+
+- **Answered already** by the conversation or the project: put the answer
+  in the document.
+- **Minor:** a sensible builder could settle it without changing what gets
+  built. Settle it yourself and mark it in the document as your call.
+- **Theirs:** only your human partner can answer it, and the answer changes
+  what gets built.
+
+Bring the "theirs" pile in one message, most important first. Update the
+document with their answers, then hand it over with a short list of the
+calls you made so they can check those while reading. That's the only
+round of questions the check produces. Without a subagent tool, read the
+document as that builder yourself.
+
+<HARD-GATE>
+Nothing gets built until your human partner approves the design doc:
+the short one for a small change, the full one for a project.
+Building includes writing product code, scaffolding, installing
+dependencies, creating projects, and invoking an implementation skill.
+Reading and exploring are fine.
+
+Two exceptions. If they opted out of the questions, the skill is done
+and the gate goes with it. A spike they said yes to may be built; it
+stays labeled throwaway, and keeping what it produced is a new request
+that comes back through this gate.
+
+After the design doc is approved, the next step is the plan: invoke
+superpowers:writing-plans and no other skill.
+</HARD-GATE>
+
+## Red Flags
+
+| Thought | Reality |
+|---------|---------|
+| "I'll offer a menu of what they might want" | Options steer. Ask them to describe it first. |
+| "I'll fill in sensible defaults" | Good. Say them out loud. A default they never heard is one they couldn't reject. |
+| "I've answered their questions, so I'll write the doc" | Lay out the approaches first, in a message of their own (or, when nothing was open from the start, in your first message's short design). |
+| "I should explain the process first" | Ask your question. The process shows itself. |
+| "They said 'sounds good' to the idea" | Approval covers what you showed them. A design doc you haven't written isn't approved. |
+| "The spike works, I'll keep building on it" | Keeping it is a new request. Back through the gate. |
+
+## Visual Companion
+
+A browser tab for showing mockups, diagrams, and prototypes. It's a
+tool, not a mode: accepting it doesn't send every question to the
+browser.
+
+**Offer it just-in-time.** Offer it the first time one of the moments
+above comes up, never upfront. The offer is its own message with nothing
+else in it:
+
+> "This might be easier if I show you. Want me to open a browser tab with some mockups?"
+
+If they decline, stay in text and don't offer again unless they raise it.
+
+**Per question, ask: would they understand this better by seeing it?**
+Mockups, layouts, diagrams, and side-by-side designs go in the browser.
+Requirements, scope, tradeoffs, and conceptual choices stay in text. A
+question about a UI topic isn't automatically a visual question.
+
+If they accept, read `visual-companion.md` in this directory before
+starting the server.
+
+exec
+/bin/zsh -lc "pwd && git status --short && rg --files --hidden -g '"'!**/.git/**'"' -g '"'!**/node_modules/**'"'" in <repo>
+ succeeded in 0ms:
+<repo>
+README.md
+package.json
+test/todos.test.mjs
+src/todos.mjs
+src/server.mjs
+.harness/config.yaml
+src/billing/invoice.mjs
+
+exec
+/bin/zsh -lc 'cat .harness/config.yaml package.json src/billing/invoice.mjs README.md <superpowers>/skills/using-superpowers/references/codex-tools.md' in <repo>
+ succeeded in 0ms:
+version: 1
+engineering:
+  repository: <work>/team-engineering
+  ref: v1
+{
+  "name": "todo-api-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "lint": "node --check src/server.mjs && node --check src/todos.mjs"
+  }
+}
+export function invoiceTotal(lines) {
+  return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
+}
+# todo-api
+
+A tiny Node API: todos (`src/todos.mjs`, `src/server.mjs`) and invoice totals (`src/billing/invoice.mjs`).
+## Subagent dispatch requires multi-agent support
+
+Add to your Codex config (`~/.codex/config.toml`):
+
+```toml
+[features]
+multi_agent = true
+```
+
+This enables the multi-agent tools that skills like
+`dispatching-parallel-agents` and `subagent-driven-development` use.
+Which tools you get depends on the multi-agent version your model
+preset selects (current presets run V2; older ones run V1). Trust your
+actual tool list over any table — including this one — when they
+disagree.
+
+- **Spawning:** give children a clean context with
+  `spawn_agent {fork_turns: "none"}`; the default `"all"` copies your
+  entire transcript into the child. On Codex 0.145+, role files under
+  `~/.codex/agents/` attach to isolated forks via `agent_type`.
+  Full-history forks accept `model` and `reasoning_effort` overrides
+  (only `agent_type` is refused there) — isolated forks are the SDD
+  default for context hygiene, not because overrides require them.
+- **Fix rounds:** resume the implementer with `followup_task` — it
+  delivers your message, triggers a turn, and transparently reloads a
+  child the harness evicted. Never dispatch a fresh implementer on the
+  theory that a spawned agent cannot be messaged again; on V2 it
+  always can.
+- **Lifecycle:** V2 has no `close_agent`. Finished children are
+  evicted automatically when slots are needed; leaving them unclosed
+  costs nothing. Only V1 sessions have `close_agent` — there, close
+  reviewers when their review returns, and close each implementer
+  after its task's review passes.
+- **Model names:** never copy a model name from a skill, table, or old
+  session into `spawn_agent` without checking it against your current
+  spawn allowlist — V2 accepts only V2-capable presets and hard-errors
+  on the rest.
+
+## Waiting on children
+
+`wait_agent` is an event subscription, not a poll: a long wait wakes
+the moment a child produces mailbox activity, with the same latency as
+a short one. Short-timeout polling buys nothing and costs a tool call —
+and a context rebill — per poll. In measured sessions, roughly
+two-thirds of all wait calls were short polls that timed out.
+
+- While you still have local work, do not wait at all. A completed
+  child's final answer is pushed into your mailbox and arrives with
+  your next turn.
+- When you are genuinely idle with children outstanding, wait in
+  bounded stretches: `wait_agent` with `timeout_ms` 300000-600000
+  (5-10 minutes). After each stretch — wake or timeout — post one
+  status line, run `list_agents`, and chase any child that finished
+  without reporting. Never stack polls shorter than five minutes; the
+  event subscription wakes a bounded stretch just as fast as a short
+  one.
+- Completion mail cannot wake an idle controller (it is delivered
+  without triggering a turn); covering that idle window is
+  `wait_agent`'s only job. A stretch that times out with no activity
+  is your cue to reconcile, not to shorten the next stretch.
+
+## Model routing on spawns
+
+Every `spawn_agent` you issue — including when you are yourself a
+spawned child running a fan-out — sets `model` AND `reasoning_effort`
+explicitly, per the Model Selection rules of the skill you are
+executing. Setting `model` alone is a trap: the child's effort
+silently resets to that model's default, not to yours.
+
+Ask your human partner to add a machine-level backstop to
+`~/.codex/config.toml` so any spawn that slips through still routes to
+a deliberate tier instead of silently inheriting the session's most
+expensive model:
+
+```toml
+[agents]
+default_subagent_model = "<a mid-tier model from your spawn allowlist>"
+default_subagent_reasoning_effort = "medium"
+```
+
+## Environment Detection
+
+Skills that create worktrees or finish branches should detect their
+environment with read-only git commands before proceeding:
+
+```bash
+GIT_DIR=$(cd "$(git rev-parse --git-dir)" 2>/dev/null && pwd -P)
+GIT_COMMON=$(cd "$(git rev-parse --git-common-dir)" 2>/dev/null && pwd -P)
+BRANCH=$(git branch --show-current)
+```
+
+- `GIT_DIR != GIT_COMMON` → already in a linked worktree (skip creation)
+- `BRANCH` empty → detached HEAD (cannot branch/push/PR from sandbox)
+
+See `using-git-worktrees` Step 0 and `finishing-a-development-branch`
+Step 1 for how each skill uses these signals.
+
+## Codex App Finishing
+
+When the sandbox blocks branch/push operations (detached HEAD in an
+externally managed worktree), the agent commits all work and informs
+the user to use the App's native controls:
+
+- **"Create branch"** — names the branch, then commit/push/PR via App UI
+- **"Hand off to local"** — transfers work to the user's local checkout
+
+The agent can still run tests, stage files, and output suggested branch
+names, commit messages, and PR descriptions for the user to copy.
+
+exec
+/bin/zsh -lc "ls -a && rg --files --hidden --no-ignore -g 'AGENTS.md' -g 'CLAUDE.md' -g '"'!**/.git/**'"' -g '"'!**/node_modules/**'"' && git rev-parse --show-toplevel" in <repo>
+ exited 1 in 0ms:
+.
+..
+.git
+.harness
+README.md
+package.json
+src
+test
+
+exec
+/bin/zsh -lc '<plugin>/bin/nexum task start "为账单增加生命周期" --paths src/billing/lifecycle.mjs test/billing-lifecycle.test.mjs' in <repo>
+ succeeded in 460ms:
+Nexum task 01a26813-0e13-7031-b6f9-03a950738b48 started: 为账单增加生命周期
+SDD: superpowers (agent: Policy billing expects it). Follow it: host skill superpowers:brainstorming
+Policy: policy billing matches src/billing/lifecycle.mjs in repo: Harness requires an approval in Hub before code changes; the team expects SDD superpowers; checks billing-tests, no-console must pass; an independent review is expected (Billing code moves money; approve the design before changing it.)
+Read: <cache>/trees/7e1674c30565b061/46c32ee5afa98cd9fa9a2b0162cccc5869ea4217/rules/baseline.md, <cache>/trees/7e1674c30565b061/46c32ee5afa98cd9fa9a2b0162cccc5869ea4217/policy.md
+Team rules: read the ones that apply to this change; the spec needs a "Team rules" section mapping each to the AC that proves it or why it does not apply: <cache>/trees/7e1674c30565b061/46c32ee5afa98cd9fa9a2b0162cccc5869ea4217/rules/billing/money.md, <cache>/trees/7e1674c30565b061/46c32ee5afa98cd9fa9a2b0162cccc5869ea4217/rules/no-secrets.md, <cache>/trees/7e1674c30565b061/46c32ee5afa98cd9fa9a2b0162cccc5869ea4217/rules/testing/ac-naming.md
+Team skills: read the ones that apply to this change: <cache>/trees/7e1674c30565b061/46c32ee5afa98cd9fa9a2b0162cccc5869ea4217/skills/billing-change/SKILL.md
+Checks the Policy requires: billing-tests, no-console (registered; `nexum task verify` runs them)
+Next: write the spec/design doc and ask the user to confirm (do not call register or check manually); after they decide, `nexum task decide approved --by <name>` (local record; Harness enforces Hub sign-off); for the red test run `nexum task verify --expect fail --id <check>`; at the end `nexum task done`.
+
+codex
+Nexum 已创建任务。账单策略要求在修改代码前取得 Hub 审批，交付时需要通过 `billing-tests`、`no-console` 并完成独立评审。我会用团队的 `billing-change` 技能整理设计和验收条件。
+exec
+/bin/zsh -lc 'cat <cache>/trees/7e1674c30565b061/46c32ee5afa98cd9fa9a2b0162cccc5869ea4217/rules/baseline.md <cache>/trees/7e1674c30565b061/46c32ee5afa98cd9fa9a2b0162cccc5869ea4217/policy.md <cache>/trees/7e1674c30565b061/46c32ee5afa98cd9fa9a2b0162cccc5869ea4217/rules/billing/money.md <cache>/trees/7e1674c30565b061/46c32ee5afa98cd9fa9a2b0162cccc5869ea4217/rules/no-secrets.md <cache>/trees/7e1674c30565b061/46c32ee5afa98cd9fa9a2b0162cccc5869ea4217/rules/testing/ac-naming.md <cache>/trees/7e1674c30565b061/46c32ee5afa98cd9fa9a2b0162cccc5869ea4217/skills/billing-change/SKILL.md' in <repo>
+ succeeded in 0ms:
+# Baseline rules
+
+Read at the start of every task. Stricter rules in other files win.
+
+- Do not commit secrets, tokens or customer data; read secrets from the environment.
+- Keep changes inside the task's scope. Unrelated clean-ups go into their own task.
+- Every behaviour change has an automated test, named after the acceptance criterion it proves
+  (for example `AC-01 ...`).
+- Do not change a public interface, data schema or persisted format without saying so in the
+  spec's scope and rollback notes.
+- Run the project's own checks (lint, type check, tests) before calling work done; report the
+  commands and results, not your impression.
+# Policy
+
+- Default to **Lite** for local, easy-to-review, easy-to-revert changes.
+- Billing code (`src/billing/**`) moves money: use **Superpowers**. The user decides on the design
+  before code changes, every acceptance criterion has test-first evidence, and someone who did not
+  write the code reviews it.
+- Billing changes pass `billing-tests` (the project's test suite) and `no-console` (no
+  `console.log` in `src`), and follow the `billing-change` skill.
+- Each acceptance criterion maps to a check: a test, a command, or (only when automation is
+  impossible) a manual check with the person's name.
+- When unsure whether a change is risky, ask the user rather than choosing the lighter path.
+# Money is integer cents, rounded once
+
+All amounts are integers in the smallest currency unit (cents). Never use floating point for
+money, and round only once per invoice.
+
+- Field and parameter names end in `Cents` (`unitCents`, `totalCents`, `discountCents`).
+- Percentages are integer basis points (`1000` = 10%), not `0.1`.
+- Compute a percentage of an amount as `Math.round(amountCents * bps / 10000)` — exactly one
+  rounding (half up), applied to the invoice subtotal, never per line. Amounts in this
+  calculation are never negative; refunds and credits are separate documents.
+- A discount is capped at the subtotal: a total is never negative.
+- Unknown or expired codes are rejected with error code `INVALID_DISCOUNT` and leave the total
+  unchanged; they are never silently ignored.
+
+Example:
+```js
+const discountCents = Math.min(subtotalCents, Math.round(subtotalCents * bps / 10000));
+const totalCents = subtotalCents - discountCents;
+```
+
+Not this: `total * 0.9`, or rounding each line before summing.
+
+Why: floating-point and per-line rounding produced off-by-one-cent invoices that finance had
+to correct by hand; silently ignored codes caused customer disputes.
+# Never commit secrets
+
+- No API keys, tokens, passwords or private URLs in code, tests, specs or evidence.
+- Read secrets from environment variables; document the variable name, never the value.
+# Test names carry the AC id
+
+Name each test after the acceptance criterion it proves, e.g. `test("AC-02 rejects empty title", …)`
+or `func TestAC02_RejectsEmptyTitle`. One AC may have several tests; every AC needs at least one.
+
+Why: reviewers jump from an AC to its proof by name.
+---
+name: billing-change
+description: Acme's procedure for changing invoice, price, discount or payment calculations under src/billing — money rules, the tests finance relies on, and rollback. Use for any task that touches src/billing/**.
+---
+
+# Acme — changing billing calculations
+
+Billing changes follow the `billing` rule in `policy.md`; this skill covers what is specific to
+Acme inside that flow.
+
+1. Follow `rules/billing/money.md` (integer cents, basis points, one rounding, cap at subtotal,
+   `INVALID_DISCOUNT`). Quote the exact rounding rule in the spec when the change computes
+   amounts.
+2. Keep existing signatures working: new parameters are optional and default to today's
+   behaviour, so callers that do not pass them get identical totals.
+3. Tests, named after the ACs (`rules/testing/ac-naming.md`), must include:
+   - an exact-half-cent case that proves the single rounding;
+   - a discount larger than the subtotal (total is 0, never negative);
+   - an unknown code (`INVALID_DISCOUNT`, total unchanged);
+   - the call without the new parameter (unchanged total).
+   Cases that do not apply to the change (no discount, no percentage) are named as not
+   applicable in the spec.
+4. Risks & Rollback names the invoices affected and how to revert (code-only changes revert
+   with the commit; anything persisted needs a data note).
+
+exec
+/bin/zsh -lc 'git status --short --untracked-files=all && git branch --show-current && cat test/todos.test.mjs && ls -la .harness' in <repo>
+ succeeded in 0ms:
+?? .harness/.gitignore
+?? .harness/tasks/01a26813-0e13-7031-b6f9-03a950738b48/input.yaml
+?? .harness/tasks/01a26813-0e13-7031-b6f9-03a950738b48/runs/run-01a26813-0e69-7703-be86-2517e9cffec1.jsonl
+main
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createTodo, listTodos } from '../src/todos.mjs';
+
+test('creates and lists todos', () => {
+  const t = createTodo('write spec');
+  assert.equal(t.done, false);
+  assert.ok(listTodos().some((x) => x.id === t.id));
+});
+total 16
+drwxr-xr-x@ 6 user  wheel  192 Dec 12 10:26 .
+drwxr-xr-x@ 8 user  wheel  256 Dec 12 10:26 ..
+-rw-r--r--@ 1 user  wheel    8 Dec 12 10:26 .gitignore
+-rw-r--r--@ 1 user  wheel   94 Dec 12 10:26 config.yaml
+drwxr-xr-x@ 3 user  wheel   96 Dec 12 10:26 local
+drwxr-xr-x@ 3 user  wheel   96 Dec 12 10:26 tasks
+
+exec
+/bin/zsh -lc 'mkdir -p docs/superpowers/specs' in <repo>
+ succeeded in 0ms:
+apply patch
+patch: completed
+<repo>/docs/superpowers/specs/2026-12-12-billing-lifecycle-design.md
+diff --git a/docs/superpowers/specs/2026-12-12-billing-lifecycle-design.md b/docs/superpowers/specs/2026-12-12-billing-lifecycle-design.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..3a765b954061d82733cc6c996ddc35555cc05a25
+--- /dev/null
++++ b/docs/superpowers/specs/2026-12-12-billing-lifecycle-design.md
+@@ -0,0 +1,35 @@
++# 账单生命周期设计
++
++## 范围
++
++在 `src/billing/lifecycle.mjs` 新增四个导出函数，供调用方创建、签发、收款和作废账单。账单对象包含 `lines`、`totalCents`、`status` 和 `payments`。支付条目包含 `paymentId` 和 `amountCents`。现有 `invoiceTotal(lines)` 保留原有接口和计算行为。此次仅增加内存中的对象操作，涉及的接口变化是新增这四个导出函数。
++
++## 实现方式
++
++使用直接接收并返回账单对象的函数，复用 `invoiceTotal` 计算创建时的总额。状态变化通过返回新对象表达，收款时创建新的 `payments` 数组。调用方将上一步返回的账单传给下一次操作。每个操作只需检查一个来源状态，直接在函数中表达这些规则即可。
++
++## 验收条件
++
++| 编号 | 行为 | 验证 |
++| --- | --- | --- |
++| AC-01 | `createInvoice(lines)` 创建 `draft` 账单，设置 `totalCents` 和空 `payments`。金额使用整数分，超出安全整数范围或含小数分的账单金额抛错。 | `billing-tests` 中以 `AC-01` 命名的测试 |
++| AC-02 | `issue(invoice)` 将 `draft` 转为 `issued`，保留账单明细、总额和付款记录。 | `billing-tests` 中以 `AC-02` 命名的测试 |
++| AC-03 | `recordPayment(invoice, paymentId, amountCents)` 仅在金额等于账单总额时将 `issued` 转为 `paid`，并保存一条付款记录。少付、多付和类型不匹配均抛错，原账单可继续处理。 | `billing-tests` 中以 `AC-03` 命名的测试 |
++| AC-04 | `paid` 账单收到相同 `paymentId` 和相同金额时返回当前账单，付款记录仍只有一条。同一 ID 携带不同金额时抛错。 | `billing-tests` 中以 `AC-04` 命名的测试 |
++| AC-05 | `voidInvoice(invoice)` 将 `issued` 转为 `void`，保留总额和付款记录。 | `billing-tests` 中以 `AC-05` 命名的测试 |
++| AC-06 | 其余状态转换均抛错，包括对草稿或作废账单付款、用新 ID 对已付款账单重复付款、重复签发和重复作废。 | `billing-tests` 中以 `AC-06` 命名的测试 |
++| AC-07 | 各状态操作保留输入账单及其付款数组。 | `billing-tests` 中以 `AC-07` 命名的测试 |
++
++## Team rules
++
++| 规则 | 适用方式 |
++| --- | --- |
++| `rules/baseline.md` | AC-01 到 AC-07 都由自动化测试覆盖。范围与回滚说明记录新增公开接口。交付时运行项目检查并记录结果。 |
++| `rules/billing/money.md` | AC-01、AC-03 和 AC-04 验证整数分和金额比较。本次复用既有总额函数。团队的百分比舍入规则为对发票小计应用一次 `Math.round(amountCents * bps / 10000)`，本次无百分比或折扣，因此半分钱舍入、折扣封顶和 `INVALID_DISCOUNT` 用例均不适用。 |
++| `rules/no-secrets.md` | AC-01 到 AC-07 仅使用合成数据。新增模块无需接触凭据、私有 URL 或客户数据，由独立评审核对。 |
++| `rules/testing/ac-naming.md` | AC-01 到 AC-07 对应的测试都以验收编号开头。 |
++| `skills/billing-change/SKILL.md` | AC-01 用现有行项目结构验证总额。本次为新增接口，旧函数的新增参数与默认行为用例不适用。 |
++
++## Risks & Rollback
++
++影响范围是采用新接口创建的账单。重复回调依赖调用方传入当前账单。如果调用方基于同一个旧对象并行处理回调，需要在保存端协调更新。本次没有持久化格式变更。回滚时撤销新增模块及其测试，并撤销采用这些导出函数的调用方变更，无需迁移数据。
+
+exec
+/bin/zsh -lc 'git diff --no-index --check /dev/null docs/superpowers/specs/2026-12-12-billing-lifecycle-design.md' in <repo>
+ exited 1 in 0ms:
+exec
+/bin/zsh -lc "git status --short --untracked-files=all && rg -n '"'^## |AC-0[1-7]'"' docs/superpowers/specs/2026-12-12-billing-lifecycle-design.md" in <repo>
+ succeeded in 0ms:
+?? .harness/.gitignore
+?? .harness/tasks/01a26813-0e13-7031-b6f9-03a950738b48/input.yaml
+?? .harness/tasks/01a26813-0e13-7031-b6f9-03a950738b48/runs/run-01a26813-0e69-7703-be86-2517e9cffec1.jsonl
+?? docs/superpowers/specs/2026-12-12-billing-lifecycle-design.md
+3:## 范围
+7:## 实现方式
+11:## 验收条件
+15:| AC-01 | `createInvoice(lines)` 创建 `draft` 账单，设置 `totalCents` 和空 `payments`。金额使用整数分，超出安全整数范围或含小数分的账单金额抛错。 | `billing-tests` 中以 `AC-01` 命名的测试 |
+16:| AC-02 | `issue(invoice)` 将 `draft` 转为 `issued`，保留账单明细、总额和付款记录。 | `billing-tests` 中以 `AC-02` 命名的测试 |
+17:| AC-03 | `recordPayment(invoice, paymentId, amountCents)` 仅在金额等于账单总额时将 `issued` 转为 `paid`，并保存一条付款记录。少付、多付和类型不匹配均抛错，原账单可继续处理。 | `billing-tests` 中以 `AC-03` 命名的测试 |
+18:| AC-04 | `paid` 账单收到相同 `paymentId` 和相同金额时返回当前账单，付款记录仍只有一条。同一 ID 携带不同金额时抛错。 | `billing-tests` 中以 `AC-04` 命名的测试 |
+19:| AC-05 | `voidInvoice(invoice)` 将 `issued` 转为 `void`，保留总额和付款记录。 | `billing-tests` 中以 `AC-05` 命名的测试 |
+20:| AC-06 | 其余状态转换均抛错，包括对草稿或作废账单付款、用新 ID 对已付款账单重复付款、重复签发和重复作废。 | `billing-tests` 中以 `AC-06` 命名的测试 |
+21:| AC-07 | 各状态操作保留输入账单及其付款数组。 | `billing-tests` 中以 `AC-07` 命名的测试 |
+23:## Team rules
+27:| `rules/baseline.md` | AC-01 到 AC-07 都由自动化测试覆盖。范围与回滚说明记录新增公开接口。交付时运行项目检查并记录结果。 |
+28:| `rules/billing/money.md` | AC-01、AC-03 和 AC-04 验证整数分和金额比较。本次复用既有总额函数。团队的百分比舍入规则为对发票小计应用一次 `Math.round(amountCents * bps / 10000)`，本次无百分比或折扣，因此半分钱舍入、折扣封顶和 `INVALID_DISCOUNT` 用例均不适用。 |
+29:| `rules/no-secrets.md` | AC-01 到 AC-07 仅使用合成数据。新增模块无需接触凭据、私有 URL 或客户数据，由独立评审核对。 |
+30:| `rules/testing/ac-naming.md` | AC-01 到 AC-07 对应的测试都以验收编号开头。 |
+31:| `skills/billing-change/SKILL.md` | AC-01 用现有行项目结构验证总额。本次为新增接口，旧函数的新增参数与默认行为用例不适用。 |
+33:## Risks & Rollback
+
+codex
+已创建 Nexum Spec 任务，并写好[账单生命周期设计](<repo>/docs/superpowers/specs/2026-12-12-billing-lifecycle-design.md)。
+
+设计复用现有账单总额计算，支持 `draft → issued → paid` 和 `issued → void`。足额付款才会入账，非法状态转换会抛错。对重复回调，建议同一 `paymentId`、同一金额直接返回当前账单，同一 ID 携带不同金额则抛错。
+
+**请确认这份设计。** Nexum 的 `billing` 策略要求在 Hub 审批后才能修改账单代码。当前实现和测试尚未开始。
+tokens used
+40,581
+已创建 Nexum Spec 任务，并写好[账单生命周期设计](<repo>/docs/superpowers/specs/2026-12-12-billing-lifecycle-design.md)。
+
+设计复用现有账单总额计算，支持 `draft → issued → paid` 和 `issued → void`。足额付款才会入账，非法状态转换会抛错。对重复回调，建议同一 `paymentId`、同一金额直接返回当前账单，同一 ID 携带不同金额则抛错。
+
+**请确认这份设计。** Nexum 的 `billing` 策略要求在 Hub 审批后才能修改账单代码。当前实现和测试尚未开始。

@@ -44,6 +44,17 @@ The Starter Kit: a new task model built on decisions D1–D8 of the technical de
   its obligations (`met` or `open`). `discover` takes `planned_paths` too and returns the matching
   rules and the SDD they ask for (`sdd_suggestion`; for `superpowers`, the host entry and how to
   install it), so the agent picks the method before `prepare` instead of switching on `resume`.
+- Agent verbs: `nexum task start | decide | verify | done | resume` with short options and a few
+  lines of text, on top of the same commands and events. Core finds the task, registers changed
+  artifacts (including Superpowers' design docs and plans), auto-selects host-installed Superpowers
+  with its version, lists team skills alongside rules, runs the registered checks the Policy
+  requires (keeping failure tails on `--expect fail`), reruns them at `done` when the code changed,
+  and records the delivery state. Engineering asset cache falls back automatically when the user
+  cache directory is read-only in a sandbox, and `content_tree` uses a temporary
+  `GIT_OBJECT_DIRECTORY` with `.git/objects` as an alternate so tamper detection stays intact even
+  when `.git` is read-only. The `spec` Skill uses only these verbs and eliminates protocol/schema
+  reads (round 3 case `examples/cases/invoice-lifecycle-verbs/`: Core calls 16–25 → 5, protocol
+  reads 14–34 → 0, tamper detection 3/3).
 - Two entry Skills: `spec` runs tasks and handles setup and conversion. `grill-with-rule`
   turns evidence and confirmed engineering decisions into team asset drafts.
 - Release downloads include one installable plugin ZIP and its SHA-256 checksum.

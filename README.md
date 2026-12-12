@@ -76,7 +76,7 @@ Agent 会识别仓库、选用 SDD（默认 Lite）、写一页 spec、实现、
 - [快速开始](docs/quick-start.md)
 - [团队工程资产与 SDD](docs/engineering-assets.md) · [Policy（policy.yaml 草案）](docs/policy.md)
 - [配置参考](docs/configuration.md)
-- [Core 协议](docs/protocol.md) 与 [JSON Schemas](contracts/)
+- [Core 协议](docs/protocol.md) 与 [JSON Schemas](contracts/)；Agent 只用 `nexum task start | decide | verify | done` 五个动词命令（见协议文档的 Agent verbs 一节）
 - [与 Nexum Coding Harness 的关系](docs/harness-mapping.md)
 - [版本与兼容策略](docs/compatibility.md) · [隐私说明](docs/privacy.md)
 - [常见问题与排障](docs/troubleshooting.md)

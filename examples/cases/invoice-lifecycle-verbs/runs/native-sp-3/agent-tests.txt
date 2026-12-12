@@ -1,0 +1,23 @@
+✔ AC-01 creates a draft with the total in cents and no payments (0.651958ms)
+✔ AC-01 rejects totals outside the nonnegative safe integer cent range (0.544584ms)
+✔ AC-01 rejects unit prices that are not integer cents even with an integer total (0.098875ms)
+✔ AC-01 keeps invoice lines consistent with the total when the source lines change (0.071459ms)
+✔ AC-02 issues a draft without changing the original invoice (0.074833ms)
+✔ AC-02 voids an issued invoice without changing the original invoice (0.063583ms)
+✔ AC-02 rejects issuing from issued, paid, and void states (0.092083ms)
+✔ AC-02 rejects voiding from draft, paid, and void states (0.07675ms)
+✔ AC-02 records payment on an issued invoice without changing the original invoice (0.088459ms)
+✔ AC-02 rejects a new payment in draft, paid, and void states (0.128667ms)
+✔ AC-03 rejects payments that do not equal the total in cents (0.11225ms)
+✔ AC-03 accepts a zero-cent payment for a zero-cent invoice (0.050167ms)
+✔ AC-03 returns the same paid invoice when a recorded payment is retried (0.078083ms)
+✔ AC-03 rejects a retry with the same payment ID and a different amount (0.062417ms)
+✔ creates and lists todos (0.3395ms)
+ℹ tests 15
+ℹ suites 0
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 45.160042

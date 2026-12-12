@@ -14,6 +14,7 @@ mod store;
 mod util;
 #[allow(dead_code)]
 mod value;
+mod verbs;
 #[allow(dead_code)]
 mod yaml;
 
@@ -38,12 +39,15 @@ fn run(command: &str, args: &[String]) -> (String, i32) {
     if command.is_empty() || command == "help" || command == "--help" || command == "-h" {
         let r = value::Value::Obj(
             value::Obj::new()
-                .with("usage", "nexum <command> [--input FILE | --input - | --json TEXT]")
+                .with("usage", "nexum <command> [--input FILE | --input - | --json TEXT]; for agents: nexum task start|decide|verify|done|resume (nexum task help)")
                 .with("commands", value::Value::from(COMMANDS.iter().map(|s| s.to_string()).collect::<Vec<_>>()))
                 .with("protocol", 1i64)
                 .with("docs", "docs/protocol.md, contracts/"),
         );
         return (proto::ok_response("help", r, &[]), 0);
+    }
+    if command == "task" {
+        return verbs::run(args);
     }
     if !COMMANDS.contains(&command) {
         let e = Error::Usage(format!("unknown command {command:?} (commands: {})", COMMANDS.join(", ")));

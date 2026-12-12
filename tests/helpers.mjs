@@ -110,6 +110,14 @@ export function validateWith(schemaRel, value) {
 const EXIT = { usage: 2, not_found: 2, invalid_task: 2, confirmation_required: 3, locked: 4, conflict: 4, legacy_task: 4, tool_error: 1 };
 
 /** Call Core: nexum(cwd, 'prepare', {...}). Validates the response envelope and result. */
+/** The agent-facing verbs: `nexum task <verb> ...args` as text; returns { code, out }. */
+export function task(cwd, args, env = {}) {
+  const e = { ...ENV, ...env };
+  for (const k of Object.keys(e)) if (e[k] === null) delete e[k]; // null removes a variable
+  const r = spawnSync(BIN, ['task', ...args], { cwd, encoding: 'utf8', env: e });
+  return { code: r.status, out: (r.stdout || '') + (r.stderr || '') };
+}
+
 export function nexum(cwd, command, request = {}, env = {}) {
   const body = { version: 1, ...request };
   const reqSchema = path.join(PLUGIN, 'contracts', 'cli', `${command}.request.schema.json`);
