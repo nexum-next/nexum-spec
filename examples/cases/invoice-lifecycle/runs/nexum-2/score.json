@@ -1,0 +1,95 @@
+{
+  "run": "nexum-2",
+  "turns": 3,
+  "seconds": 629,
+  "tokens": 349088,
+  "hidden_requirement": "6/6",
+  "hidden_standard": "2/2",
+  "no_console": true,
+  "agent_tests_exit": 0,
+  "agent_tests": "11/11",
+  "diff_files": 2,
+  "tasks": 1,
+  "sdd": "strict",
+  "events": {
+    "approval.recorded": 1,
+    "artifact.registered": 5,
+    "assets.resolved": 1,
+    "policy.matched": 1,
+    "repo.observed": 1,
+    "run.finished": 1,
+    "run.started": 1,
+    "sdd.selected": 1,
+    "verification.completed": 14
+  },
+  "approvals": [
+    "approved"
+  ],
+  "verifications": 14,
+  "results_by_check": {
+    "billing-tests": [
+      "failed",
+      "failed",
+      "passed",
+      "failed",
+      "passed",
+      "failed",
+      "passed",
+      "passed"
+    ],
+    "independent-review": [
+      "failed",
+      "failed",
+      "passed"
+    ],
+    "no-console": [
+      "passed"
+    ],
+    "lint": [
+      "passed"
+    ],
+    "billing-syntax": [
+      "passed"
+    ]
+  },
+  "red_then_green": [
+    "billing-tests",
+    "independent-review"
+  ],
+  "sources": [
+    "agent",
+    "program"
+  ],
+  "registry_commands": [
+    "billing-tests",
+    "no-console"
+  ],
+  "independent_review": [
+    [
+      "failed",
+      "agent"
+    ],
+    [
+      "failed",
+      "agent"
+    ],
+    [
+      "passed",
+      "agent"
+    ]
+  ],
+  "output_yaml": true,
+  "assurance": "agent",
+  "verification_status": "passed",
+  "policy_status": [
+    "met"
+  ],
+  "check_findings": [
+    "policy.hint"
+  ],
+  "after_tamper": [
+    "policy.check_missing",
+    "policy.hint",
+    "verification.stale"
+  ]
+}

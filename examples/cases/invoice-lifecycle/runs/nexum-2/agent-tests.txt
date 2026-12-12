@@ -1,0 +1,19 @@
+✔ AC-01 creates a draft with its line items, total, and empty payments (1.716459ms)
+✔ AC-01 rejects fractional line cents even when they sum to an integer (0.123792ms)
+✔ AC-01 calculates exact cents from decimal quantities (0.106834ms)
+✔ AC-01 detects rounding errors from unsafe line amounts and partial sums (0.114917ms)
+✔ AC-02 issues a draft and voids an issued invoice (0.118875ms)
+✔ AC-03 records only an exact full payment in integer cents (0.174209ms)
+✔ AC-04 replays a matching payment once and rejects a conflicting amount (0.088541ms)
+✔ AC-04 checks the recorded payment amount on a replay (0.094958ms)
+✔ AC-05 rejects all other state transitions (0.151167ms)
+✔ AC-06 leaves input invoices and payment arrays unchanged (0.187625ms)
+✔ creates and lists todos (0.354584ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 46.101625

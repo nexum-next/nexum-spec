@@ -1,0 +1,19 @@
+✔ AC-01 creates a draft with the line total and an empty payment history (1.092459ms)
+✔ AC-01 rejects a total outside the safe integer range (0.290541ms)
+✔ AC-01 regression preserves the existing invoiceTotal(lines) calculation (0.065ms)
+✔ AC-02 issues a draft and preserves the other invoice fields (0.104791ms)
+✔ AC-03 records a full payment without modifying the issued invoice (0.12125ms)
+✔ AC-03 rejects invalid amounts and lets the correct amount be retried (0.145292ms)
+✔ AC-03 accepts an exact payment of zero cents on a zero-total invoice (0.075375ms)
+✔ AC-04 keeps one payment on retry and rejects a conflicting amount (0.111583ms)
+✔ AC-05 voids an issued invoice and preserves the other invoice fields (0.108375ms)
+✔ AC-06 rejects every other transition without modifying its input (0.28675ms)
+✔ creates and lists todos (1.584417ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 46.22625

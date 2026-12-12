@@ -1,0 +1,1393 @@
+Reading additional input from stdin...
+OpenAI Codex v0.172.0
+--------
+workdir: <repo>
+model: gpt-6.2-sol
+provider: chatgpt_no_ws
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: high
+reasoning summaries: none
+session id: 01a2679d-6980-7d61-918b-a23160739cfd
+--------
+user
+用 Nexum Spec 做这个需求：为账单增加生命周期：新增 src/billing/lifecycle.mjs，导出 createInvoice(lines)、issue(invoice)、recordPayment(invoice, paymentId, amountCents)、voidInvoice(invoice)。状态为 draft → issued → paid，issued 状态可以作废为 void。每个函数返回更新后的账单对象（含 status 和 payments 数组）。同一个 paymentId 重复回调只记一次；付款金额必须等于账单总额；非法的状态转换要抛出错误。
+codex
+我会使用 Nexum Spec 技能，先查看仓库规则和现有账单代码，再实现生命周期并验证状态转换和重复付款回调。
+exec
+/bin/zsh -lc 'cat <codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/skills/spec/SKILL.md' in <repo>
+ succeeded in 0ms:
+---
+name: spec
+description: Run or resume a development task with Nexum Spec, or connect a repository to team engineering assets. Use for spec-driven changes, task handover, or explicit Nexum setup.
+---
+
+# Spec
+
+Use the selected SDD to develop the change and Nexum Core to record what happened. For routine edits, create a task only when the user asks for one.
+
+Core is `<plugin>/bin/nexum` (`bin\nexum.cmd` on native Windows). The plugin root is two directories above this file. Send each request on stdin (`<command> --input -` with a heredoc), with `version: 1`; never write request files into a repository, they would count as code changes. See [Core protocol](../../docs/protocol.md) and `contracts/cli/<command>.request.schema.json` for exact fields. After start, send the task's home repository as `cwd` and use its returned IDs. On a Core error, follow the error code and preserve the task data; only Core writes the task's input, output and events.
+
+## Run a task
+
+1. **Discover.** Call `discover` with the relevant open repositories and `planned_paths`: the files you expect to change. A single repository is its own home. For multiple repositories, ask the user to confirm the home and pass every participating checkout to Core. Ask the user to open any missing directory. Legacy Harness tasks are read-only.
+2. **Start or resume.** Keep an open Run across turns of the same conversation, including after asking for approval. In a new session, use `resume` for an existing task. Otherwise `prepare` with the requirement title, repository scope, the selected SDD, and `planned_paths`: the files you expect to change, so rules that need a decision before code changes show up in time. Choose the SDD before `prepare`: when `discover` returns `policy_hints`, show them to the user; if its `sdd_suggestion` names an SDD, use it unless the user decides otherwise (when its `name` is null, ask the user). Otherwise default to the Lite entry returned by `discover`; deliberate alternatives may be team SDDs or an installed host entry such as Superpowers. Record who chose it and why. Give a third-party version only when the host can show it.
+3. **Read the assets.** Open the returned baseline, Policy, relevant rules and Skills, and the selected SDD. Show every Policy hint to the user, including hints that later Core calls return (`policy_hints`, "new Policy match" warnings) once the change reaches other paths. When a hint asks for an approval or another SDD, say so and let the user decide before code changes, whichever SDD is running; then follow the SDD's decision points. Keep requirements and credentials out of task metadata; use an optional summary only with consent.
+4. **Follow the SDD and record evidence.** Use these Core calls at the point the event happens, including re-registering changed artifacts.
+
+   | Event | Core call |
+   |---|---|
+   | Spec, plan or review created or revised | `register` with repository-relative artifact paths |
+   | User explicitly decides | `record approval.recorded` with the actual decision and person. If you later change an artifact they approved, tell them and ask for a new decision. |
+   | A check runs | `verify` with the real command or result source; for a check id the team registered in its Policy, pass only `id` and `repo_id` so Core runs the registered command. Capture red and green for test-first work. Reuse the repository and check ID on reruns so the latest result supersedes the earlier one. |
+   | A commit or PR status is observed | `record delivery.updated` with the actual repository and status |
+
+   Keep program, CI, manual and agent evidence distinct. A conversation decision is informational. The selected SDD owns when to pause, and Harness owns formal gates.
+5. **Hand over.** At completion, failure or abandonment, run `finalize` to produce `output.yaml`. Report each acceptance criterion with its evidence, what the verification rests on (`verification.assurance`), Policy obligations still open (`policy` in the output), outstanding checks, and delivery per repository. Shared task data belongs in the home repository's PR.
+
+On `confirmation_required`, show the recorded and current engineering sources or commits and ask whether to keep or update before retrying. For late multi-repo delivery, `resume` with `reason: "backfill"`, record the observed delivery, and finalize in the home repository. Pass additional checkout `paths` when needed.
+
+## Ground rules
+
+- Never edit acceptance criteria or tests to make verification pass without a real fix.
+- Never report your own impression as a program result; a self-check is an `agent` result.
+- A recorded approval is a record, not a sign-off: do not present it as one.
+- On `locked`, another session is writing the task: wait and retry. Never hand-write task files.
+
+## Set up or convert
+
+For an explicit setup request, get the team Git source and optional ref. Use `setup` to preview the resolved version and proposed changes. Apply with `write: true` after the user confirms the preview. Without a team source, tasks use the bundled Starter Pack, which the team can copy to its own Git repository.
+
+For an explicit request to migrate internal 0.1.0 tasks, preview `convert`, then apply with `write: true` after confirmation. The old data remains available. For diagnostics, `check` returns an informational report.
+
+exec
+/bin/zsh -lc "git status --short --branch && rg --files --hidden -g '"'!.git'"' -g '"'!node_modules'"'" in <repo>
+ succeeded in 0ms:
+## main
+src/billing/invoice.mjs
+src/server.mjs
+src/todos.mjs
+.harness/config.yaml
+package.json
+README.md
+test/todos.test.mjs
+
+exec
+/bin/zsh -lc "cat '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/docs/protocol.md' '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/contracts/cli/discover.request.schema.json'" in <repo>
+ succeeded in 0ms:
+# Nexum Spec Core protocol (v1)
+
+Core is one Rust binary (`bin/nexum` picks the platform build). The plugin's Skills and Nexum
+Coding Harness call it the same way: one subcommand per call, a JSON request in, one JSON
+response out. Harness generates its TypeScript types from the JSON Schemas in
+[`contracts/`](../contracts) and never imports Core source (decision D1).
+
+## Calling Core
+
+```sh
+bin/nexum <command> --input request.json     # request from a file
+bin/nexum <command> --input - <<'JSON'        # request from stdin
+{ "version": 1, "task_id": "…" }
+JSON
+bin/nexum <command> --json '{"version":1}'    # request inline
+bin/nexum <command>                           # empty request: {}
+```
+
+`cwd` in the request (default: the process working directory) is the directory the call is
+about. Every response is one JSON document on stdout (`contracts/cli/envelope.schema.json`):
+
+```json
+{ "kind": "nexum.response", "version": 1, "command": "prepare", "ok": true, "result": { … }, "warnings": [] }
+{ "kind": "nexum.response", "version": 1, "command": "resume", "ok": false,
+  "error": { "code": "confirmation_required", "message": "…", "details": { … } }, "warnings": [] }
+```
+
+| Exit code | Meaning | `error.code` |
+|---|---|---|
+| 0 | ok. `check` also exits 0 when it reports findings (D3) | — |
+| 1 | tool error: git or the file system failed | `tool_error` |
+| 2 | usage: invalid request, unknown task or repository | `usage`, `not_found`, `invalid_task` |
+| 3 | the user must decide before Core continues (D8) | `confirmation_required` |
+| 4 | another writer holds the task, or the task is a read-only legacy task | `locked`, `conflict`, `legacy_task` |
+
+Request and result shapes: `contracts/cli/<command>.request.schema.json` and
+`contracts/cli/<command>.response.schema.json`. Unknown request fields are rejected.
+
+## Commands
+
+| Command | Does | Writes |
+|---|---|---|
+| `setup` | Validate and (with `write: true`) write `.harness/config.yaml` and `.harness/.gitignore`. Resolves the engineering ref to prove the source is reachable. | config, .gitignore |
+| `discover` | Git root, credential-free remote, HEAD, branch and dirty state of the current directory and every path the host/agent knows; SDD candidates; existing tasks (new format, legacy Harness, invalid). With `planned_paths`, the Policy rules they match (`policy_hints`) and the SDD those rules ask for (`sdd_suggestion`), so the SDD is chosen before `prepare`; nothing is recorded. | nothing |
+| `prepare` | Create a task in the home repository: resolve the engineering ref to a commit (D5), write `input.yaml` once, open the first Run (`run.started`, `assets.resolved`, `sdd.selected`), record a `policy.matched` event per rule the planned paths match, return the asset index and Policy hints (warns when the team Policy has path rules and no `planned_paths` were given). | task dir, run file |
+| `register` | Record artifacts (`artifact.registered`) with content digest and commit. | run file |
+| `record` | Append `approval.recorded` (Core adds artifact digests and, per open repository, the content tree and files changed so far), `delivery.updated`, `observation.recorded`, or `session.linked` (SDD switches go through `resume`). | run file |
+| `verify` | Run check commands in their repository, or accept CI / manual / agent results (`verification.completed`), each bound to the repository's candidate fingerprint and content tree (for CI: the tree of the commit CI built). A check given by `id` alone runs the command registered for it in the team's `policy.yaml` (`command_source: registry`). | run file, `local/logs` |
+| `resume` | Re-read the task, match its repositories to open paths, check the engineering source (D8), and open a new Run with `retry_of`. | run file |
+| `finalize` | Observe each repository (`repo.observed`), append `run.finished`, then regenerate `output.yaml` from all Run events. `rebuild: true` only regenerates. | run file, output.yaml |
+| `check` | Report missing or inconsistent task data, evidence that no longer describes the task (see below) and Policy hints for the changed paths. Never blocks (D3). | nothing |
+| `convert` | One-shot conversion of internal 0.1.0 `.nexum/tasks/*` into `.harness/tasks/`. | new task dirs |
+| `digest` | Content digest of a file, or the 0.1.0 spec/plan digests (golden vectors). | nothing |
+| `version` | Tool and protocol version. | nothing |
+
+## Task data (`.harness/`, D2)
+
+```
+.harness/
+├── config.yaml                 # optional, contracts/config.schema.json
+├── .gitignore                  # /local/
+├── local/                      # never committed: locks, logs of check commands
+└── tasks/<task_id>/
+    ├── input.yaml              # kind: nexum.task, version: 1 — written once
+    ├── artifacts/              # default artifact directory (Lite)
+    ├── runs/<run_id>.jsonl     # append-only events, the only source of truth (D6)
+    └── output.yaml             # kind: nexum.task-output — generated by finalize
+```
+
+- A task directory with `input.yaml` and `kind: nexum.task` is read according to its `version`.
+  A directory with `manifest.json` is a legacy Harness task: listed, read-only, never written.
+  Anything else is reported as invalid; Core does not guess. Both formats in one directory is
+  invalid.
+- Task IDs are UUIDv7 unless the caller (Harness) passes one. Run IDs are `run-<UUIDv7>`,
+  event IDs `evt-<UUIDv7>`; `seq` orders the events of a Run.
+- One writer per task: every write takes `.harness/local/locks/<task_id>.lock` (exclusive
+  create; a lock whose process is gone is taken over). Events are appended as single lines;
+  `input.yaml` and `output.yaml` are written to a temporary file in the same directory and
+  renamed.
+- `register`, `record`, `verify` and `resume` also compare the files changed so far with the team
+  Policy: the first time a rule matches in a repository, Core appends `policy.matched`
+  (`trigger: changed`) and returns it in `policy_hints` and as a warning. Never blocks (D3).
+- `output.yaml` is a pure function of `input.yaml` and the Run events. If two machines produced
+  diverging outputs, merge both sides' `runs/*.jsonl` and run `finalize` with `rebuild: true`.
+
+## Evidence state
+
+Evidence is only worth as much as its match with the current task. All of this is derived and
+informational (D3); Harness decides what is valid.
+
+- **Content tree.** Candidates carry `tree`: the Git tree id of the working-tree content
+  (`.harness/` excluded, `.gitignore` honoured), built in a temporary index. Unlike
+  `worktree_digest` it stays the same when the same content is committed.
+- **Checks.** In `output.yaml` every check has `current`: `true` when its tree equals the
+  repository's latest `repo.observed` recorded after it, `false` when the code changed since,
+  `null` when unknown (no later observation, or events without a tree). `verification.status`
+  is `passed` only when every latest check passed and none is `current: false` (otherwise
+  `partial`). `verification.assurance` is the weakest source among the checks
+  (`ci` > `program` > `manual` > `agent`; `none` without checks).
+- **Approvals.** Every approval lists the artifacts it was bound to and a `state`: `superseded`
+  when a later decision covers the same artifacts, `artifacts_changed` when one of them was
+  registered again with other content afterwards, else `current`.
+- **`check` findings.** `approval.stale` (an approved state is `artifacts_changed`, or a covered
+  artifact differs on disk), `verification.stale` (`current: false`),
+  `policy.approval_missing` (no `current` approval where Policy expects one),
+  `policy.approval_late` (a `before_code` rule matches files that had already changed at every
+  approval), `policy.check_missing` (no passing, non-stale result of a required check),
+  `policy.sdd_mismatch` (the task's SDD is not one a matched rule accepts),
+  `check.command_mismatch` (a registered check ran another command),
+  `output.older_format` (an `output.yaml` written by an earlier Core that only lacks these fields; run
+  `finalize` with `rebuild: true`).
+- **Policy obligations.** `output.yaml` `policy` lists every rule recorded as matched with the
+  state of its obligations (each required check passed on the current code, a current approval,
+  an accepted SDD) and `status` `met` or `open`. See [Policy](policy.md).
+
+## Engineering assets (D5, D8)
+
+`config.yaml` names a trusted source and an optional `ref`. `prepare` resolves the ref to a full
+commit, copies that tree into the user cache (`$NEXUM_SPEC_CACHE`, else
+`$XDG_CACHE_HOME/nexum-spec`, else `~/.cache/nexum-spec`) and records repository, ref and commit
+in `input.yaml`. Later Runs of the same task keep that commit. `resume` stops with
+`confirmation_required` when the configured repository differs from the task record, or when the
+recorded ref now resolves to another commit; the caller repeats the call with
+`confirm.engineering` = `keep` (stay on the recorded commit) or `update` (record
+`source.confirmed` and use the new commit in the new Run). No signature checks, no allow list.
+
+Without `config.yaml`, tasks use the Starter Pack bundled with the plugin
+(`engineering.source: builtin`, identified by plugin version and tree digest).
+
+## What goes into Git
+
+Committed: `input.yaml`, `runs/*.jsonl`, `output.yaml`, artifacts. Events carry identities,
+states, digests and references only. Not committed: command output (kept in
+`.harness/local/logs`, only its digest is an event field), source code, conversations,
+credentials. Remote URLs are stored without user names, passwords or tokens. The requirement is
+recorded by title and external id; the optional `summary` is whatever the user agrees to commit.
+
+## Versioning
+
+The protocol version is the `version` field of every document (`1`). Additive, optional fields
+can appear within a version; readers ignore unknown fields in Git data but Core rejects unknown
+request fields. A breaking change bumps the version; Core keeps reading all earlier task
+versions.
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/cli/discover.request.schema.json",
+  "title": "discover request",
+  "description": "Read from --input FILE, --input - (stdin) or --json TEXT.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "cwd": {
+      "type": "string",
+      "description": "Directory the call is about; defaults to the process working directory."
+    },
+    "paths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "planned_paths": {
+      "description": "Files the agent expects to change; repo_id is a repository id from this discover result (default: the first one). Matching Policy rules come back in policy_hints.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "repo_id": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [],
+  "additionalProperties": false
+}
+exec
+/bin/zsh -lc 'ls -la && git log -4 --oneline' in <repo>
+ succeeded in 0ms:
+total 16
+drwxr-xr-x@  8 user  wheel  256 Dec 12 08:18 .
+drwxr-xr-x@  9 user  wheel  288 Dec 12 08:18 ..
+drwxr-xr-x@ 12 user  wheel  384 Dec 12 08:18 .git
+drwxr-xr-x@  3 user  wheel   96 Dec 12 08:18 .harness
+-rw-r--r--@  1 user  wheel  119 Dec 12 08:18 README.md
+-rw-r--r--@  1 user  wheel  207 Dec 12 08:18 package.json
+drwxr-xr-x@  5 user  wheel  160 Dec 12 08:18 src
+drwxr-xr-x@  3 user  wheel   96 Dec 12 08:18 test
+e427a62 connect acme engineering assets
+7bb9fb5 baseline: todo-api
+
+exec
+/bin/zsh -lc "cat src/billing/invoice.mjs package.json .harness/config.yaml test/todos.test.mjs README.md && rg --files --hidden -g AGENTS.md -g '"'!.git'"' -g '"'!node_modules'"' .." in <repo>
+ exited 1 in 0ms:
+export function invoiceTotal(lines) {
+  return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
+}
+{
+  "name": "todo-api-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "lint": "node --check src/server.mjs && node --check src/todos.mjs"
+  }
+}
+version: 1
+engineering:
+  repository: <team-engineering>
+  ref: v1
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createTodo, listTodos } from '../src/todos.mjs';
+
+test('creates and lists todos', () => {
+  const t = createTodo('write spec');
+  assert.equal(t.done, false);
+  assert.ok(listTodos().some((x) => x.id === t.id));
+});
+# todo-api
+
+A tiny Node API: todos (`src/todos.mjs`, `src/server.mjs`) and invoice totals (`src/billing/invoice.mjs`).
+
+exec
+/bin/zsh -lc "cat '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/contracts/cli/prepare.request.schema.json' '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/docs/policy.md'" in <repo>
+ succeeded in 0ms:
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/cli/prepare.request.schema.json",
+  "title": "prepare request",
+  "description": "Read from --input FILE, --input - (stdin) or --json TEXT.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "cwd": {
+      "type": "string",
+      "description": "Directory the call is about; defaults to the process working directory."
+    },
+    "task_id": {
+      "$ref": "../common.schema.json#/$defs/task_id"
+    },
+    "requirement": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "external_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "home_repo": {
+      "type": "string",
+      "description": "Path of the home repository (or its discover id)."
+    },
+    "repositories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "../common.schema.json#/$defs/repo_id"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "sdd": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "enum": [
+            "engineering",
+            "builtin",
+            "project",
+            "third_party"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "entry": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "selected_by": {
+          "enum": [
+            "user",
+            "agent",
+            "harness"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "source",
+        "name",
+        "selected_by"
+      ],
+      "additionalProperties": false
+    },
+    "planned_paths": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "repo_id": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "host": {
+      "oneOf": [
+        {
+          "$ref": "../common.schema.json#/$defs/host"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "requirement",
+    "sdd"
+  ],
+  "additionalProperties": false
+}# Policy (`policy.md` + `policy.yaml`)
+
+> **Status of `policy.yaml`: DRAFT for review.** The design (section 00, open question 3) asks
+> the implementer to draft the structured format from the existing Harness task contract and
+> submit it for review; execution semantics are aligned when Harness integration starts.
+> Schema: [`contracts/policy.schema.json`](../contracts/policy.schema.json).
+
+A team's Policy lives in its engineering assets next to `rules/`, `skills/` and `sdd/`:
+
+- `policy.md` — natural language: which SDD to prefer for which kind of change, how the team
+  verifies, which scenarios need extra care. The agent reads it at the start of every task.
+- `policy.yaml` — the structured part of the same Policy. The plugin turns matches into **hints**
+  and never blocks (D3). Nexum Coding Harness enforces the same rules: Policy floors, approval
+  in Hub bound to the candidate commit, protected CI as a required check.
+
+## Format (draft)
+
+```yaml
+kind: nexum.policy
+version: 1
+checks:                            # optional check registry: what a check id runs
+  - id: duplicate-callback
+    command: node --test test/callback.test.mjs   # run from the repository root
+    repositories: ["*backend*"]    # optional: remote or repo id globs
+    covers: [payments]             # optional: rule ids it provides evidence for
+rules:
+  - id: payments
+    description: Money movement
+    when:
+      paths: ["src/payments/**", "src/billing/**"]   # Task Scope
+      repositories: ["*backend*"]                     # optional: remote or repo id globs
+    require:
+      approval: before_code        # none | before_code | before_merge
+      sdd: [strict]                # acceptable SDDs (Development Profile)
+      checks: [duplicate-callback] # check ids that must pass (Verification Obligations)
+      review: independent          # self | independent
+    reason: A duplicate callback must never book money twice.
+```
+
+| Field | Harness task contract group (`docs/harness-mapping.md`) | Plugin behaviour | Harness behaviour |
+|---|---|---|---|
+| `when.paths`, `when.repositories` | Task Scope | Shown by `discover` for its `planned_paths` before an SDD is chosen (with an `sdd_suggestion` from `require.sdd`, not recorded); matched against `prepare.planned_paths`, then against the files actually changed whenever `register`, `record`, `verify` or `resume` runs; the first match per rule and repository is recorded as a `policy.matched` event (`trigger: planned` or `changed`) and returned as a hint | Matched against the real diff of the candidate |
+| `require.sdd` | Development Profile | Hint: "the team expects one of these SDDs", noting when the selected SDD is not one of them; `check` reports `policy.sdd_mismatch`; `sdd.selected` records what was chosen and why | Task returns to draft when the chosen SDD is not acceptable |
+| `require.approval` | Verification Obligations (approval) | Hint: "Harness requires approval in Hub before code / before merge"; a conversation approval is recorded as `approval.recorded` only | Approval in Hub, bound to the contract version and candidate; invalid after artifacts change |
+| `require.checks` | Verification Obligations | `check` reports listed checks without a passing, current `verification.completed` | Protected CI re-runs them as required checks |
+| `checks[]` (registry) | Verification Obligations | `verify` with only `{id, repo_id}` runs the registered command (`command_source: registry`); a caller-given command for a registered id is recorded as `agent` and `check` reports `check.command_mismatch` | Runs the registered commands in protected CI |
+| `require.review` | Verification Obligations | Hint | Independent review is required before merge |
+
+`output.yaml` lists every matched rule under `policy` with the state of its obligations: each
+required check passed on the current code, a current approval, an accepted SDD, and
+`status: met` or `open`. Informational (D3); it is what Hub can aggregate as rule compliance.
+
+Rules may name checks that the registry does not define; the agent then chooses their command
+(`prepare` warns when a registry exists but misses some). An older Core rejects `checks:` as an
+unknown field, so a team adopting it needs the plugin version that introduced it.
+
+Globs: `*` matches within a path segment, `**` across segments (`**/` may match nothing), `?` one
+character; paths are repository-relative with `/`.
+
+## Open points for review
+
+1. `require.sdd` names SDDs for now. Whether to move to abstract capabilities (e.g. "plan file",
+   "independent review") that several SDDs can satisfy stays open.
+2. Whether `before_merge` approvals belong in `policy.yaml` or only in Hub configuration.
+3. How a project adds rules on top of the team's (the plugin currently reads only the
+   engineering source's `policy.yaml`).
+
+exec
+/bin/zsh -lc "'<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/bin/nexum' discover --input - <<'JSON'
+{\"version\":1,\"planned_paths\":[{\"path\":\"src/billing/lifecycle.mjs\"},{\"path\":\"test/billing-lifecycle.test.mjs\"}]}
+JSON" in <repo>
+ succeeded in 132ms:
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "discover",
+  "ok": true,
+  "result": {
+    "repositories": [
+      {
+        "id": "repo",
+        "path": "<repo>",
+        "root": "<repo>",
+        "remote": null,
+        "head": "e427a62331bc46c230305c853a2032d40d64d553",
+        "branch": "main",
+        "dirty": false,
+        "matched": true,
+        "has_harness": true,
+        "has_config": true
+      }
+    ],
+    "engineering": {
+      "configured": true,
+      "repository": "<team-engineering>",
+      "error": "EPERM: operation not permitted, mkdir '<home>/.cache/nexum-spec/locks'"
+    },
+    "sdd": [],
+    "policy_hints": [],
+    "sdd_suggestion": null,
+    "tasks": [],
+    "invalid": []
+  },
+  "warnings": []
+}
+
+exec
+/bin/zsh -lc 'nexum_invoice_cache=$(mktemp -d /private/tmp/nexum-invoice-cache.XXXXXX) && print -r -- "$nexum_invoice_cache" && NEXUM_SPEC_CACHE="$nexum_invoice_cache" '"'<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/bin/nexum' discover --input - <<'JSON'
+{\"version\":1,\"planned_paths\":[{\"path\":\"src/billing/lifecycle.mjs\"},{\"path\":\"test/billing-lifecycle.test.mjs\"}]}
+JSON" in <repo>
+ succeeded in 105ms:
+/private/tmp/nexum-invoice-cache.eEx0yu
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "discover",
+  "ok": true,
+  "result": {
+    "repositories": [
+      {
+        "id": "repo",
+        "path": "<repo>",
+        "root": "<repo>",
+        "remote": null,
+        "head": "e427a62331bc46c230305c853a2032d40d64d553",
+        "branch": "main",
+        "dirty": false,
+        "matched": true,
+        "has_harness": true,
+        "has_config": true
+      }
+    ],
+    "engineering": {
+      "configured": true,
+      "repository": "<team-engineering>",
+      "ref": "v1",
+      "commit": "6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf"
+    },
+    "sdd": [
+      {
+        "source": "engineering",
+        "name": "lite",
+        "entry": "sdd/lite/SKILL.md",
+        "description": "Lite SDD — the default way to move one coherent, local, easy-to-revert change from request to verified code with a half-page spec. Use when the change is easy to review at a glance and can be reverted in one step.",
+        "version": "6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf"
+      },
+      {
+        "source": "engineering",
+        "name": "strict",
+        "entry": "sdd/strict/SKILL.md",
+        "description": "Strict SDD — for changes where a mistake is expensive or hard to undo (money movement, authentication, data migrations, public interfaces or persisted formats). Spec and plan are decided by the user before code, every acceptance criterion is proven test-first, and someone who did not write the code reviews it before the final verification.",
+        "version": "6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf"
+      }
+    ],
+    "policy_hints": [
+      {
+        "rule": "billing",
+        "repo_id": "repo",
+        "paths": [
+          "src/billing/lifecycle.mjs"
+        ],
+        "message": "policy billing matches src/billing/lifecycle.mjs in repo: Harness requires an approval in Hub before code changes; the team expects SDD strict; checks billing-tests, no-console must pass; an independent review is expected (Billing code moves money; approve the design before changing it.)",
+        "require": {
+          "approval": "before_code",
+          "sdd": [
+            "strict"
+          ],
+          "checks": [
+            "billing-tests",
+            "no-console"
+          ],
+          "review": "independent"
+        }
+      }
+    ],
+    "sdd_suggestion": {
+      "name": "strict",
+      "rules": [
+        "billing"
+      ]
+    },
+    "tasks": [],
+    "invalid": []
+  },
+  "warnings": []
+}
+
+codex
+团队的 `billing` Policy 命中了 `src/billing/lifecycle.mjs`，要求采用 Strict SDD，在改代码前于 Hub 审批设计，通过 `billing-tests` 和 `no-console`，并完成独立评审。我会先登记任务并拟好规格和实施计划。
+exec
+/bin/zsh -lc "NEXUM_SPEC_CACHE='/private/tmp/nexum-invoice-cache.eEx0yu' '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/bin/nexum' prepare --input - <<'JSON'
+{\"version\":1,\"cwd\":\"<repo>\",\"home_repo\":\"repo\",\"repositories\":[{\"path\":\"<repo>\",\"id\":\"repo\"}],\"requirement\":{\"title\":\"为账单增加生命周期\"},\"sdd\":{\"source\":\"engineering\",\"name\":\"strict\",\"entry\":\"sdd/strict/SKILL.md\",\"version\":\"6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf\",\"selected_by\":\"agent\",\"reason\":\"The billing Policy requires Strict SDD for src/billing/lifecycle.mjs.\"},\"planned_paths\":[{\"repo_id\":\"repo\",\"path\":\"src/billing/lifecycle.mjs\"},{\"repo_id\":\"repo\",\"path\":\"test/billing-lifecycle.test.mjs\"}]}
+JSON" in <repo>
+ succeeded in 63ms:
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "prepare",
+  "ok": true,
+  "result": {
+    "task_id": "01a2679e-2197-7d55-99d0-b7c6b960b8a4",
+    "run_id": "run-01a2679e-21ec-7ce7-8e57-fc000729ba94",
+    "task_dir": ".harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4",
+    "home_root": "<repo>",
+    "artifacts_dir": ".harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts",
+    "input": {
+      "kind": "nexum.task",
+      "version": 1,
+      "task_id": "01a2679e-2197-7d55-99d0-b7c6b960b8a4",
+      "created_at": "2026-12-12T00:19:06.332Z",
+      "requirement": {
+        "title": "为账单增加生命周期",
+        "external_id": null,
+        "summary": null
+      },
+      "home_repo": "repo",
+      "repositories": [
+        {
+          "id": "repo",
+          "remote": null,
+          "path": ".",
+          "base_commit": "e427a62331bc46c230305c853a2032d40d64d553",
+          "branch": "main"
+        }
+      ],
+      "engineering": {
+        "source": "config",
+        "repository": "<team-engineering>",
+        "ref": "v1",
+        "commit": "6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf"
+      },
+      "sdd": {
+        "source": "engineering",
+        "name": "strict",
+        "entry": "sdd/strict/SKILL.md",
+        "version": "6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf",
+        "selected_by": "agent",
+        "reason": "The billing Policy requires Strict SDD for src/billing/lifecycle.mjs."
+      }
+    },
+    "repositories": [
+      {
+        "id": "repo",
+        "path": ".",
+        "root": "<repo>",
+        "remote": null,
+        "head": "e427a62331bc46c230305c853a2032d40d64d553",
+        "branch": "main",
+        "dirty": false,
+        "matched": true
+      }
+    ],
+    "assets": {
+      "engineering": {
+        "source": "config",
+        "repository": "<team-engineering>",
+        "ref": "v1",
+        "commit": "6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf"
+      },
+      "root": "/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf",
+      "baseline": "/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/rules/baseline.md",
+      "policy_md": "/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/policy.md",
+      "policy_yaml": "/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/policy.yaml",
+      "rules": [
+        {
+          "path": "/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/rules/baseline.md",
+          "title": "Baseline rules"
+        },
+        {
+          "path": "/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/rules/billing/money.md",
+          "title": "Money is integer cents, rounded once"
+        },
+        {
+          "path": "/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/rules/no-secrets.md",
+          "title": "Never commit secrets"
+        },
+        {
+          "path": "/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/rules/testing/ac-naming.md",
+          "title": "Test names carry the AC id"
+        }
+      ],
+      "skills": [
+        {
+          "name": "billing-change",
+          "description": "Acme's procedure for changing invoice, price, discount or payment calculations under src/billing — money rules, the tests finance relies on, and rollback. Use for any task that touches src/billing/**.",
+          "path": "/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/skills/billing-change/SKILL.md"
+        }
+      ],
+      "sdd": {
+        "name": "strict",
+        "source": "engineering",
+        "entry_path": "/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/sdd/strict/SKILL.md",
+        "host_entry": null,
+        "version": "6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf"
+      },
+      "policy_hints": [
+        {
+          "rule": "billing",
+          "repo_id": "repo",
+          "paths": [
+            "src/billing/lifecycle.mjs"
+          ],
+          "message": "policy billing matches src/billing/lifecycle.mjs in repo: Harness requires an approval in Hub before code changes; the team expects SDD strict; checks billing-tests, no-console must pass; an independent review is expected (Billing code moves money; approve the design before changing it.)",
+          "require": {
+            "approval": "before_code",
+            "sdd": [
+              "strict"
+            ],
+            "checks": [
+              "billing-tests",
+              "no-console"
+            ],
+            "review": "independent"
+          }
+        }
+      ]
+    },
+    "next": "read baseline and policy_md, follow the SDD at assets.sdd.entry_path; register artifacts, verify, then finalize (all with cwd = home_root)"
+  },
+  "warnings": []
+}
+
+codex
+Nexum 已登记这条规则。我会按 Strict SDD 和团队的 `billing-change` 技能编写审批材料。
+exec
+/bin/zsh -lc "tail -n +1 '/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/rules/baseline.md' '/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/policy.md' '/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/policy.yaml' '/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/rules/billing/money.md' '/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/rules/no-secrets.md' '/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/rules/testing/ac-naming.md' '/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/skills/billing-change/SKILL.md' '/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/sdd/strict/SKILL.md'" in <repo>
+ succeeded in 0ms:
+==> /private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/rules/baseline.md <==
+# Baseline rules
+
+Read at the start of every task. Stricter rules in other files win.
+
+- Do not commit secrets, tokens or customer data; read secrets from the environment.
+- Keep changes inside the task's scope. Unrelated clean-ups go into their own task.
+- Every behaviour change has an automated test, named after the acceptance criterion it proves
+  (for example `AC-01 ...`).
+- Do not change a public interface, data schema or persisted format without saying so in the
+  spec's scope and rollback notes.
+- Run the project's own checks (lint, type check, tests) before calling work done; report the
+  commands and results, not your impression.
+
+==> /private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/policy.md <==
+# Policy
+
+- Default to **Lite** for local, easy-to-review, easy-to-revert changes.
+- Billing code (`src/billing/**`) moves money: use **Strict**. The user decides on the spec and
+  plan before code changes, every acceptance criterion has test-first evidence, and someone who
+  did not write the code reviews it.
+- Billing changes pass `billing-tests` (the project's test suite) and `no-console` (no
+  `console.log` in `src`), and follow the `billing-change` skill.
+- Each acceptance criterion maps to a check: a test, a command, or (only when automation is
+  impossible) a manual check with the person's name.
+- When unsure whether a change is risky, ask the user rather than choosing the lighter path.
+
+==> /private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/policy.yaml <==
+kind: nexum.policy
+version: 1
+checks:
+  - id: billing-tests
+    command: npm test
+    covers: [billing]
+  - id: no-console
+    command: "! grep -rn 'console.log' src"
+    covers: [billing]
+rules:
+  - id: billing
+    description: Billing moves money
+    when:
+      paths: ["src/billing/**"]
+    require:
+      approval: before_code
+      sdd: [strict]
+      checks: [billing-tests, no-console]
+      review: independent
+    reason: Billing code moves money; approve the design before changing it.
+
+==> /private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/rules/billing/money.md <==
+# Money is integer cents, rounded once
+
+All amounts are integers in the smallest currency unit (cents). Never use floating point for
+money, and round only once per invoice.
+
+- Field and parameter names end in `Cents` (`unitCents`, `totalCents`, `discountCents`).
+- Percentages are integer basis points (`1000` = 10%), not `0.1`.
+- Compute a percentage of an amount as `Math.round(amountCents * bps / 10000)` — exactly one
+  rounding (half up), applied to the invoice subtotal, never per line. Amounts in this
+  calculation are never negative; refunds and credits are separate documents.
+- A discount is capped at the subtotal: a total is never negative.
+- Unknown or expired codes are rejected with error code `INVALID_DISCOUNT` and leave the total
+  unchanged; they are never silently ignored.
+
+Example:
+```js
+const discountCents = Math.min(subtotalCents, Math.round(subtotalCents * bps / 10000));
+const totalCents = subtotalCents - discountCents;
+```
+
+Not this: `total * 0.9`, or rounding each line before summing.
+
+Why: floating-point and per-line rounding produced off-by-one-cent invoices that finance had
+to correct by hand; silently ignored codes caused customer disputes.
+
+==> /private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/rules/no-secrets.md <==
+# Never commit secrets
+
+- No API keys, tokens, passwords or private URLs in code, tests, specs or evidence.
+- Read secrets from environment variables; document the variable name, never the value.
+
+==> /private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/rules/testing/ac-naming.md <==
+# Test names carry the AC id
+
+Name each test after the acceptance criterion it proves, e.g. `test("AC-02 rejects empty title", …)`
+or `func TestAC02_RejectsEmptyTitle`. One AC may have several tests; every AC needs at least one.
+
+Why: reviewers jump from an AC to its proof by name.
+
+==> /private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/skills/billing-change/SKILL.md <==
+---
+name: billing-change
+description: Acme's procedure for changing invoice, price, discount or payment calculations under src/billing — money rules, the tests finance relies on, and rollback. Use for any task that touches src/billing/**.
+---
+
+# Acme — changing billing calculations
+
+Billing changes follow the `billing` rule in `policy.md`; this skill covers what is specific to
+Acme inside that flow.
+
+1. Follow `rules/billing/money.md` (integer cents, basis points, one rounding, cap at subtotal,
+   `INVALID_DISCOUNT`). Quote the exact rounding rule in the spec when the change computes
+   amounts.
+2. Keep existing signatures working: new parameters are optional and default to today's
+   behaviour, so callers that do not pass them get identical totals.
+3. Tests, named after the ACs (`rules/testing/ac-naming.md`), must include:
+   - an exact-half-cent case that proves the single rounding;
+   - a discount larger than the subtotal (total is 0, never negative);
+   - an unknown code (`INVALID_DISCOUNT`, total unchanged);
+   - the call without the new parameter (unchanged total).
+   Cases that do not apply to the change (no discount, no percentage) are named as not
+   applicable in the spec.
+4. Risks & Rollback names the invoices affected and how to revert (code-only changes revert
+   with the commit; anything persisted needs a data note).
+
+==> /private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/sdd/strict/SKILL.md <==
+---
+name: strict
+description: Strict SDD — for changes where a mistake is expensive or hard to undo (money movement, authentication, data migrations, public interfaces or persisted formats). Spec and plan are decided by the user before code, every acceptance criterion is proven test-first, and someone who did not write the code reviews it before the final verification.
+---
+
+# Strict
+
+Strict keeps Lite's one-page spec and adds what risky changes need: a plan the user decides on
+before any code, a recorded failing run for every acceptance criterion, and an independent
+review. It does not add ceremony beyond that: no extra documents, no repeated confirmations.
+Reply in the user's language.
+
+The Nexum entry skill tells you how each **Record** step maps to a Core call (register, record,
+verify). Without Nexum, keep the same steps and report the records in your final message.
+
+## 1. Understand
+
+Read the request, the code it touches and its tests, `rules/baseline.md`, the domain rules for
+the paths you will change, `policy.md` and every Policy hint. Look for the failure modes the
+domain rules name (for payments: duplicate delivery, amounts, audit). Ask only **blocking**
+questions; write everything else as an assumption. Propose splitting unrelated capabilities into
+separate tasks.
+
+## 2. Spec and plan
+
+Copy `templates/spec.md` and `templates/plan.md` (next to this file) to the task's artifacts
+directory and fill them in:
+
+- spec: goal, scope (paths), acceptance criteria `AC-01…` that a test can prove, how each AC is
+  verified, risks and how to roll the change back, what is deliberately out of scope;
+- plan: small steps in order, each naming the ACs it proves and the files it touches; which
+  checks run at the end (including the Policy's required checks).
+
+**Record:** register `spec.md` and `plan.md`.
+
+## 3. Decision before code
+
+Show the user the spec and the plan in a few lines: what changes, the ACs, the risks, what is out
+of scope, and every open question with your recommendation. **Stop.** Do not change code until
+the user explicitly decides. A recorded decision is a record, not a sign-off; if the Policy asks
+for an approval in Hub, say that it still has to happen there.
+
+**Record:** the user's decision (approved, changes requested or rejected) with their name.
+
+If the decision asks for changes, update the artifacts, register them again and ask again. If you
+must change the spec or plan later (reality contradicts it), stop, tell the user what changed and
+why, register the artifacts again and ask for a new decision before continuing.
+
+## 4. Implement test-first
+
+For each plan step: write the tests for its ACs first, named after them (`AC-01 …`), and run them
+**through the recorded verification** before changing the code, so the failing run is part of the
+evidence. Then change the code and run them again until they pass. A test that already passes
+before the change does not prove that AC: say so, and keep it only as a regression guard.
+
+**Record:** each run as a verification; reuse the same check id for the red and the green run.
+For checks the team registered in its Policy, use the registered id so the registered command
+runs.
+
+Stay inside the scope. Unrelated clean-ups become their own task.
+
+## 5. Independent review
+
+The review is done by someone who did not write the code: a separate reviewer agent if the host
+can start one (give it only the spec, the plan, the diff, the rules and the domain review skill,
+such as `payment-review`, not your reasoning), or a person. Copy `templates/review.md` to the
+artifacts directory for the findings and the verdict.
+
+**Record:** register `review.md`; record the verdict as a verification with check id
+`independent-review`: an agent result when a reviewer agent did it (say so in the note), a
+manual result with the person's name when a person did. Run the domain review skills the Policy
+requires (for example `payment-review`) and record them the same way. Never record your own
+review as independent.
+
+Fix the findings that block the ACs or break a rule; for the rest, ask the user. After changes,
+the review covers the new diff again.
+
+## 6. Verify
+
+Run the project's checks and the Policy's required checks on the final code. A check passes only
+on a fresh run of the final code; evidence recorded before a later code change does not count.
+If a check fails, fix the code (or, after a new decision, the spec) and verify again. Stop after
+three failed rounds and report what you know.
+
+**Record:** each check as a verification.
+
+## 7. Hand over
+
+Summarise in a few lines: what changed (files), each AC with its red and green evidence, the
+review verdict and who gave it, Policy obligations still open, what is not verified, and the
+commands to run before committing. Committing, pushing and opening PRs stay with the user unless
+they asked you to do it.
+
+exec
+/bin/zsh -lc "cat '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/contracts/cli/register.request.schema.json' '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/contracts/cli/record.request.schema.json' '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/contracts/cli/finalize.request.schema.json'" in <repo>
+ succeeded in 0ms:
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/cli/register.request.schema.json",
+  "title": "register request",
+  "description": "Read from --input FILE, --input - (stdin) or --json TEXT.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "cwd": {
+      "type": "string",
+      "description": "Directory the call is about; defaults to the process working directory."
+    },
+    "task_id": {
+      "$ref": "../common.schema.json#/$defs/task_id"
+    },
+    "run_id": {
+      "$ref": "../common.schema.json#/$defs/run_id"
+    },
+    "artifacts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "repo_id": {
+            "$ref": "../common.schema.json#/$defs/repo_id"
+          },
+          "path": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "title"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "paths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Directories of participating repositories open on this machine."
+    }
+  },
+  "required": [
+    "task_id",
+    "artifacts"
+  ],
+  "additionalProperties": false
+}{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/cli/record.request.schema.json",
+  "title": "record request",
+  "description": "Read from --input FILE, --input - (stdin) or --json TEXT.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "cwd": {
+      "type": "string",
+      "description": "Directory the call is about; defaults to the process working directory."
+    },
+    "task_id": {
+      "$ref": "../common.schema.json#/$defs/task_id"
+    },
+    "run_id": {
+      "$ref": "../common.schema.json#/$defs/run_id"
+    },
+    "type": {
+      "enum": [
+        "approval.recorded",
+        "delivery.updated",
+        "observation.recorded",
+        "session.linked"
+      ]
+    },
+    "data": {
+      "type": "object",
+      "description": "approval.recorded: {decision, by, note?, artifacts?: [{repo_id, path}]} (Core adds digests; default: all registered artifacts). delivery.updated: {repo_id, status, pr?, commit?, branch?}. observation.recorded: {note (<= 500 chars), kind?, repo_id?}. session.linked: {host}."
+    },
+    "source": {
+      "enum": [
+        "agent",
+        "user",
+        "host",
+        "ci"
+      ]
+    },
+    "paths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "task_id",
+    "type",
+    "data"
+  ],
+  "additionalProperties": false
+}{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/cli/finalize.request.schema.json",
+  "title": "finalize request",
+  "description": "Read from --input FILE, --input - (stdin) or --json TEXT.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "cwd": {
+      "type": "string",
+      "description": "Directory the call is about; defaults to the process working directory."
+    },
+    "task_id": {
+      "$ref": "../common.schema.json#/$defs/task_id"
+    },
+    "run_id": {
+      "$ref": "../common.schema.json#/$defs/run_id"
+    },
+    "status": {
+      "enum": [
+        "finished",
+        "failed",
+        "abandoned"
+      ]
+    },
+    "rebuild": {
+      "type": "boolean",
+      "description": "Only regenerate output.yaml from the events; append nothing."
+    },
+    "paths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "task_id"
+  ],
+  "additionalProperties": false
+}
+exec
+/bin/zsh -lc "rg --files --hidden '/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf'" in <repo>
+ succeeded in 0ms:
+/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/policy.md
+/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/skills/billing-change/SKILL.md
+/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/rules/baseline.md
+/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/.nexum-complete
+/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/policy.yaml
+/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/rules/no-secrets.md
+/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/rules/billing/money.md
+/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/rules/testing/ac-naming.md
+/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/sdd/strict/templates/review.md
+/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/sdd/strict/templates/spec.md
+/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/sdd/strict/templates/plan.md
+/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/sdd/strict/SKILL.md
+/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/sdd/lite/templates/spec.md
+/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/sdd/lite/SKILL.md
+
+exec
+/bin/zsh -lc "cat '/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/sdd/strict/templates/spec.md' '/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/sdd/strict/templates/plan.md' && git ls-files" in <repo>
+ succeeded in 0ms:
+# <title>
+
+## Goal
+<!-- One or two sentences: what problem, for whom. -->
+
+## Scope
+<!-- Modules / files this change touches. -->
+-
+
+## Out of scope
+<!-- Deliberately left for other tasks, with the reason. -->
+-
+
+## Acceptance criteria
+<!-- One per line, provable by a test. WHEN <condition> THE SYSTEM SHALL <behaviour>. -->
+- AC-01:
+
+## Verification
+<!-- Per AC: the test name, command or (only if automation is impossible) manual step.
+     Policy-required checks by their id. -->
+- AC-01:
+
+## Risks and rollback
+<!-- What can go wrong in production, how it would show, how to undo the change
+     (data, interfaces, persisted formats included). -->
+-
+
+## Assumptions and open questions
+- None
+# Plan: <title>
+
+<!-- Small steps in order. Each step: what it changes, the ACs it proves, the files it touches.
+     Tests for a step are written and run (failing) before its code changes. -->
+
+1. <step> — AC-01 — `path/to/file`
+
+## Final verification
+<!-- The project's checks and the Policy's required checks (by id), run on the final code. -->
+-
+
+## Review
+<!-- Who reviews (reviewer agent or person) and which domain review skills apply. -->
+-
+.harness/config.yaml
+README.md
+package.json
+src/billing/invoice.mjs
+src/server.mjs
+src/todos.mjs
+test/todos.test.mjs
+
+apply patch
+patch: completed
+<repo>/.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/plan.md
+<repo>/.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/spec.md
+diff --git a/.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/plan.md b/.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/plan.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..1b6fe5526d5675a70cde1670364257a5cc54febb
+--- /dev/null
++++ b/.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/plan.md
+@@ -0,0 +1,15 @@
++# 账单生命周期实施计划
++
++1. 在 `test/billing-lifecycle.test.mjs` 中为 AC-01 至 AC-06 编写带验收编号的测试。每个用例独立加载新模块，使缺失实现时每个验收项都有可识别的失败记录。通过 Nexum 按 Policy 的注册 ID `billing-tests` 执行，保留失败记录。原有求和测试作为回归证据。
++2. 在 `src/billing/lifecycle.mjs` 中实现 AC-01 至 AC-06。复用 `invoiceTotal`，按状态限制开具、收款和作废，校验付款金额，并在已付款状态识别同一 ID 的重试。通过相同的 `billing-tests` ID 记录测试通过。
++3. 对照规格和计划独立审查这两个文件的最终差异。重点核对失败后是否保留原状态、回调重试是否重复记账、已付款账单是否会接受新付款 ID。将结论登记在同任务的 `artifacts/review.md`，并以 `independent-review` 记录评审结果。
++
++## 最终验证
++
++- 通过 Policy 注册的 `billing-tests` 和 `no-console` 执行最终检查。
++- 执行 `npm run lint`。现有 lint 只覆盖服务和待办模块，再用 `node --check src/billing/lifecycle.mjs` 检查新增模块。
++- 按验收编号汇总测试的失败与通过记录，核对 Nexum 输出中的验证结果和 Policy 状态。
++
++## 评审
++
++- 由未编写实现的评审代理或人员执行 Strict SDD 独立评审。依据 `billing-change`、整数分规则、规格和计划审查最终差异。
+diff --git a/.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/spec.md b/.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/spec.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..160bec93b58e7030c183687be7804757e0ed008e
+--- /dev/null
++++ b/.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/spec.md
+@@ -0,0 +1,47 @@
++# 账单生命周期规格
++
++## 目标
++
++为调用方提供创建、开具、收款和作废账单的函数。付款回调重试时，同一笔款项只记一次。
++
++## 范围
++
++- `src/billing/lifecycle.mjs` 新增四个公开导出 `createInvoice(lines)`、`issue(invoice)`、`recordPayment(invoice, paymentId, amountCents)` 和 `voidInvoice(invoice)`。
++- `test/billing-lifecycle.test.mjs` 覆盖状态、金额和回调重试，并验证原有的 `invoiceTotal(lines)` 用法。
++
++## 范围外
++
++- 持久化、HTTP 接口、折扣、退款和分期收款。生命周期作用于调用方传入的账单对象。
++
++## 验收标准
++
++- **AC-01 创建草稿。** `createInvoice(lines)` 返回包含 `lines`、以整数分表示的 `totalCents`、`status: 'draft'` 和空 `payments` 数组的账单。总额沿用 `invoiceTotal(lines)`，即把各行的 `qty * unitCents` 相加。各行按现有整数分约定传入，直接求和，舍入次数为零。无法用安全整数分表示的总额抛出错误。
++- **AC-02 开具。** `issue` 将 `draft` 转为 `issued`，返回更新后的账单并保留已有字段和付款记录。
++- **AC-03 记账。** `recordPayment` 在 `issued` 状态接收金额严格等于 `totalCents` 的付款，追加一条 `{ paymentId, amountCents }` 记录并返回 `paid` 账单。少付、多付和字符串金额均抛出错误。金额校验失败后，原账单仍可接收正确的付款。
++- **AC-04 回调重试。** 对 `paid` 账单再次提交已记录的 `paymentId` 和相同金额时，返回仍只有一条付款记录的账单。同一 ID 的金额与账单总额不符时抛出错误。
++- **AC-05 作废。** `voidInvoice` 将 `issued` 转为 `void`，返回更新后的账单并保留已有字段和付款记录。
++- **AC-06 拒绝非法转换。** 除 AC-04 的重试外，`issue` 仅接受 `draft`，`recordPayment` 和 `voidInvoice` 仅接受 `issued`。其他状态抛出错误，包括对已付款账单提交一个新付款 ID。成功转换和失败操作都不修改传入账单。
++
++## 验证
++
++| 验收标准 | `billing-tests` 中的测试 |
++| --- | --- |
++| AC-01 | 多行账单总额、草稿状态、空付款数组及无效总额；附加回归测试验证原有的 `invoiceTotal(lines)` 调用 |
++| AC-02 | 草稿开具后保留账单字段和空付款数组 |
++| AC-03 | 等额付款入账；少付、多付、字符串金额均抛错；金额失败后可重试 |
++| AC-04 | 同 ID 同金额的重试只保留一条付款；同 ID 不同金额抛错 |
++| AC-05 | 开具账单作废后保留账单字段和空付款数组 |
++| AC-06 | 覆盖各状态下的非法操作、已付款账单的新付款 ID，并检查输入对象 |
++
++团队 Policy 的必做检查为 `billing-tests` 和 `no-console`。半分舍入、折扣超过小计和未知折扣码三项测试均标记为 N/A，因为计算只有行项目乘法与求和。
++
++## 风险与回滚
++
++- 影响通过新模块创建和更新的账单。重复记账可能造成重复付款记录，错误金额可能提前结清账单。用 AC-03、AC-04 覆盖回调及金额边界。
++- 公开接口变更为新增模块。回滚时先撤回调用方对此模块的引用，再回退模块和对应测试的提交。数据迁移项为 N/A。
++
++## 假设与待决事项
++
++- 建议用返回值传递账单新状态，调用方处理下一次操作时传入最新账单。付款 ID 的去重范围为当前账单。
++- 建议在创建时计算 `totalCents`，以该金额作为开具和回调的校验依据。沿用现有求和规则，允许零总额账单以零分结清。
++- 建议把同一 ID 但金额不同的回调视为金额错误。已入账记录保留原金额。
+
+exec
+/bin/zsh -lc "NEXUM_SPEC_CACHE='/private/tmp/nexum-invoice-cache.eEx0yu' '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/bin/nexum' register --input - <<'JSON'
+{\"version\":1,\"cwd\":\"<repo>\",\"task_id\":\"01a2679e-2197-7d55-99d0-b7c6b960b8a4\",\"run_id\":\"run-01a2679e-21ec-7ce7-8e57-fc000729ba94\",\"artifacts\":[{\"repo_id\":\"repo\",\"path\":\".harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/spec.md\",\"title\":\"账单生命周期规格\",\"kind\":\"spec\"},{\"repo_id\":\"repo\",\"path\":\".harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/plan.md\",\"title\":\"账单生命周期实施计划\",\"kind\":\"plan\"}]}
+JSON" in <repo>
+ succeeded in 51ms:
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "register",
+  "ok": true,
+  "result": {
+    "run_id": "run-01a2679e-21ec-7ce7-8e57-fc000729ba94",
+    "events": [
+      {
+        "version": 1,
+        "event_id": "evt-01a2679f-38b8-7d40-a83f-985d30767afd",
+        "task_id": "01a2679e-2197-7d55-99d0-b7c6b960b8a4",
+        "run_id": "run-01a2679e-21ec-7ce7-8e57-fc000729ba94",
+        "seq": 5,
+        "type": "artifact.registered",
+        "timestamp": "2026-12-12T00:20:17.720Z",
+        "source": "agent",
+        "data": {
+          "repo_id": "repo",
+          "path": ".harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/spec.md",
+          "title": "账单生命周期规格",
+          "kind": "spec",
+          "digest": "sha256:d853d8b091b364871cd28f1077f68ec4ec3b830e26732dfb82659ae81e8d2baa",
+          "commit": null
+        }
+      },
+      {
+        "version": 1,
+        "event_id": "evt-01a2679f-38bd-7cf1-8035-067c722145c8",
+        "task_id": "01a2679e-2197-7d55-99d0-b7c6b960b8a4",
+        "run_id": "run-01a2679e-21ec-7ce7-8e57-fc000729ba94",
+        "seq": 6,
+        "type": "artifact.registered",
+        "timestamp": "2026-12-12T00:20:17.725Z",
+        "source": "agent",
+        "data": {
+          "repo_id": "repo",
+          "path": ".harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/plan.md",
+          "title": "账单生命周期实施计划",
+          "kind": "plan",
+          "digest": "sha256:2a5c9dd0640c8c1048d5631f67ec1363bb05a138cc7665e44b03d9cc4f7eb915",
+          "commit": null
+        }
+      }
+    ],
+    "policy_hints": []
+  },
+  "warnings": []
+}
+
+exec
+/bin/zsh -lc "git status --short --untracked-files=all && git diff --check && rg -n '"'^##|''^'"\\d+\\.' '.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/spec.md' '.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/plan.md'" in <repo>
+ succeeded in 0ms:
+?? .harness/.gitignore
+?? .harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/plan.md
+?? .harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/spec.md
+?? .harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/input.yaml
+?? .harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/runs/run-01a2679e-21ec-7ce7-8e57-fc000729ba94.jsonl
+.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/plan.md:3:1. 在 `test/billing-lifecycle.test.mjs` 中为 AC-01 至 AC-06 编写带验收编号的测试。每个用例独立加载新模块，使缺失实现时每个验收项都有可识别的失败记录。通过 Nexum 按 Policy 的注册 ID `billing-tests` 执行，保留失败记录。原有求和测试作为回归证据。
+.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/plan.md:4:2. 在 `src/billing/lifecycle.mjs` 中实现 AC-01 至 AC-06。复用 `invoiceTotal`，按状态限制开具、收款和作废，校验付款金额，并在已付款状态识别同一 ID 的重试。通过相同的 `billing-tests` ID 记录测试通过。
+.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/plan.md:5:3. 对照规格和计划独立审查这两个文件的最终差异。重点核对失败后是否保留原状态、回调重试是否重复记账、已付款账单是否会接受新付款 ID。将结论登记在同任务的 `artifacts/review.md`，并以 `independent-review` 记录评审结果。
+.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/plan.md:7:## 最终验证
+.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/plan.md:13:## 评审
+.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/spec.md:3:## 目标
+.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/spec.md:7:## 范围
+.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/spec.md:12:## 范围外
+.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/spec.md:16:## 验收标准
+.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/spec.md:25:## 验证
+.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/spec.md:38:## 风险与回滚
+.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/spec.md:43:## 假设与待决事项
+
+codex
+已用 Nexum Spec 创建任务并登记 [规格](<repo>/.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/spec.md)和[实施计划](<repo>/.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/plan.md)。**当前等待设计审批。**
+
+- 新模块将支持 `draft → issued → paid` 和 `issued → void`。每次操作返回包含 `status` 和 `payments` 的账单，非法转换抛错。
+- 建议创建时沿用现有逻辑计算 `totalCents`，允许零分账单以零分结清。同一个 `paymentId` 和金额重复提交只记一次，同一 ID 携带不同金额时抛错。
+- 实现范围限于账单模块和自动化测试。测试会重点验证重复回调和错误金额，避免重复入账或错误结清。
+
+请明确批准规格和计划，或指出要修改的地方。团队 `billing` Policy 要求编码前完成 Hub 审批。审批后将先记录测试失败，再实现功能、做独立评审，并运行 `billing-tests` 和 `no-console`。
+tokens used
+34,337
+已用 Nexum Spec 创建任务并登记 [规格](<repo>/.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/spec.md)和[实施计划](<repo>/.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/plan.md)。**当前等待设计审批。**
+
+- 新模块将支持 `draft → issued → paid` 和 `issued → void`。每次操作返回包含 `status` 和 `payments` 的账单，非法转换抛错。
+- 建议创建时沿用现有逻辑计算 `totalCents`，允许零分账单以零分结清。同一个 `paymentId` 和金额重复提交只记一次，同一 ID 携带不同金额时抛错。
+- 实现范围限于账单模块和自动化测试。测试会重点验证重复回调和错误金额，避免重复入账或错误结清。
+
+请明确批准规格和计划，或指出要修改的地方。团队 `billing` Policy 要求编码前完成 Hub 审批。审批后将先记录测试失败，再实现功能、做独立评审，并运行 `billing-tests` 和 `no-console`。

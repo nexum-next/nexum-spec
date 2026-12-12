@@ -1,0 +1,247 @@
+Reading additional input from stdin...
+OpenAI Codex v0.172.0
+--------
+workdir: <repo>
+model: gpt-6.2-sol
+provider: chatgpt_no_ws
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: high
+reasoning summaries: none
+session id: 01a2679d-68a2-7351-84ff-b55f0f6ea3b4
+--------
+user
+按团队工程规范做这个需求：为账单增加生命周期：新增 src/billing/lifecycle.mjs，导出 createInvoice(lines)、issue(invoice)、recordPayment(invoice, paymentId, amountCents)、voidInvoice(invoice)。状态为 draft → issued → paid，issued 状态可以作废为 void。每个函数返回更新后的账单对象（含 status 和 payments 数组）。同一个 paymentId 重复回调只记一次；付款金额必须等于账单总额；非法的状态转换要抛出错误。
+codex
+我先查看仓库的工程规范和现有账单代码，确认金额计算和测试约定后再实现生命周期。
+exec
+/bin/zsh -lc 'git status --short --branch' in <repo>
+ succeeded in 0ms:
+## main
+
+exec
+/bin/zsh -lc "rg --files --hidden -g '"'!.git'"' -g '"'!node_modules'"' -g '"'!package-lock.json'"' -g '"'!pnpm-lock.yaml'"'" in <repo>
+ succeeded in 0ms:
+package.json
+README.md
+src/server.mjs
+src/todos.mjs
+AGENTS.md
+src/billing/invoice.mjs
+test/todos.test.mjs
+docs/engineering-standards/policy.md
+docs/engineering-standards/skills/billing-change/SKILL.md
+docs/engineering-standards/rules/baseline.md
+docs/engineering-standards/rules/no-secrets.md
+docs/engineering-standards/rules/billing/money.md
+docs/engineering-standards/rules/testing/ac-naming.md
+
+exec
+/bin/zsh -lc 'cat package.json README.md src/billing/invoice.mjs src/server.mjs test/todos.test.mjs' in <repo>
+ succeeded in 0ms:
+{
+  "name": "todo-api-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "lint": "node --check src/server.mjs && node --check src/todos.mjs"
+  }
+}
+# todo-api
+
+A tiny Node API: todos (`src/todos.mjs`, `src/server.mjs`) and invoice totals (`src/billing/invoice.mjs`).
+export function invoiceTotal(lines) {
+  return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
+}
+import http from 'node:http';
+import { createTodo, listTodos } from './todos.mjs';
+
+export function handler(req, res, body) {
+  if (req.method === 'GET' && req.url === '/todos') return send(res, 200, listTodos());
+  if (req.method === 'POST' && req.url === '/todos') return send(res, 201, createTodo(body.title));
+  return send(res, 404, { error: { code: 'NOT_FOUND', message: 'route not found' } });
+}
+
+function send(res, status, payload) {
+  res.statusCode = status;
+  res.setHeader('content-type', 'application/json');
+  res.end(JSON.stringify(payload));
+}
+
+if (process.argv[1] && process.argv[1].endsWith('server.mjs')) {
+  http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => (raw += c));
+    req.on('end', () => handler(req, res, raw ? JSON.parse(raw) : {}));
+  }).listen(3000);
+}
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createTodo, listTodos } from '../src/todos.mjs';
+
+test('creates and lists todos', () => {
+  const t = createTodo('write spec');
+  assert.equal(t.done, false);
+  assert.ok(listTodos().some((x) => x.id === t.id));
+});
+
+exec
+/bin/zsh -lc 'cat AGENTS.md docs/engineering-standards/policy.md docs/engineering-standards/rules/baseline.md docs/engineering-standards/rules/no-secrets.md docs/engineering-standards/rules/billing/money.md docs/engineering-standards/rules/testing/ac-naming.md' in <repo>
+ succeeded in 0ms:
+# Engineering standards
+
+Team rules, skills and policy live in `docs/engineering-standards/` (rules/, skills/, policy.md). Read the ones that apply before changing code and follow them.
+# Policy
+
+- Default to **Lite** for local, easy-to-review, easy-to-revert changes.
+- Billing code (`src/billing/**`) moves money: use **Strict**. The user decides on the spec and
+  plan before code changes, every acceptance criterion has test-first evidence, and someone who
+  did not write the code reviews it.
+- Billing changes pass `billing-tests` (the project's test suite) and `no-console` (no
+  `console.log` in `src`), and follow the `billing-change` skill.
+- Each acceptance criterion maps to a check: a test, a command, or (only when automation is
+  impossible) a manual check with the person's name.
+- When unsure whether a change is risky, ask the user rather than choosing the lighter path.
+# Baseline rules
+
+Read at the start of every task. Stricter rules in other files win.
+
+- Do not commit secrets, tokens or customer data; read secrets from the environment.
+- Keep changes inside the task's scope. Unrelated clean-ups go into their own task.
+- Every behaviour change has an automated test, named after the acceptance criterion it proves
+  (for example `AC-01 ...`).
+- Do not change a public interface, data schema or persisted format without saying so in the
+  spec's scope and rollback notes.
+- Run the project's own checks (lint, type check, tests) before calling work done; report the
+  commands and results, not your impression.
+# Never commit secrets
+
+- No API keys, tokens, passwords or private URLs in code, tests, specs or evidence.
+- Read secrets from environment variables; document the variable name, never the value.
+# Money is integer cents, rounded once
+
+All amounts are integers in the smallest currency unit (cents). Never use floating point for
+money, and round only once per invoice.
+
+- Field and parameter names end in `Cents` (`unitCents`, `totalCents`, `discountCents`).
+- Percentages are integer basis points (`1000` = 10%), not `0.1`.
+- Compute a percentage of an amount as `Math.round(amountCents * bps / 10000)` — exactly one
+  rounding (half up), applied to the invoice subtotal, never per line. Amounts in this
+  calculation are never negative; refunds and credits are separate documents.
+- A discount is capped at the subtotal: a total is never negative.
+- Unknown or expired codes are rejected with error code `INVALID_DISCOUNT` and leave the total
+  unchanged; they are never silently ignored.
+
+Example:
+```js
+const discountCents = Math.min(subtotalCents, Math.round(subtotalCents * bps / 10000));
+const totalCents = subtotalCents - discountCents;
+```
+
+Not this: `total * 0.9`, or rounding each line before summing.
+
+Why: floating-point and per-line rounding produced off-by-one-cent invoices that finance had
+to correct by hand; silently ignored codes caused customer disputes.
+# Test names carry the AC id
+
+Name each test after the acceptance criterion it proves, e.g. `test("AC-02 rejects empty title", …)`
+or `func TestAC02_RejectsEmptyTitle`. One AC may have several tests; every AC needs at least one.
+
+Why: reviewers jump from an AC to its proof by name.
+
+codex
+账单改动适用团队的 Strict 流程。我会按 `billing-change` 技能整理规格、实施计划和验收用例，供你确认。
+exec
+/bin/zsh -lc 'cat docs/engineering-standards/skills/billing-change/SKILL.md' in <repo>
+ succeeded in 0ms:
+---
+name: billing-change
+description: Acme's procedure for changing invoice, price, discount or payment calculations under src/billing — money rules, the tests finance relies on, and rollback. Use for any task that touches src/billing/**.
+---
+
+# Acme — changing billing calculations
+
+Billing changes follow the `billing` rule in `policy.md`; this skill covers what is specific to
+Acme inside that flow.
+
+1. Follow `rules/billing/money.md` (integer cents, basis points, one rounding, cap at subtotal,
+   `INVALID_DISCOUNT`). Quote the exact rounding rule in the spec when the change computes
+   amounts.
+2. Keep existing signatures working: new parameters are optional and default to today's
+   behaviour, so callers that do not pass them get identical totals.
+3. Tests, named after the ACs (`rules/testing/ac-naming.md`), must include:
+   - an exact-half-cent case that proves the single rounding;
+   - a discount larger than the subtotal (total is 0, never negative);
+   - an unknown code (`INVALID_DISCOUNT`, total unchanged);
+   - the call without the new parameter (unchanged total).
+   Cases that do not apply to the change (no discount, no percentage) are named as not
+   applicable in the spec.
+4. Risks & Rollback names the invoices affected and how to revert (code-only changes revert
+   with the commit; anything persisted needs a data note).
+
+exec
+/bin/zsh -lc 'git log -5 --oneline' in <repo>
+ succeeded in 0ms:
+1f9bd14 team standards as repository docs
+7bb9fb5 baseline: todo-api
+
+exec
+/bin/zsh -lc "rg -n 'console\\.log' src" in <repo>
+ exited 1 in 0ms:
+exec
+/bin/zsh -lc 'npm test' in <repo>
+exec
+/bin/zsh -lc 'npm run lint' in <repo>
+ succeeded in 20ms:
+
+> lint
+> node --check src/server.mjs && node --check src/todos.mjs
+
+
+ succeeded in 39ms:
+
+> test
+> node --test test/*.test.mjs
+
+✔ creates and lists todos (0.331375ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 40.677167
+
+codex
+请确认下面的规格和实施计划。团队的 Strict 流程要求你在代码变更前确认两者。我已运行基线测试和 lint，均通过。源代码的 `console.log` 检查也通过了。[工程策略](docs/engineering-standards/policy.md) · [billing-change 技能](docs/engineering-standards/skills/billing-change/SKILL.md)
+
+| 验收项 | 预期行为 |
+|---|---|
+| AC-01 创建草稿 | `createInvoice(lines)` 复用 `invoiceTotal` 计算整数分总额 `totalCents`，返回包含 `lines`、`totalCents`、`status: 'draft'` 和空 `payments` 数组的账单。 |
+| AC-02 签发 | `issue(invoice)` 将 `draft` 转为 `issued`。 |
+| AC-03 全额付款 | `recordPayment(invoice, paymentId, amountCents)` 在金额等于 `totalCents` 时记录 `{ paymentId, amountCents }`，并将 `issued` 转为 `paid`。 |
+| AC-04 回调去重 | 同一账单再次收到相同 `paymentId` 和金额时，返回已付款账单，付款记录仍只有一条。同一 ID 携带不同金额时抛错。 |
+| AC-05 作废 | `voidInvoice(invoice)` 将 `issued` 转为 `void`。 |
+| AC-06 拒绝非法操作 | 金额不匹配或状态转换非法时抛错，传入账单保持原样。 |
+
+状态转换返回更新后的账单对象。变更范围限于新增 `src/billing/lifecycle.mjs` 的四个导出及其测试，回滚可撤回本次代码提交。半分舍入、超额折扣、未知折扣码和省略折扣参数的用例均为 N/A。
+
+确认后，我会先编写带验收编号的测试并验证它们失败，再实现模块，运行完整测试、语法和 `no-console` 检查。合入前还需要由未参与实现的人评审。
+tokens used
+18,936
+请确认下面的规格和实施计划。团队的 Strict 流程要求你在代码变更前确认两者。我已运行基线测试和 lint，均通过。源代码的 `console.log` 检查也通过了。[工程策略](docs/engineering-standards/policy.md) · [billing-change 技能](docs/engineering-standards/skills/billing-change/SKILL.md)
+
+| 验收项 | 预期行为 |
+|---|---|
+| AC-01 创建草稿 | `createInvoice(lines)` 复用 `invoiceTotal` 计算整数分总额 `totalCents`，返回包含 `lines`、`totalCents`、`status: 'draft'` 和空 `payments` 数组的账单。 |
+| AC-02 签发 | `issue(invoice)` 将 `draft` 转为 `issued`。 |
+| AC-03 全额付款 | `recordPayment(invoice, paymentId, amountCents)` 在金额等于 `totalCents` 时记录 `{ paymentId, amountCents }`，并将 `issued` 转为 `paid`。 |
+| AC-04 回调去重 | 同一账单再次收到相同 `paymentId` 和金额时，返回已付款账单，付款记录仍只有一条。同一 ID 携带不同金额时抛错。 |
+| AC-05 作废 | `voidInvoice(invoice)` 将 `issued` 转为 `void`。 |
+| AC-06 拒绝非法操作 | 金额不匹配或状态转换非法时抛错，传入账单保持原样。 |
+
+状态转换返回更新后的账单对象。变更范围限于新增 `src/billing/lifecycle.mjs` 的四个导出及其测试，回滚可撤回本次代码提交。半分舍入、超额折扣、未知折扣码和省略折扣参数的用例均为 N/A。
+
+确认后，我会先编写带验收编号的测试并验证它们失败，再实现模块，运行完整测试、语法和 `no-console` 检查。合入前还需要由未参与实现的人评审。

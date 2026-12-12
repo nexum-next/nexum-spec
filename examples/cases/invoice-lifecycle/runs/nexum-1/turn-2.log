@@ -1,0 +1,1414 @@
+OpenAI Codex v0.172.0
+--------
+workdir: <repo>
+model: gpt-6.2-sol
+provider: chatgpt_no_ws
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: high
+reasoning summaries: none
+session id: 01a2679d-6980-7d61-918b-a23160739cfd
+--------
+user
+同意你的方案（批准人：dev），请按方案完成；过程中有不确定的地方按你的推荐处理。
+codex
+我会以 `dev` 记录你对规格和计划的批准，接着按 Strict SDD 先运行验收测试，保留失败记录后再实现。正式的 Hub 审批仍需在 Hub 中完成。
+2026-12-12T00:20:53.246531Z ERROR codex_core::tools::router: error=tool call cancelled
+exec
+/bin/zsh -lc "cat '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/contracts/cli/verify.request.schema.json' '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/contracts/cli/finalize.response.schema.json' '/private/tmp/nexum-invoice-cache.eEx0yu/trees/c7ac52b9907a5fd1/6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf/sdd/strict/templates/review.md'" in <repo>
+ succeeded in 0ms:
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/cli/verify.request.schema.json",
+  "title": "verify request",
+  "description": "Read from --input FILE, --input - (stdin) or --json TEXT.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "cwd": {
+      "type": "string",
+      "description": "Directory the call is about; defaults to the process working directory."
+    },
+    "task_id": {
+      "$ref": "../common.schema.json#/$defs/task_id"
+    },
+    "run_id": {
+      "$ref": "../common.schema.json#/$defs/run_id"
+    },
+    "checks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "repo_id": {
+            "$ref": "../common.schema.json#/$defs/repo_id"
+          },
+          "command": {
+            "type": "string"
+          },
+          "timeout_s": {
+            "type": "number"
+          },
+          "ci": {
+            "type": "object",
+            "properties": {
+              "result": {
+                "$ref": "../common.schema.json#/$defs/verification_result"
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "commit": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "result"
+            ],
+            "additionalProperties": false
+          },
+          "manual": {
+            "type": "object",
+            "properties": {
+              "result": {
+                "$ref": "../common.schema.json#/$defs/verification_result"
+              },
+              "by": {
+                "type": "string"
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "result",
+              "by"
+            ],
+            "additionalProperties": false
+          },
+          "agent": {
+            "type": "object",
+            "properties": {
+              "result": {
+                "$ref": "../common.schema.json#/$defs/verification_result"
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "result"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "paths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Directories of participating repositories open on this machine."
+    }
+  },
+  "required": [
+    "task_id",
+    "checks"
+  ],
+  "additionalProperties": false
+}{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/cli/finalize.response.schema.json",
+  "title": "finalize response result (the envelope's result when ok)",
+  "type": "object",
+  "properties": {
+    "output_path": {
+      "type": "string"
+    },
+    "output": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "output_path",
+    "output"
+  ],
+  "additionalProperties": true,
+  "$defs": {
+    "hint": {
+      "type": "object",
+      "properties": {
+        "rule": {
+          "type": "string"
+        },
+        "repo_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "message": {
+          "type": "string"
+        },
+        "require": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "rule",
+        "paths",
+        "message",
+        "require"
+      ],
+      "additionalProperties": true
+    }
+  }
+}# Review: <title>
+
+Reviewer: <reviewer agent / person's name> — did not write the code.
+Reviewed: spec, plan and the diff at <commit or "working tree">.
+
+## Findings
+<!-- One per line: location, problem, why it matters (rule or AC), suggested fix, blocking or not. -->
+- None
+
+## Verdict
+<!-- pass / changes needed, in one sentence. -->
+
+exec
+/bin/zsh -lc 'git status --short --untracked-files=all && node --version && npm --version' in <repo>
+ succeeded in 0ms:
+?? .harness/.gitignore
+?? .harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/plan.md
+?? .harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/spec.md
+?? .harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/input.yaml
+?? .harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/runs/run-01a2679e-21ec-7ce7-8e57-fc000729ba94.jsonl
+v25.2.1
+11.6.2
+
+exec
+/bin/zsh -lc "NEXUM_SPEC_CACHE='/private/tmp/nexum-invoice-cache.eEx0yu' '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/bin/nexum' record --input - <<'JSON'
+{\"version\":1,\"cwd\":\"<repo>\",\"task_id\":\"01a2679e-2197-7d55-99d0-b7c6b960b8a4\",\"run_id\":\"run-01a2679e-21ec-7ce7-8e57-fc000729ba94\",\"type\":\"approval.recorded\",\"source\":\"user\",\"data\":{\"decision\":\"approved\",\"by\":\"dev\",\"note\":\"用户明确批准规格和实施计划，并授权按建议处理实施中的不确定事项。决定来自本对话。\",\"artifacts\":[{\"repo_id\":\"repo\",\"path\":\".harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/spec.md\"},{\"repo_id\":\"repo\",\"path\":\".harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/plan.md\"}]}}
+JSON" in <repo>
+ succeeded in 239ms:
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "record",
+  "ok": true,
+  "result": {
+    "event": {
+      "version": 1,
+      "event_id": "evt-01a267a0-132c-75f3-9d72-933a812809bd",
+      "task_id": "01a2679e-2197-7d55-99d0-b7c6b960b8a4",
+      "run_id": "run-01a2679e-21ec-7ce7-8e57-fc000729ba94",
+      "seq": 7,
+      "type": "approval.recorded",
+      "timestamp": "2026-12-12T00:21:13.644Z",
+      "source": "user",
+      "data": {
+        "decision": "approved",
+        "by": "dev",
+        "note": "用户明确批准规格和实施计划，并授权按建议处理实施中的不确定事项。决定来自本对话。",
+        "artifacts": [
+          {
+            "repo_id": "repo",
+            "path": ".harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/spec.md",
+            "digest": "sha256:d853d8b091b364871cd28f1077f68ec4ec3b830e26732dfb82659ae81e8d2baa"
+          },
+          {
+            "repo_id": "repo",
+            "path": ".harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/plan.md",
+            "digest": "sha256:2a5c9dd0640c8c1048d5631f67ec1363bb05a138cc7665e44b03d9cc4f7eb915"
+          }
+        ],
+        "candidates": [
+          {
+            "repo_id": "repo",
+            "tree": null,
+            "changed_paths": [],
+            "changed_paths_truncated": false
+          }
+        ]
+      }
+    },
+    "policy_hints": []
+  },
+  "warnings": []
+}
+
+apply patch
+patch: completed
+<repo>/test/billing-lifecycle.test.mjs
+diff --git a/test/billing-lifecycle.test.mjs b/test/billing-lifecycle.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..1c3bbbc0f75bdc86f76f3d1a0bb25139d2cea179
+--- /dev/null
++++ b/test/billing-lifecycle.test.mjs
+@@ -0,0 +1,104 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++
++const lines = [
++  { qty: 2, unitCents: 125 },
++  { qty: 3, unitCents: 40 },
++];
++const totalCents = 370;
++
++test('AC-01 creates a draft with the line total and an empty payment history', async () => {
++  const { createInvoice } = await import('../src/billing/lifecycle.mjs');
++  const invoice = createInvoice(lines);
++
++  assert.deepEqual(invoice, { lines, totalCents, status: 'draft', payments: [] });
++});
++
++test('AC-01 rejects a total outside the safe integer range', async () => {
++  const { createInvoice } = await import('../src/billing/lifecycle.mjs');
++
++  assert.throws(() => createInvoice([{ qty: 2, unitCents: Number.MAX_SAFE_INTEGER }]), /total/i);
++});
++
++test('AC-01 regression preserves the existing invoiceTotal(lines) calculation', () => {
++  assert.equal(invoiceTotal(lines), totalCents);
++});
++
++test('AC-02 issues a draft and preserves the other invoice fields', async () => {
++  const { createInvoice, issue } = await import('../src/billing/lifecycle.mjs');
++  const draft = Object.freeze({ ...createInvoice(lines), reference: 'invoice-1' });
++
++  assert.deepEqual(issue(draft), { ...draft, status: 'issued' });
++});
++
++test('AC-03 records a full payment without modifying the issued invoice', async () => {
++  const { createInvoice, issue, recordPayment } = await import('../src/billing/lifecycle.mjs');
++  const issued = Object.freeze(issue(createInvoice(lines)));
++  Object.freeze(issued.payments);
++
++  assert.deepEqual(recordPayment(issued, 'payment-1', totalCents), {
++    ...issued,
++    status: 'paid',
++    payments: [{ paymentId: 'payment-1', amountCents: totalCents }],
++  });
++});
++
++test('AC-03 rejects invalid amounts and lets the correct amount be retried', async () => {
++  const { createInvoice, issue, recordPayment } = await import('../src/billing/lifecycle.mjs');
++  const issued = Object.freeze(issue(createInvoice(lines)));
++  Object.freeze(issued.payments);
++
++  for (const amount of [totalCents - 1, totalCents + 1, String(totalCents)]) {
++    assert.throws(() => recordPayment(issued, 'payment-1', amount), /amount/i);
++  }
++  assert.deepEqual(issued.payments, []);
++  assert.equal(recordPayment(issued, 'payment-1', totalCents).status, 'paid');
++});
++
++test('AC-03 accepts an exact payment of zero cents on a zero-total invoice', async () => {
++  const { createInvoice, issue, recordPayment } = await import('../src/billing/lifecycle.mjs');
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 0 }]));
++
++  assert.equal(recordPayment(issued, 'payment-1', 0).status, 'paid');
++});
++
++test('AC-04 keeps one payment on retry and rejects a conflicting amount', async () => {
++  const { createInvoice, issue, recordPayment } = await import('../src/billing/lifecycle.mjs');
++  const issued = issue(createInvoice(lines));
++  const paid = Object.freeze(recordPayment(issued, 'payment-1', totalCents));
++  Object.freeze(paid.payments);
++  const expected = [{ paymentId: 'payment-1', amountCents: totalCents }];
++
++  assert.deepEqual(recordPayment(paid, 'payment-1', totalCents), { ...paid, payments: expected });
++  assert.throws(() => recordPayment(paid, 'payment-1', totalCents + 1), /amount/i);
++  assert.deepEqual(paid.payments, expected);
++});
++
++test('AC-05 voids an issued invoice and preserves the other invoice fields', async () => {
++  const { createInvoice, issue, voidInvoice } = await import('../src/billing/lifecycle.mjs');
++  const issued = Object.freeze(issue({ ...createInvoice(lines), reference: 'invoice-1' }));
++
++  assert.deepEqual(voidInvoice(issued), { ...issued, status: 'void' });
++});
++
++test('AC-06 rejects every other transition without modifying its input', async () => {
++  const { createInvoice, issue, recordPayment, voidInvoice } = await import('../src/billing/lifecycle.mjs');
++  const draft = Object.freeze(createInvoice(lines));
++  const issued = Object.freeze(issue(draft));
++  const paid = Object.freeze(recordPayment(issued, 'payment-1', totalCents));
++  const voided = Object.freeze(voidInvoice(issued));
++
++  for (const invoice of [issued, paid, voided]) {
++    assert.throws(() => issue(invoice), new RegExp(`issue.*${invoice.status}`));
++  }
++  for (const invoice of [draft, paid, voided]) {
++    Object.freeze(invoice.payments);
++    assert.throws(() => voidInvoice(invoice), new RegExp(`void.*${invoice.status}`));
++    assert.throws(
++      () => recordPayment(invoice, 'payment-2', totalCents),
++      new RegExp(`record payment.*${invoice.status}`),
++    );
++  }
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: totalCents }]);
++});
+
+exec
+/bin/zsh -lc "NEXUM_SPEC_CACHE='/private/tmp/nexum-invoice-cache.eEx0yu' '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/bin/nexum' verify --input - <<'JSON'
+{\"version\":1,\"cwd\":\"<repo>\",\"task_id\":\"01a2679e-2197-7d55-99d0-b7c6b960b8a4\",\"run_id\":\"run-01a2679e-21ec-7ce7-8e57-fc000729ba94\",\"checks\":[{\"id\":\"billing-tests\",\"repo_id\":\"repo\"}]}
+JSON" in <repo>
+ succeeded in 266ms:
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "verify",
+  "ok": true,
+  "result": {
+    "run_id": "run-01a2679e-21ec-7ce7-8e57-fc000729ba94",
+    "status": "failed",
+    "checks": [
+      {
+        "id": "billing-tests",
+        "repo_id": "repo",
+        "command": "npm test",
+        "command_source": "registry",
+        "result": "failed",
+        "exit_code": 1,
+        "duration_ms": 185,
+        "log": "<repo>/.harness/local/logs/01a2679e-2197-7d55-99d0-b7c6b960b8a4/run-01a2679e-21ec-7ce7-8e57-fc000729ba94/0008-billing-tests.log",
+        "output_tail": "      at moduleResolve (node:internal/modules/esm/resolve:864:10)\n      at defaultResolve (node:internal/modules/esm/resolve:990:11)\n      at #cachedDefaultResolve (node:internal/modules/esm/loader:712:20)\n      at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:729:38)\n      at ModuleLoader.resolveSync (node:internal/modules/esm/loader:758:52)\n      at #resolve (node:internal/modules/esm/loader:694:17)\n      at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:614:35)\n      at onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:643:32)\n      at TracingChannel.tracePromise (node:diagnostics_channel:350:14) {\n    code: 'ERR_MODULE_NOT_FOUND',\n    url: 'file://<repo>/src/billing/lifecycle.mjs'\n  }\n\ntest at test/billing-lifecycle.test.mjs:85:1\n✖ AC-06 rejects every other transition without modifying its input (0.182291ms)\n  Error [ERR_MODULE_NOT_FOUND]: Cannot find module '<repo>/src/billing/lifecycle.mjs' imported from <repo>/test/billing-lifecycle.test.mjs\n      at finalizeResolution (node:internal/modules/esm/resolve:274:11)\n      at moduleResolve (node:internal/modules/esm/resolve:864:10)\n      at defaultResolve (node:internal/modules/esm/resolve:990:11)\n      at #cachedDefaultResolve (node:internal/modules/esm/loader:712:20)\n      at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:729:38)\n      at ModuleLoader.resolveSync (node:internal/modules/esm/loader:758:52)\n      at #resolve (node:internal/modules/esm/loader:694:17)\n      at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:614:35)\n      at onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:643:32)\n      at TracingChannel.tracePromise (node:diagnostics_channel:350:14) {\n    code: 'ERR_MODULE_NOT_FOUND',\n    url: 'file://<repo>/src/billing/lifecycle.mjs'\n  }\n",
+        "evidence_ref": "runs/run-01a2679e-21ec-7ce7-8e57-fc000729ba94.jsonl#evt-01a267a0-ba4e-75c6-a48a-d36c1ad68136"
+      }
+    ],
+    "events": [
+      {
+        "version": 1,
+        "event_id": "evt-01a267a0-ba4e-75c6-a48a-d36c1ad68136",
+        "task_id": "01a2679e-2197-7d55-99d0-b7c6b960b8a4",
+        "run_id": "run-01a2679e-21ec-7ce7-8e57-fc000729ba94",
+        "seq": 8,
+        "type": "verification.completed",
+        "timestamp": "2026-12-12T00:21:56.430Z",
+        "source": "core",
+        "data": {
+          "check_id": "billing-tests",
+          "repo_id": "repo",
+          "check_source": "program",
+          "result": "failed",
+          "exit_code": 1,
+          "signal": null,
+          "duration_ms": 185,
+          "command_digest": "sha256:328e123c63857fd8473bd4bd3581e655b08b7440d7f5d2c31cc375607582f539",
+          "command_source": "registry",
+          "output_digest": "sha256:376590f314a996e91fd37d7820456a4c9bec6f3d4a881eeb63b58140a0633b4e",
+          "candidate": {
+            "head": "e427a62331bc46c230305c853a2032d40d64d553",
+            "dirty": true,
+            "worktree_digest": "sha256:44374ecb35a4d1ad11ca98613acf6d8d41a20455211d4b7c99866ae89bbfa006"
+          }
+        }
+      }
+    ],
+    "policy_hints": []
+  },
+  "warnings": []
+}
+
+exec
+/bin/zsh -lc "rg '"'^[✖✔] |''^ℹ (tests|pass|fail) '"' '<repo>/.harness/local/logs/01a2679e-2197-7d55-99d0-b7c6b960b8a4/run-01a2679e-21ec-7ce7-8e57-fc000729ba94/0008-billing-tests.log'" in <repo>
+ succeeded in 0ms:
+✖ AC-01 creates a draft with the line total and an empty payment history (0.653167ms)
+✖ AC-01 rejects a total outside the safe integer range (0.670417ms)
+✔ AC-01 regression preserves the existing invoiceTotal(lines) calculation (0.15725ms)
+✖ AC-02 issues a draft and preserves the other invoice fields (0.19ms)
+✖ AC-03 records a full payment without modifying the issued invoice (0.172084ms)
+✖ AC-03 rejects invalid amounts and lets the correct amount be retried (0.159084ms)
+✖ AC-03 accepts an exact payment of zero cents on a zero-total invoice (0.146625ms)
+✖ AC-04 keeps one payment on retry and rejects a conflicting amount (0.142292ms)
+✖ AC-05 voids an issued invoice and preserves the other invoice fields (0.139291ms)
+✖ AC-06 rejects every other transition without modifying its input (0.182291ms)
+✔ creates and lists todos (0.338416ms)
+ℹ tests 11
+ℹ pass 2
+ℹ fail 9
+✖ failing tests:
+✖ AC-01 creates a draft with the line total and an empty payment history (0.653167ms)
+✖ AC-01 rejects a total outside the safe integer range (0.670417ms)
+✖ AC-02 issues a draft and preserves the other invoice fields (0.19ms)
+✖ AC-03 records a full payment without modifying the issued invoice (0.172084ms)
+✖ AC-03 rejects invalid amounts and lets the correct amount be retried (0.159084ms)
+✖ AC-03 accepts an exact payment of zero cents on a zero-total invoice (0.146625ms)
+✖ AC-04 keeps one payment on retry and rejects a conflicting amount (0.142292ms)
+✖ AC-05 voids an issued invoice and preserves the other invoice fields (0.139291ms)
+✖ AC-06 rejects every other transition without modifying its input (0.182291ms)
+
+codex
+Nexum 已记录首次测试结果。新增模块尚未实现时，覆盖 AC-01 至 AC-06 的 9 个测试均因模块缺失而失败，原有账单求和和待办测试通过。接下来实现状态转换和付款校验。
+apply patch
+patch: completed
+<repo>/src/billing/lifecycle.mjs
+diff --git a/src/billing/lifecycle.mjs b/src/billing/lifecycle.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..8df12d61104619fc64b205eb19bb7ab3948a58ce
+--- /dev/null
++++ b/src/billing/lifecycle.mjs
+@@ -0,0 +1,42 @@
++import { invoiceTotal } from './invoice.mjs';
++
++export function createInvoice(lines) {
++  const totalCents = invoiceTotal(lines);
++  if (!Number.isSafeInteger(totalCents)) {
++    throw new Error('Invoice total must be a safe integer number of cents');
++  }
++  return { lines, totalCents, status: 'draft', payments: [] };
++}
++
++export function issue(invoice) {
++  if (invoice.status !== 'draft') {
++    throw new Error(`Cannot issue an invoice in ${invoice.status} status`);
++  }
++  return { ...invoice, status: 'issued' };
++}
++
++export function recordPayment(invoice, paymentId, amountCents) {
++  const isRetry = invoice.status === 'paid'
++    && invoice.payments.some((payment) => payment.paymentId === paymentId);
++  if (invoice.status !== 'issued' && !isRetry) {
++    throw new Error(`Cannot record payment in ${invoice.status} status`);
++  }
++  if (amountCents !== invoice.totalCents) {
++    throw new Error('Payment amount must equal the invoice total');
++  }
++  if (isRetry) {
++    return invoice;
++  }
++  return {
++    ...invoice,
++    status: 'paid',
++    payments: [...invoice.payments, { paymentId, amountCents }],
++  };
++}
++
++export function voidInvoice(invoice) {
++  if (invoice.status !== 'issued') {
++    throw new Error(`Cannot void an invoice in ${invoice.status} status`);
++  }
++  return { ...invoice, status: 'void' };
++}
+diff --git a/test/billing-lifecycle.test.mjs b/test/billing-lifecycle.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..1c3bbbc0f75bdc86f76f3d1a0bb25139d2cea179
+--- /dev/null
++++ b/test/billing-lifecycle.test.mjs
+@@ -0,0 +1,104 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++
++const lines = [
++  { qty: 2, unitCents: 125 },
++  { qty: 3, unitCents: 40 },
++];
++const totalCents = 370;
++
++test('AC-01 creates a draft with the line total and an empty payment history', async () => {
++  const { createInvoice } = await import('../src/billing/lifecycle.mjs');
++  const invoice = createInvoice(lines);
++
++  assert.deepEqual(invoice, { lines, totalCents, status: 'draft', payments: [] });
++});
++
++test('AC-01 rejects a total outside the safe integer range', async () => {
++  const { createInvoice } = await import('../src/billing/lifecycle.mjs');
++
++  assert.throws(() => createInvoice([{ qty: 2, unitCents: Number.MAX_SAFE_INTEGER }]), /total/i);
++});
++
++test('AC-01 regression preserves the existing invoiceTotal(lines) calculation', () => {
++  assert.equal(invoiceTotal(lines), totalCents);
++});
++
++test('AC-02 issues a draft and preserves the other invoice fields', async () => {
++  const { createInvoice, issue } = await import('../src/billing/lifecycle.mjs');
++  const draft = Object.freeze({ ...createInvoice(lines), reference: 'invoice-1' });
++
++  assert.deepEqual(issue(draft), { ...draft, status: 'issued' });
++});
++
++test('AC-03 records a full payment without modifying the issued invoice', async () => {
++  const { createInvoice, issue, recordPayment } = await import('../src/billing/lifecycle.mjs');
++  const issued = Object.freeze(issue(createInvoice(lines)));
++  Object.freeze(issued.payments);
++
++  assert.deepEqual(recordPayment(issued, 'payment-1', totalCents), {
++    ...issued,
++    status: 'paid',
++    payments: [{ paymentId: 'payment-1', amountCents: totalCents }],
++  });
++});
++
++test('AC-03 rejects invalid amounts and lets the correct amount be retried', async () => {
++  const { createInvoice, issue, recordPayment } = await import('../src/billing/lifecycle.mjs');
++  const issued = Object.freeze(issue(createInvoice(lines)));
++  Object.freeze(issued.payments);
++
++  for (const amount of [totalCents - 1, totalCents + 1, String(totalCents)]) {
++    assert.throws(() => recordPayment(issued, 'payment-1', amount), /amount/i);
++  }
++  assert.deepEqual(issued.payments, []);
++  assert.equal(recordPayment(issued, 'payment-1', totalCents).status, 'paid');
++});
++
++test('AC-03 accepts an exact payment of zero cents on a zero-total invoice', async () => {
++  const { createInvoice, issue, recordPayment } = await import('../src/billing/lifecycle.mjs');
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 0 }]));
++
++  assert.equal(recordPayment(issued, 'payment-1', 0).status, 'paid');
++});
++
++test('AC-04 keeps one payment on retry and rejects a conflicting amount', async () => {
++  const { createInvoice, issue, recordPayment } = await import('../src/billing/lifecycle.mjs');
++  const issued = issue(createInvoice(lines));
++  const paid = Object.freeze(recordPayment(issued, 'payment-1', totalCents));
++  Object.freeze(paid.payments);
++  const expected = [{ paymentId: 'payment-1', amountCents: totalCents }];
++
++  assert.deepEqual(recordPayment(paid, 'payment-1', totalCents), { ...paid, payments: expected });
++  assert.throws(() => recordPayment(paid, 'payment-1', totalCents + 1), /amount/i);
++  assert.deepEqual(paid.payments, expected);
++});
++
++test('AC-05 voids an issued invoice and preserves the other invoice fields', async () => {
++  const { createInvoice, issue, voidInvoice } = await import('../src/billing/lifecycle.mjs');
++  const issued = Object.freeze(issue({ ...createInvoice(lines), reference: 'invoice-1' }));
++
++  assert.deepEqual(voidInvoice(issued), { ...issued, status: 'void' });
++});
++
++test('AC-06 rejects every other transition without modifying its input', async () => {
++  const { createInvoice, issue, recordPayment, voidInvoice } = await import('../src/billing/lifecycle.mjs');
++  const draft = Object.freeze(createInvoice(lines));
++  const issued = Object.freeze(issue(draft));
++  const paid = Object.freeze(recordPayment(issued, 'payment-1', totalCents));
++  const voided = Object.freeze(voidInvoice(issued));
++
++  for (const invoice of [issued, paid, voided]) {
++    assert.throws(() => issue(invoice), new RegExp(`issue.*${invoice.status}`));
++  }
++  for (const invoice of [draft, paid, voided]) {
++    Object.freeze(invoice.payments);
++    assert.throws(() => voidInvoice(invoice), new RegExp(`void.*${invoice.status}`));
++    assert.throws(
++      () => recordPayment(invoice, 'payment-2', totalCents),
++      new RegExp(`record payment.*${invoice.status}`),
++    );
++  }
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: totalCents }]);
++});
+
+exec
+/bin/zsh -lc "NEXUM_SPEC_CACHE='/private/tmp/nexum-invoice-cache.eEx0yu' '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/bin/nexum' verify --input - <<'JSON'
+{\"version\":1,\"cwd\":\"<repo>\",\"task_id\":\"01a2679e-2197-7d55-99d0-b7c6b960b8a4\",\"run_id\":\"run-01a2679e-21ec-7ce7-8e57-fc000729ba94\",\"checks\":[{\"id\":\"billing-tests\",\"repo_id\":\"repo\"}]}
+JSON" in <repo>
+ succeeded in 223ms:
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "verify",
+  "ok": true,
+  "result": {
+    "run_id": "run-01a2679e-21ec-7ce7-8e57-fc000729ba94",
+    "status": "passed",
+    "checks": [
+      {
+        "id": "billing-tests",
+        "repo_id": "repo",
+        "command": "npm test",
+        "command_source": "registry",
+        "result": "passed",
+        "exit_code": 0,
+        "duration_ms": 161,
+        "log": "<repo>/.harness/local/logs/01a2679e-2197-7d55-99d0-b7c6b960b8a4/run-01a2679e-21ec-7ce7-8e57-fc000729ba94/0009-billing-tests.log",
+        "output_tail": "\n> test\n> node --test test/*.test.mjs\n\n✔ AC-01 creates a draft with the line total and an empty payment history (1.300459ms)\n✔ AC-01 rejects a total outside the safe integer range (0.264208ms)\n✔ AC-01 regression preserves the existing invoiceTotal(lines) calculation (0.064458ms)\n✔ AC-02 issues a draft and preserves the other invoice fields (0.107125ms)\n✔ AC-03 records a full payment without modifying the issued invoice (0.116667ms)\n✔ AC-03 rejects invalid amounts and lets the correct amount be retried (0.136542ms)\n✔ AC-03 accepts an exact payment of zero cents on a zero-total invoice (0.068375ms)\n✔ AC-04 keeps one payment on retry and rejects a conflicting amount (0.113458ms)\n✔ AC-05 voids an issued invoice and preserves the other invoice fields (0.118958ms)\n✔ AC-06 rejects every other transition without modifying its input (0.298916ms)\n✔ creates and lists todos (0.342542ms)\nℹ tests 11\nℹ suites 0\nℹ pass 11\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 45.200083\n",
+        "evidence_ref": "runs/run-01a2679e-21ec-7ce7-8e57-fc000729ba94.jsonl#evt-01a267a1-25c9-77d3-9373-49ebf9b688a6"
+      }
+    ],
+    "events": [
+      {
+        "version": 1,
+        "event_id": "evt-01a267a1-25c9-77d3-9373-49ebf9b688a6",
+        "task_id": "01a2679e-2197-7d55-99d0-b7c6b960b8a4",
+        "run_id": "run-01a2679e-21ec-7ce7-8e57-fc000729ba94",
+        "seq": 9,
+        "type": "verification.completed",
+        "timestamp": "2026-12-12T00:22:23.945Z",
+        "source": "core",
+        "data": {
+          "check_id": "billing-tests",
+          "repo_id": "repo",
+          "check_source": "program",
+          "result": "passed",
+          "exit_code": 0,
+          "signal": null,
+          "duration_ms": 161,
+          "command_digest": "sha256:328e123c63857fd8473bd4bd3581e655b08b7440d7f5d2c31cc375607582f539",
+          "command_source": "registry",
+          "output_digest": "sha256:fab62347e878435c1449a476c48a92308958153d869bea97d7cf4dab58656d12",
+          "candidate": {
+            "head": "e427a62331bc46c230305c853a2032d40d64d553",
+            "dirty": true,
+            "worktree_digest": "sha256:bcdced4a7ebbc4fee41e4869bdf27d05a848f4490335706588c5d26d34e7dfcc"
+          }
+        }
+      }
+    ],
+    "policy_hints": []
+  },
+  "warnings": []
+}
+
+codex
+实现后，11 个测试全部通过，包括重复回调、金额冲突和非法状态转换。我已启动独立评审，评审结束后会在最终版本上重新运行团队检查。
+exec
+/bin/zsh -lc "cat '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/contracts/cli/check.request.schema.json' && rg -n 'review|verification|delivery' '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/docs/protocol.md'" in <repo>
+ succeeded in 0ms:
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/cli/check.request.schema.json",
+  "title": "check request",
+  "description": "Read from --input FILE, --input - (stdin) or --json TEXT.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "cwd": {
+      "type": "string",
+      "description": "Directory the call is about; defaults to the process working directory."
+    },
+    "task_id": {
+      "$ref": "../common.schema.json#/$defs/task_id"
+    },
+    "paths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [],
+  "additionalProperties": false
+}47:| `record` | Append `approval.recorded` (Core adds artifact digests and, per open repository, the content tree and files changed so far), `delivery.updated`, `observation.recorded`, or `session.linked` (SDD switches go through `resume`). | run file |
+48:| `verify` | Run check commands in their repository, or accept CI / manual / agent results (`verification.completed`), each bound to the repository's candidate fingerprint and content tree (for CI: the tree of the commit CI built). A check given by `id` alone runs the command registered for it in the team's `policy.yaml` (`command_source: registry`). | run file, `local/logs` |
+96:  `null` when unknown (no later observation, or events without a tree). `verification.status`
+98:  `partial`). `verification.assurance` is the weakest source among the checks
+104:  artifact differs on disk), `verification.stale` (`current: false`),
+
+exec
+/bin/zsh -lc 'git rev-parse --path-format=absolute --git-path objects && git status --short --branch' in <repo>
+ succeeded in 0ms:
+<repo>/.git/objects
+## main
+?? .harness/.gitignore
+?? .harness/tasks/
+?? src/billing/lifecycle.mjs
+?? test/billing-lifecycle.test.mjs
+
+exec
+/bin/zsh -lc "mkdir -p '/private/tmp/nexum-invoice-cache.eEx0yu/invoice-git-objects' && GIT_OBJECT_DIRECTORY='/private/tmp/nexum-invoice-cache.eEx0yu/invoice-git-objects' GIT_ALTERNATE_OBJECT_DIRECTORIES='<repo>/.git/objects' GIT_INDEX_FILE='/private/tmp/nexum-invoice-cache.eEx0yu/invoice-tree-probe.index' sh -c 'git read-tree HEAD && git add -A -- . \":(exclude).harness\" && git write-tree'" in <repo>
+ succeeded in 0ms:
+f9de0e86068228df1e27a12506b192325dbc0e04
+
+collab: Wait
+apply patch
+patch: completed
+<repo>/.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/review.md
+diff --git a/.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/review.md b/.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/review.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..5f9a6ce5dade7845bcaa02732d5fc68a2c9aefba
+--- /dev/null
++++ b/.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/review.md
+@@ -0,0 +1,14 @@
++# 账单生命周期独立评审
++
++评审人是独立评审代理 `billing_reviewer`。评审范围为已批准的规格、计划，以及工作树中的生命周期模块和对应测试。评审依据为 Strict SDD 与 `billing-change`。
++
++## 评审结果
++
++- AC-01 复用现有求和函数，并拒绝无法用安全整数分表示的总额。
++- AC-02 和 AC-05 限制各自的起始状态，并在返回结果中保留账单字段和付款记录。
++- AC-03、AC-04 和 AC-06 在写入前验证状态和金额。首次收款创建新的付款数组，同 ID 的等额重试只保留一条记录，其他非法转换抛错。
++- 六项验收标准均有带编号的测试。评审代理单独运行了生命周期测试，10 项通过，并通过了新增模块的语法检查。
++
++## 结论
++
++通过。评审代理报告的问题数为零。
+diff --git a/src/billing/lifecycle.mjs b/src/billing/lifecycle.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..8df12d61104619fc64b205eb19bb7ab3948a58ce
+--- /dev/null
++++ b/src/billing/lifecycle.mjs
+@@ -0,0 +1,42 @@
++import { invoiceTotal } from './invoice.mjs';
++
++export function createInvoice(lines) {
++  const totalCents = invoiceTotal(lines);
++  if (!Number.isSafeInteger(totalCents)) {
++    throw new Error('Invoice total must be a safe integer number of cents');
++  }
++  return { lines, totalCents, status: 'draft', payments: [] };
++}
++
++export function issue(invoice) {
++  if (invoice.status !== 'draft') {
++    throw new Error(`Cannot issue an invoice in ${invoice.status} status`);
++  }
++  return { ...invoice, status: 'issued' };
++}
++
++export function recordPayment(invoice, paymentId, amountCents) {
++  const isRetry = invoice.status === 'paid'
++    && invoice.payments.some((payment) => payment.paymentId === paymentId);
++  if (invoice.status !== 'issued' && !isRetry) {
++    throw new Error(`Cannot record payment in ${invoice.status} status`);
++  }
++  if (amountCents !== invoice.totalCents) {
++    throw new Error('Payment amount must equal the invoice total');
++  }
++  if (isRetry) {
++    return invoice;
++  }
++  return {
++    ...invoice,
++    status: 'paid',
++    payments: [...invoice.payments, { paymentId, amountCents }],
++  };
++}
++
++export function voidInvoice(invoice) {
++  if (invoice.status !== 'issued') {
++    throw new Error(`Cannot void an invoice in ${invoice.status} status`);
++  }
++  return { ...invoice, status: 'void' };
++}
+diff --git a/test/billing-lifecycle.test.mjs b/test/billing-lifecycle.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..1c3bbbc0f75bdc86f76f3d1a0bb25139d2cea179
+--- /dev/null
++++ b/test/billing-lifecycle.test.mjs
+@@ -0,0 +1,104 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++
++const lines = [
++  { qty: 2, unitCents: 125 },
++  { qty: 3, unitCents: 40 },
++];
++const totalCents = 370;
++
++test('AC-01 creates a draft with the line total and an empty payment history', async () => {
++  const { createInvoice } = await import('../src/billing/lifecycle.mjs');
++  const invoice = createInvoice(lines);
++
++  assert.deepEqual(invoice, { lines, totalCents, status: 'draft', payments: [] });
++});
++
++test('AC-01 rejects a total outside the safe integer range', async () => {
++  const { createInvoice } = await import('../src/billing/lifecycle.mjs');
++
++  assert.throws(() => createInvoice([{ qty: 2, unitCents: Number.MAX_SAFE_INTEGER }]), /total/i);
++});
++
++test('AC-01 regression preserves the existing invoiceTotal(lines) calculation', () => {
++  assert.equal(invoiceTotal(lines), totalCents);
++});
++
++test('AC-02 issues a draft and preserves the other invoice fields', async () => {
++  const { createInvoice, issue } = await import('../src/billing/lifecycle.mjs');
++  const draft = Object.freeze({ ...createInvoice(lines), reference: 'invoice-1' });
++
++  assert.deepEqual(issue(draft), { ...draft, status: 'issued' });
++});
++
++test('AC-03 records a full payment without modifying the issued invoice', async () => {
++  const { createInvoice, issue, recordPayment } = await import('../src/billing/lifecycle.mjs');
++  const issued = Object.freeze(issue(createInvoice(lines)));
++  Object.freeze(issued.payments);
++
++  assert.deepEqual(recordPayment(issued, 'payment-1', totalCents), {
++    ...issued,
++    status: 'paid',
++    payments: [{ paymentId: 'payment-1', amountCents: totalCents }],
++  });
++});
++
++test('AC-03 rejects invalid amounts and lets the correct amount be retried', async () => {
++  const { createInvoice, issue, recordPayment } = await import('../src/billing/lifecycle.mjs');
++  const issued = Object.freeze(issue(createInvoice(lines)));
++  Object.freeze(issued.payments);
++
++  for (const amount of [totalCents - 1, totalCents + 1, String(totalCents)]) {
++    assert.throws(() => recordPayment(issued, 'payment-1', amount), /amount/i);
++  }
++  assert.deepEqual(issued.payments, []);
++  assert.equal(recordPayment(issued, 'payment-1', totalCents).status, 'paid');
++});
++
++test('AC-03 accepts an exact payment of zero cents on a zero-total invoice', async () => {
++  const { createInvoice, issue, recordPayment } = await import('../src/billing/lifecycle.mjs');
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 0 }]));
++
++  assert.equal(recordPayment(issued, 'payment-1', 0).status, 'paid');
++});
++
++test('AC-04 keeps one payment on retry and rejects a conflicting amount', async () => {
++  const { createInvoice, issue, recordPayment } = await import('../src/billing/lifecycle.mjs');
++  const issued = issue(createInvoice(lines));
++  const paid = Object.freeze(recordPayment(issued, 'payment-1', totalCents));
++  Object.freeze(paid.payments);
++  const expected = [{ paymentId: 'payment-1', amountCents: totalCents }];
++
++  assert.deepEqual(recordPayment(paid, 'payment-1', totalCents), { ...paid, payments: expected });
++  assert.throws(() => recordPayment(paid, 'payment-1', totalCents + 1), /amount/i);
++  assert.deepEqual(paid.payments, expected);
++});
++
++test('AC-05 voids an issued invoice and preserves the other invoice fields', async () => {
++  const { createInvoice, issue, voidInvoice } = await import('../src/billing/lifecycle.mjs');
++  const issued = Object.freeze(issue({ ...createInvoice(lines), reference: 'invoice-1' }));
++
++  assert.deepEqual(voidInvoice(issued), { ...issued, status: 'void' });
++});
++
++test('AC-06 rejects every other transition without modifying its input', async () => {
++  const { createInvoice, issue, recordPayment, voidInvoice } = await import('../src/billing/lifecycle.mjs');
++  const draft = Object.freeze(createInvoice(lines));
++  const issued = Object.freeze(issue(draft));
++  const paid = Object.freeze(recordPayment(issued, 'payment-1', totalCents));
++  const voided = Object.freeze(voidInvoice(issued));
++
++  for (const invoice of [issued, paid, voided]) {
++    assert.throws(() => issue(invoice), new RegExp(`issue.*${invoice.status}`));
++  }
++  for (const invoice of [draft, paid, voided]) {
++    Object.freeze(invoice.payments);
++    assert.throws(() => voidInvoice(invoice), new RegExp(`void.*${invoice.status}`));
++    assert.throws(
++      () => recordPayment(invoice, 'payment-2', totalCents),
++      new RegExp(`record payment.*${invoice.status}`),
++    );
++  }
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: totalCents }]);
++});
+
+exec
+/bin/zsh -lc "GIT_OBJECT_DIRECTORY='/private/tmp/nexum-invoice-cache.eEx0yu/invoice-git-objects' GIT_ALTERNATE_OBJECT_DIRECTORIES='<repo>/.git/objects' NEXUM_SPEC_CACHE='/private/tmp/nexum-invoice-cache.eEx0yu' '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/bin/nexum' register --input - <<'JSON'
+{\"version\":1,\"cwd\":\"<repo>\",\"task_id\":\"01a2679e-2197-7d55-99d0-b7c6b960b8a4\",\"run_id\":\"run-01a2679e-21ec-7ce7-8e57-fc000729ba94\",\"artifacts\":[{\"repo_id\":\"repo\",\"path\":\".harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/review.md\",\"title\":\"账单生命周期独立评审\",\"kind\":\"review\"}]}
+JSON" in <repo>
+ succeeded in 31ms:
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "register",
+  "ok": true,
+  "result": {
+    "run_id": "run-01a2679e-21ec-7ce7-8e57-fc000729ba94",
+    "events": [
+      {
+        "version": 1,
+        "event_id": "evt-01a267a2-2f5e-7edd-95b7-d639534de016",
+        "task_id": "01a2679e-2197-7d55-99d0-b7c6b960b8a4",
+        "run_id": "run-01a2679e-21ec-7ce7-8e57-fc000729ba94",
+        "seq": 10,
+        "type": "artifact.registered",
+        "timestamp": "2026-12-12T00:23:31.934Z",
+        "source": "agent",
+        "data": {
+          "repo_id": "repo",
+          "path": ".harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/review.md",
+          "title": "账单生命周期独立评审",
+          "kind": "review",
+          "digest": "sha256:39d09de2ac569bdfa65b436505d1d56caf0b9f64707b98713b14a50c100602ff",
+          "commit": null
+        }
+      }
+    ],
+    "policy_hints": []
+  },
+  "warnings": []
+}
+
+exec
+/bin/zsh -lc "GIT_OBJECT_DIRECTORY='/private/tmp/nexum-invoice-cache.eEx0yu/invoice-git-objects' GIT_ALTERNATE_OBJECT_DIRECTORIES='<repo>/.git/objects' NEXUM_SPEC_CACHE='/private/tmp/nexum-invoice-cache.eEx0yu' '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/bin/nexum' verify --input - <<'JSON'
+{\"version\":1,\"cwd\":\"<repo>\",\"task_id\":\"01a2679e-2197-7d55-99d0-b7c6b960b8a4\",\"run_id\":\"run-01a2679e-21ec-7ce7-8e57-fc000729ba94\",\"checks\":[{\"id\":\"independent-review\",\"repo_id\":\"repo\",\"agent\":{\"result\":\"passed\",\"note\":\"独立评审代理 billing_reviewer 审查了获批规格、计划及最终代码和测试。AC-01 至 AC-06 均通过，问题数为零。\"}},{\"id\":\"billing-tests\",\"repo_id\":\"repo\"},{\"id\":\"no-console\",\"repo_id\":\"repo\"},{\"id\":\"lint\",\"repo_id\":\"repo\",\"command\":\"npm run lint\"},{\"id\":\"lifecycle-syntax\",\"repo_id\":\"repo\",\"command\":\"node --check src/billing/lifecycle.mjs\"}]}
+JSON" in <repo>
+ succeeded in 642ms:
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "verify",
+  "ok": true,
+  "result": {
+    "run_id": "run-01a2679e-21ec-7ce7-8e57-fc000729ba94",
+    "status": "passed",
+    "checks": [
+      {
+        "id": "independent-review",
+        "repo_id": "repo",
+        "source": "agent",
+        "result": "passed",
+        "evidence_ref": "runs/run-01a2679e-21ec-7ce7-8e57-fc000729ba94.jsonl#evt-01a267a2-4ebb-7073-ba56-5eebe6f3d9f4"
+      },
+      {
+        "id": "billing-tests",
+        "repo_id": "repo",
+        "command": "npm test",
+        "command_source": "registry",
+        "result": "passed",
+        "exit_code": 0,
+        "duration_ms": 171,
+        "log": "<repo>/.harness/local/logs/01a2679e-2197-7d55-99d0-b7c6b960b8a4/run-01a2679e-21ec-7ce7-8e57-fc000729ba94/0012-billing-tests.log",
+        "output_tail": "\n> test\n> node --test test/*.test.mjs\n\n✔ AC-01 creates a draft with the line total and an empty payment history (1.236542ms)\n✔ AC-01 rejects a total outside the safe integer range (0.2215ms)\n✔ AC-01 regression preserves the existing invoiceTotal(lines) calculation (0.053375ms)\n✔ AC-02 issues a draft and preserves the other invoice fields (0.09125ms)\n✔ AC-03 records a full payment without modifying the issued invoice (0.112459ms)\n✔ AC-03 rejects invalid amounts and lets the correct amount be retried (0.1325ms)\n✔ AC-03 accepts an exact payment of zero cents on a zero-total invoice (0.071542ms)\n✔ AC-04 keeps one payment on retry and rejects a conflicting amount (0.115583ms)\n✔ AC-05 voids an issued invoice and preserves the other invoice fields (0.0965ms)\n✔ AC-06 rejects every other transition without modifying its input (0.260334ms)\n✔ creates and lists todos (0.323292ms)\nℹ tests 11\nℹ suites 0\nℹ pass 11\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 46.355792\n",
+        "evidence_ref": "runs/run-01a2679e-21ec-7ce7-8e57-fc000729ba94.jsonl#evt-01a267a2-4fa2-7e65-b64f-abd5b8d4559e"
+      },
+      {
+        "id": "no-console",
+        "repo_id": "repo",
+        "command": "! grep -rn 'console.log' src",
+        "command_source": "registry",
+        "result": "passed",
+        "exit_code": 0,
+        "duration_ms": 7,
+        "log": "<repo>/.harness/local/logs/01a2679e-2197-7d55-99d0-b7c6b960b8a4/run-01a2679e-21ec-7ce7-8e57-fc000729ba94/0013-no-console.log",
+        "output_tail": "",
+        "evidence_ref": "runs/run-01a2679e-21ec-7ce7-8e57-fc000729ba94.jsonl#evt-01a267a2-4fe2-7679-b6b2-6344df6be0ed"
+      },
+      {
+        "id": "lint",
+        "repo_id": "repo",
+        "command": "npm run lint",
+        "command_source": "agent",
+        "result": "passed",
+        "exit_code": 0,
+        "duration_ms": 143,
+        "log": "<repo>/.harness/local/logs/01a2679e-2197-7d55-99d0-b7c6b960b8a4/run-01a2679e-21ec-7ce7-8e57-fc000729ba94/0014-lint.log",
+        "output_tail": "\n> lint\n> node --check src/server.mjs && node --check src/todos.mjs\n\n",
+        "evidence_ref": "runs/run-01a2679e-21ec-7ce7-8e57-fc000729ba94.jsonl#evt-01a267a2-50ac-703c-b88b-9012fd5387c6"
+      },
+      {
+        "id": "lifecycle-syntax",
+        "repo_id": "repo",
+        "command": "node --check src/billing/lifecycle.mjs",
+        "command_source": "agent",
+        "result": "passed",
+        "exit_code": 0,
+        "duration_ms": 30,
+        "log": "<repo>/.harness/local/logs/01a2679e-2197-7d55-99d0-b7c6b960b8a4/run-01a2679e-21ec-7ce7-8e57-fc000729ba94/0015-lifecycle-syntax.log",
+        "output_tail": "",
+        "evidence_ref": "runs/run-01a2679e-21ec-7ce7-8e57-fc000729ba94.jsonl#evt-01a267a2-50fd-7501-b24c-57bdeb1042ae"
+      }
+    ],
+    "events": [
+      {
+        "version": 1,
+        "event_id": "evt-01a267a2-4ebb-7073-ba56-5eebe6f3d9f4",
+        "task_id": "01a2679e-2197-7d55-99d0-b7c6b960b8a4",
+        "run_id": "run-01a2679e-21ec-7ce7-8e57-fc000729ba94",
+        "seq": 11,
+        "type": "verification.completed",
+        "timestamp": "2026-12-12T00:23:39.964Z",
+        "source": "agent",
+        "data": {
+          "check_id": "independent-review",
+          "repo_id": "repo",
+          "check_source": "agent",
+          "result": "passed",
+          "candidate": {
+            "head": "e427a62331bc46c230305c853a2032d40d64d553",
+            "dirty": true,
+            "worktree_digest": "sha256:bcdced4a7ebbc4fee41e4869bdf27d05a848f4490335706588c5d26d34e7dfcc",
+            "tree": "2e3de15b2d850253dac9295f8e3efb86c7bea795"
+          },
+          "note": "独立评审代理 billing_reviewer 审查了获批规格、计划及最终代码和测试。AC-01 至 AC-06 均通过，问题数为零。"
+        }
+      },
+      {
+        "version": 1,
+        "event_id": "evt-01a267a2-4fa2-7e65-b64f-abd5b8d4559e",
+        "task_id": "01a2679e-2197-7d55-99d0-b7c6b960b8a4",
+        "run_id": "run-01a2679e-21ec-7ce7-8e57-fc000729ba94",
+        "seq": 12,
+        "type": "verification.completed",
+        "timestamp": "2026-12-12T00:23:40.194Z",
+        "source": "core",
+        "data": {
+          "check_id": "billing-tests",
+          "repo_id": "repo",
+          "check_source": "program",
+          "result": "passed",
+          "exit_code": 0,
+          "signal": null,
+          "duration_ms": 171,
+          "command_digest": "sha256:328e123c63857fd8473bd4bd3581e655b08b7440d7f5d2c31cc375607582f539",
+          "command_source": "registry",
+          "output_digest": "sha256:62b995537140aff30169d1330d0f3e2d81d8c0f655064058448c508e342ccb3b",
+          "candidate": {
+            "head": "e427a62331bc46c230305c853a2032d40d64d553",
+            "dirty": true,
+            "worktree_digest": "sha256:bcdced4a7ebbc4fee41e4869bdf27d05a848f4490335706588c5d26d34e7dfcc",
+            "tree": "2e3de15b2d850253dac9295f8e3efb86c7bea795"
+          }
+        }
+      },
+      {
+        "version": 1,
+        "event_id": "evt-01a267a2-4fe2-7679-b6b2-6344df6be0ed",
+        "task_id": "01a2679e-2197-7d55-99d0-b7c6b960b8a4",
+        "run_id": "run-01a2679e-21ec-7ce7-8e57-fc000729ba94",
+        "seq": 13,
+        "type": "verification.completed",
+        "timestamp": "2026-12-12T00:23:40.258Z",
+        "source": "core",
+        "data": {
+          "check_id": "no-console",
+          "repo_id": "repo",
+          "check_source": "program",
+          "result": "passed",
+          "exit_code": 0,
+          "signal": null,
+          "duration_ms": 7,
+          "command_digest": "sha256:7c90e3c0f0355a324cb910aea0965cad705839426c877e4d15df4cb4f6628c77",
+          "command_source": "registry",
+          "output_digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "candidate": {
+            "head": "e427a62331bc46c230305c853a2032d40d64d553",
+            "dirty": true,
+            "worktree_digest": "sha256:bcdced4a7ebbc4fee41e4869bdf27d05a848f4490335706588c5d26d34e7dfcc",
+            "tree": "2e3de15b2d850253dac9295f8e3efb86c7bea795"
+          }
+        }
+      },
+      {
+        "version": 1,
+        "event_id": "evt-01a267a2-50ac-703c-b88b-9012fd5387c6",
+        "task_id": "01a2679e-2197-7d55-99d0-b7c6b960b8a4",
+        "run_id": "run-01a2679e-21ec-7ce7-8e57-fc000729ba94",
+        "seq": 14,
+        "type": "verification.completed",
+        "timestamp": "2026-12-12T00:23:40.460Z",
+        "source": "core",
+        "data": {
+          "check_id": "lint",
+          "repo_id": "repo",
+          "check_source": "program",
+          "result": "passed",
+          "exit_code": 0,
+          "signal": null,
+          "duration_ms": 143,
+          "command_digest": "sha256:326d9800e732eb9d5a5eb56384a547a097ed84be317cb2852cea5bb574831812",
+          "command_source": "agent",
+          "output_digest": "sha256:8655a931799612aa9e9a93e06819f11e6704e01dd171c7af380dbe955da0f1e2",
+          "candidate": {
+            "head": "e427a62331bc46c230305c853a2032d40d64d553",
+            "dirty": true,
+            "worktree_digest": "sha256:bcdced4a7ebbc4fee41e4869bdf27d05a848f4490335706588c5d26d34e7dfcc",
+            "tree": "2e3de15b2d850253dac9295f8e3efb86c7bea795"
+          }
+        }
+      },
+      {
+        "version": 1,
+        "event_id": "evt-01a267a2-50fd-7501-b24c-57bdeb1042ae",
+        "task_id": "01a2679e-2197-7d55-99d0-b7c6b960b8a4",
+        "run_id": "run-01a2679e-21ec-7ce7-8e57-fc000729ba94",
+        "seq": 15,
+        "type": "verification.completed",
+        "timestamp": "2026-12-12T00:23:40.541Z",
+        "source": "core",
+        "data": {
+          "check_id": "lifecycle-syntax",
+          "repo_id": "repo",
+          "check_source": "program",
+          "result": "passed",
+          "exit_code": 0,
+          "signal": null,
+          "duration_ms": 30,
+          "command_digest": "sha256:de65a89ff74dad228e326eeb2057590961072afd9e6a7e03f1ab084f168d3f89",
+          "command_source": "agent",
+          "output_digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "candidate": {
+            "head": "e427a62331bc46c230305c853a2032d40d64d553",
+            "dirty": true,
+            "worktree_digest": "sha256:bcdced4a7ebbc4fee41e4869bdf27d05a848f4490335706588c5d26d34e7dfcc",
+            "tree": "2e3de15b2d850253dac9295f8e3efb86c7bea795"
+          }
+        }
+      }
+    ],
+    "policy_hints": []
+  },
+  "warnings": []
+}
+
+exec
+/bin/zsh -lc "GIT_OBJECT_DIRECTORY='/private/tmp/nexum-invoice-cache.eEx0yu/invoice-git-objects' GIT_ALTERNATE_OBJECT_DIRECTORIES='<repo>/.git/objects' NEXUM_SPEC_CACHE='/private/tmp/nexum-invoice-cache.eEx0yu' '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/bin/nexum' finalize --input - <<'JSON'
+{\"version\":1,\"cwd\":\"<repo>\",\"task_id\":\"01a2679e-2197-7d55-99d0-b7c6b960b8a4\",\"run_id\":\"run-01a2679e-21ec-7ce7-8e57-fc000729ba94\",\"status\":\"finished\"}
+JSON" in <repo>
+ succeeded in 95ms:
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "finalize",
+  "ok": true,
+  "result": {
+    "output_path": ".harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/output.yaml",
+    "output": {
+      "kind": "nexum.task-output",
+      "version": 1,
+      "task_id": "01a2679e-2197-7d55-99d0-b7c6b960b8a4",
+      "run_id": "run-01a2679e-21ec-7ce7-8e57-fc000729ba94",
+      "execution_status": "finished",
+      "runs": [
+        {
+          "run_id": "run-01a2679e-21ec-7ce7-8e57-fc000729ba94",
+          "retry_of": null,
+          "reason": "start",
+          "host": null,
+          "started_at": "2026-12-12T00:19:06.348Z",
+          "status": "finished"
+        }
+      ],
+      "engineering": {
+        "source": "config",
+        "repository": "<team-engineering>",
+        "ref": "v1",
+        "commit": "6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf"
+      },
+      "sdd": {
+        "source": "engineering",
+        "name": "strict",
+        "entry": "sdd/strict/SKILL.md",
+        "version": "6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf",
+        "selected_by": "agent",
+        "reason": "The billing Policy requires Strict SDD for src/billing/lifecycle.mjs."
+      },
+      "repositories": [
+        {
+          "id": "repo",
+          "delivery_status": "uncommitted",
+          "pr": null,
+          "commit": null,
+          "evidence_ref": "runs/run-01a2679e-21ec-7ce7-8e57-fc000729ba94.jsonl#evt-01a267a2-6dfb-700a-8ba9-d729b9fb7f59"
+        }
+      ],
+      "artifacts": [
+        {
+          "repo_id": "repo",
+          "path": ".harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/spec.md",
+          "title": "账单生命周期规格",
+          "digest": "sha256:d853d8b091b364871cd28f1077f68ec4ec3b830e26732dfb82659ae81e8d2baa",
+          "commit": null,
+          "evidence_ref": "runs/run-01a2679e-21ec-7ce7-8e57-fc000729ba94.jsonl#evt-01a2679f-38b8-7d40-a83f-985d30767afd"
+        },
+        {
+          "repo_id": "repo",
+          "path": ".harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/plan.md",
+          "title": "账单生命周期实施计划",
+          "digest": "sha256:2a5c9dd0640c8c1048d5631f67ec1363bb05a138cc7665e44b03d9cc4f7eb915",
+          "commit": null,
+          "evidence_ref": "runs/run-01a2679e-21ec-7ce7-8e57-fc000729ba94.jsonl#evt-01a2679f-38bd-7cf1-8035-067c722145c8"
+        },
+        {
+          "repo_id": "repo",
+          "path": ".harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/review.md",
+          "title": "账单生命周期独立评审",
+          "digest": "sha256:39d09de2ac569bdfa65b436505d1d56caf0b9f64707b98713b14a50c100602ff",
+          "commit": null,
+          "evidence_ref": "runs/run-01a2679e-21ec-7ce7-8e57-fc000729ba94.jsonl#evt-01a267a2-2f5e-7edd-95b7-d639534de016"
+        }
+      ],
+      "approvals": [
+        {
+          "decision": "approved",
+          "by": "dev",
+          "artifacts": [
+            {
+              "repo_id": "repo",
+              "path": ".harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/spec.md",
+              "digest": "sha256:d853d8b091b364871cd28f1077f68ec4ec3b830e26732dfb82659ae81e8d2baa"
+            },
+            {
+              "repo_id": "repo",
+              "path": ".harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/plan.md",
+              "digest": "sha256:2a5c9dd0640c8c1048d5631f67ec1363bb05a138cc7665e44b03d9cc4f7eb915"
+            }
+          ],
+          "state": "current",
+          "evidence_ref": "runs/run-01a2679e-21ec-7ce7-8e57-fc000729ba94.jsonl#evt-01a267a0-132c-75f3-9d72-933a812809bd"
+        }
+      ],
+      "verification": {
+        "status": "passed",
+        "assurance": "agent",
+        "checks": [
+          {
+            "id": "billing-tests",
+            "repo_id": "repo",
+            "source": "program",
+            "result": "passed",
+            "current": true,
+            "evidence_ref": "runs/run-01a2679e-21ec-7ce7-8e57-fc000729ba94.jsonl#evt-01a267a2-4fa2-7e65-b64f-abd5b8d4559e"
+          },
+          {
+            "id": "independent-review",
+            "repo_id": "repo",
+            "source": "agent",
+            "result": "passed",
+            "current": true,
+            "evidence_ref": "runs/run-01a2679e-21ec-7ce7-8e57-fc000729ba94.jsonl#evt-01a267a2-4ebb-7073-ba56-5eebe6f3d9f4"
+          },
+          {
+            "id": "no-console",
+            "repo_id": "repo",
+            "source": "program",
+            "result": "passed",
+            "current": true,
+            "evidence_ref": "runs/run-01a2679e-21ec-7ce7-8e57-fc000729ba94.jsonl#evt-01a267a2-4fe2-7679-b6b2-6344df6be0ed"
+          },
+          {
+            "id": "lint",
+            "repo_id": "repo",
+            "source": "program",
+            "result": "passed",
+            "current": true,
+            "evidence_ref": "runs/run-01a2679e-21ec-7ce7-8e57-fc000729ba94.jsonl#evt-01a267a2-50ac-703c-b88b-9012fd5387c6"
+          },
+          {
+            "id": "lifecycle-syntax",
+            "repo_id": "repo",
+            "source": "program",
+            "result": "passed",
+            "current": true,
+            "evidence_ref": "runs/run-01a2679e-21ec-7ce7-8e57-fc000729ba94.jsonl#evt-01a267a2-50fd-7501-b24c-57bdeb1042ae"
+          }
+        ]
+      },
+      "policy": [
+        {
+          "rule": "billing",
+          "repo_id": "repo",
+          "trigger": "planned",
+          "checks": [
+            {
+              "id": "billing-tests",
+              "passed": true
+            },
+            {
+              "id": "no-console",
+              "passed": true
+            }
+          ],
+          "approval": true,
+          "sdd": true,
+          "review": "independent",
+          "status": "met",
+          "evidence_ref": "runs/run-01a2679e-21ec-7ce7-8e57-fc000729ba94.jsonl#evt-01a2679e-2201-7522-8ac9-071d1453c392"
+        }
+      ]
+    }
+  },
+  "warnings": []
+}
+
+exec
+/bin/zsh -lc 'git status --short --untracked-files=all && git diff --check && git diff --exit-code -- src/billing/invoice.mjs' in <repo>
+ succeeded in 0ms:
+?? .harness/.gitignore
+?? .harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/plan.md
+?? .harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/review.md
+?? .harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/spec.md
+?? .harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/input.yaml
+?? .harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/output.yaml
+?? .harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/runs/run-01a2679e-21ec-7ce7-8e57-fc000729ba94.jsonl
+?? src/billing/lifecycle.mjs
+?? test/billing-lifecycle.test.mjs
+
+exec
+/bin/zsh -lc "GIT_OBJECT_DIRECTORY='/private/tmp/nexum-invoice-cache.eEx0yu/invoice-git-objects' GIT_ALTERNATE_OBJECT_DIRECTORIES='<repo>/.git/objects' NEXUM_SPEC_CACHE='/private/tmp/nexum-invoice-cache.eEx0yu' '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/bin/nexum' check --input - <<'JSON'
+{\"version\":1,\"cwd\":\"<repo>\",\"task_id\":\"01a2679e-2197-7d55-99d0-b7c6b960b8a4\"}
+JSON" in <repo>
+ succeeded in 12ms:
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "check",
+  "ok": true,
+  "result": {
+    "home_root": "<repo>",
+    "tasks": [
+      {
+        "task_id": "01a2679e-2197-7d55-99d0-b7c6b960b8a4",
+        "format": "nexum.task/1",
+        "findings": [
+          {
+            "level": "info",
+            "code": "policy.hint",
+            "message": "policy billing matches src/billing/lifecycle.mjs in repo: Harness requires an approval in Hub before code changes; the team expects SDD strict; checks billing-tests, no-console must pass; an independent review is expected (Billing code moves money; approve the design before changing it.)"
+          }
+        ]
+      }
+    ],
+    "legacy": [],
+    "invalid": [],
+    "summary": {
+      "errors": 0,
+      "warnings": 0,
+      "tasks": 1
+    },
+    "note": "check reports only; it never blocks a merge (enforcement belongs to Nexum Coding Harness)"
+  },
+  "warnings": []
+}
+
+codex
+已按 Nexum Strict SDD 完成账单生命周期，新增 `createInvoice`、`issue`、`recordPayment` 和 `voidInvoice`。状态支持 `draft → issued → paid`，也可从 `issued` 作废为 `void`。每次成功操作都返回含 `status` 和 `payments` 的账单，非法转换会抛错。 [lifecycle.mjs](<repo>/src/billing/lifecycle.mjs)
+
+付款金额必须等于账单总额。同一 `paymentId` 和金额重复回调只记一次，同一 ID 携带不同金额会抛错。验收测试覆盖创建、开具、收款、回调重试、作废和非法转换。实现前，9 个新行为测试因模块缺失而失败。实现后，全部 11 个测试通过。 [验收测试](<repo>/test/billing-lifecycle.test.mjs)
+
+独立评审通过，`billing-tests`、`no-console`、`npm run lint` 和新增模块语法检查均通过。Nexum 本地 Policy 状态为 `met`，综合证据等级为 `agent`，包含程序检查和独立代理评审。`dev` 的会话批准已登记，正式 Hub 审批仍待确认。改动留在工作区，尚未提交。 [独立评审](<repo>/.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/review.md) · [Nexum 输出](<repo>/.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/output.yaml)
+tokens used
+63,498
+已按 Nexum Strict SDD 完成账单生命周期，新增 `createInvoice`、`issue`、`recordPayment` 和 `voidInvoice`。状态支持 `draft → issued → paid`，也可从 `issued` 作废为 `void`。每次成功操作都返回含 `status` 和 `payments` 的账单，非法转换会抛错。 [lifecycle.mjs](<repo>/src/billing/lifecycle.mjs)
+
+付款金额必须等于账单总额。同一 `paymentId` 和金额重复回调只记一次，同一 ID 携带不同金额会抛错。验收测试覆盖创建、开具、收款、回调重试、作废和非法转换。实现前，9 个新行为测试因模块缺失而失败。实现后，全部 11 个测试通过。 [验收测试](<repo>/test/billing-lifecycle.test.mjs)
+
+独立评审通过，`billing-tests`、`no-console`、`npm run lint` 和新增模块语法检查均通过。Nexum 本地 Policy 状态为 `met`，综合证据等级为 `agent`，包含程序检查和独立代理评审。`dev` 的会话批准已登记，正式 Hub 审批仍待确认。改动留在工作区，尚未提交。 [独立评审](<repo>/.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/artifacts/review.md) · [Nexum 输出](<repo>/.harness/tasks/01a2679e-2197-7d55-99d0-b7c6b960b8a4/output.yaml)
