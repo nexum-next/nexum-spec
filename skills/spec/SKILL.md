@@ -12,11 +12,11 @@ For single-repo tasks, use **only** the four verbs below (`start`, `decide`, `ve
 1. **Start:** `nexum task start "<title>" --paths <files you expect to change>`. It picks Lite or installed Superpowers from the team Policy and lists the Policy hints, rules, team skills and required checks. Show the hints to the user. If it exits 3 (Superpowers not found in the host), tell the user how to install it and wait; if they decline, run `--sdd lite --by user --reason "<why>"`.
 2. **Follow the SDD.** Read the rules and team skills `start` listed. The spec (Lite's `spec.md` in the task's artifacts directory, or Superpowers' design doc) needs a **Team rules** section mapping each applicable rule to the AC that proves it or why it does not apply. Reviewers get the rule files, not only the spec. Ask the user to confirm the design directly — `decide` registers it for you.
 3. **Decide:** after the user decides on the spec or design, `nexum task decide approved|changes_requested|rejected --by <name>`. Artifacts are registered automatically. If you later change what they approved, ask again.
-4. **Verify:** run local tests and lint directly during TDD iterations. Call Core only for evidence milestones:
+4. **Verify:** run local tests and lint directly during TDD iterations. Call Core only for Policy evidence milestones:
    - First failing test before code: `nexum task verify --expect fail --id <test-check>`
-   - Independent review verdict: `nexum task verify --id independent-review --agent-result passed|failed --note "<who, what>"`
-   - Any extra ad-hoc check: `--id <check> --cmd "<command>"` or `--manual-result passed|failed --by <name>`.
-5. **Done:** `nexum task done` registers final artifacts, reruns every required registered check on the current code, records the delivery state and writes `output.yaml`. Lead your summary with what the tests cover, what is not verified and the risks.
+   - Independent review verdict (after all code and plan edits are finished, so the tree stays fresh): `nexum task verify --id independent-review --agent-result passed|failed --note "<who, what>"`
+   - Only if Policy requires an unregistered check: `--id <check> --cmd "<command>"` or `--manual-result passed|failed --by <name>`.
+5. **Done:** after all file edits (including plan checkboxes) are complete, run `nexum task done`. It registers final artifacts, reruns every required registered check on the current code, records the delivery state and writes `output.yaml`. Lead your summary with what the tests cover, what is not verified and the risks.
 
 ## With Superpowers
 
