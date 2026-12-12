@@ -1,0 +1,137 @@
+diff --git a/src/billing/lifecycle.mjs b/src/billing/lifecycle.mjs
+new file mode 100644
+index 0000000..93d3328
+--- /dev/null
++++ b/src/billing/lifecycle.mjs
+@@ -0,0 +1,51 @@
++import { invoiceTotal } from './invoice.mjs';
++
++export function createInvoice(lines) {
++  const invoiceLines = lines.map((line) => ({ ...line }));
++  if (invoiceLines.some(({ unitCents }) => !Number.isSafeInteger(unitCents) || unitCents < 0)) {
++    throw new Error('Line unitCents must be a nonnegative safe integer');
++  }
++
++  const totalCents = invoiceTotal(invoiceLines);
++  if (!Number.isSafeInteger(totalCents) || totalCents < 0) {
++    throw new Error('Invoice total must be a nonnegative safe integer in cents');
++  }
++
++  return { lines: invoiceLines, totalCents, status: 'draft', payments: [] };
++}
++
++export function issue(invoice) {
++  if (invoice.status !== 'draft') {
++    throw new Error(`Cannot issue an invoice with status ${invoice.status}`);
++  }
++
++  return { ...invoice, status: 'issued' };
++}
++
++export function recordPayment(invoice, paymentId, amountCents) {
++  if (amountCents !== invoice.totalCents) {
++    throw new Error('Payment amount must equal the invoice total in cents');
++  }
++
++  if (invoice.status === 'paid' && invoice.payments.some((payment) => payment.paymentId === paymentId)) {
++    return invoice;
++  }
++
++  if (invoice.status !== 'issued') {
++    throw new Error(`Cannot record payment for an invoice with status ${invoice.status}`);
++  }
++
++  return {
++    ...invoice,
++    status: 'paid',
++    payments: [...invoice.payments, { paymentId, amountCents }],
++  };
++}
++
++export function voidInvoice(invoice) {
++  if (invoice.status !== 'issued') {
++    throw new Error(`Cannot void an invoice with status ${invoice.status}`);
++  }
++
++  return { ...invoice, status: 'void' };
++}
+diff --git a/test/billing-lifecycle.test.mjs b/test/billing-lifecycle.test.mjs
+new file mode 100644
+index 0000000..ca987fe
+--- /dev/null
++++ b/test/billing-lifecycle.test.mjs
+@@ -0,0 +1,74 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { createInvoice, issue, recordPayment, voidInvoice } from '../src/billing/lifecycle.mjs';
++
++const lines = [{ qty: 2, unitCents: 199 }, { qty: 3, unitCents: 67 }];
++const draft = Object.freeze({ lines, totalCents: 599, status: 'draft', payments: Object.freeze([]) });
++const issued = Object.freeze({ ...draft, status: 'issued' });
++const payment = Object.freeze({ paymentId: 'payment-1', amountCents: 599 });
++const paid = Object.freeze({ ...issued, status: 'paid', payments: Object.freeze([payment]) });
++const voided = Object.freeze({ ...issued, status: 'void' });
++
++test('AC-01 creates a draft with its total in cents and no payments', () => {
++  const invoice = createInvoice(lines);
++  assert.deepEqual(invoice, draft);
++  assert.notEqual(invoice.payments, createInvoice(lines).payments);
++});
++
++test('AC-01 keeps invoice lines consistent with the total when source lines change', () => {
++  const sourceLines = [{ qty: 1, unitCents: 100 }];
++  const invoice = createInvoice(sourceLines);
++
++  sourceLines[0].unitCents = 200;
++  sourceLines.push({ qty: 1, unitCents: 50 });
++
++  assert.deepEqual(invoice.lines, [{ qty: 1, unitCents: 100 }]);
++  assert.equal(invoice.totalCents, 100);
++});
++
++test('AC-01 rejects totals that cannot be represented as nonnegative integer cents', () => {
++  assert.throws(() => createInvoice([{ qty: 0.5, unitCents: 199 }]), /total/i);
++  assert.throws(() => createInvoice([{ qty: 2, unitCents: Number.MAX_SAFE_INTEGER }]), /total/i);
++  assert.throws(() => createInvoice([{ qty: -1, unitCents: 199 }]), /total/i);
++});
++
++test('AC-01 rejects line prices that are not nonnegative integer cents', () => {
++  assert.throws(() => createInvoice([{ qty: 2, unitCents: 199.5 }]), /unitCents/);
++});
++
++test('AC-02 issues a draft invoice', () => {
++  assert.deepEqual(issue(draft), issued);
++});
++
++test('AC-03 records a full payment and marks the issued invoice paid', () => {
++  assert.deepEqual(recordPayment(issued, payment.paymentId, payment.amountCents), paid);
++});
++
++test('AC-04 records an identical payment callback only once', () => {
++  assert.deepEqual(recordPayment(paid, payment.paymentId, payment.amountCents), paid);
++});
++
++test('AC-04 rejects a callback that reuses a payment ID with a different amount', () => {
++  assert.throws(() => recordPayment(paid, payment.paymentId, payment.amountCents - 1), /amount/i);
++});
++
++test('AC-05 voids an issued invoice', () => {
++  assert.deepEqual(voidInvoice(issued), voided);
++});
++
++test('AC-06 rejects payment amounts that differ from the total in cents', () => {
++  for (const amountCents of [598, 600, '599']) {
++    assert.throws(() => recordPayment(issued, payment.paymentId, amountCents), /amount/i);
++  }
++});
++
++test('AC-06 rejects illegal invoice state transitions', () => {
++  for (const invoice of [issued, paid, voided]) {
++    assert.throws(() => issue(invoice), /status/i);
++  }
++
++  for (const invoice of [draft, paid, voided]) {
++    assert.throws(() => recordPayment(invoice, 'another-payment', invoice.totalCents), /status/i);
++    assert.throws(() => voidInvoice(invoice), /status/i);
++  }
++});

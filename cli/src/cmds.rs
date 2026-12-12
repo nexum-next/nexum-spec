@@ -2147,9 +2147,37 @@ fn check_task(task: &Task, paths: &[String]) -> Result<Vec<Value>> {
             }
         }
     }
+    // Compare each check with the code as it is now, not only with later records: a change made
+    // after the last Core call (or after finalize) leaves no event, but must not keep old evidence
+    // current. check records nothing.
+    let live: Vec<(String, String)> =
+        loc.iter().filter_map(|l| l.state.as_ref().and_then(|s| repo::content_tree(&s.root)).map(|t| (l.id.clone(), t))).collect();
+    let mut output = output;
+    if let Some(Value::Arr(checks)) = output.as_obj_mut().and_then(|o| o.get_mut("verification")).and_then(|v| v.as_obj_mut()).and_then(|o| o.get_mut("checks")) {
+        for c in checks.iter_mut() {
+            if matches!(c.get("current"), Value::Bool(false)) {
+                continue;
+            }
+            let (rid, cid) = (c.get("repo_id").js_string(), c.get("id").js_string());
+            let Some((_, now)) = live.iter().find(|(id, _)| *id == rid) else { continue };
+            let ran_on = task
+                .events
+                .iter()
+                .rev()
+                .find(|e| e.get("type").is_str("verification.completed") && e.get("data").get("repo_id").is_str(&rid) && e.get("data").get("check_id").is_str(&cid))
+                .and_then(|e| e.get("data").get("candidate").get("tree").as_str().map(String::from));
+            if ran_on.is_some_and(|t| t != *now) {
+                if let Some(o) = c.as_obj_mut() {
+                    o.set("current", Value::Bool(false));
+                    o.set("changed_since", Value::from("working tree"));
+                }
+            }
+        }
+    }
     for c in output.get("verification").get("checks").as_arr().cloned().unwrap_or_default() {
         if matches!(c.get("current"), Value::Bool(false)) {
-            f.push(finding("warning", "verification.stale", format!("check {} in {} ran on code that has changed since; verify again", c.get("id").js_string(), c.get("repo_id").js_string())));
+            let when = if c.get("changed_since").is_str("working tree") { "the code in the working tree differs from it" } else { "the code has changed since" };
+            f.push(finding("warning", "verification.stale", format!("check {} in {} ran on other code ({when}); verify again", c.get("id").js_string(), c.get("repo_id").js_string())));
         }
     }
     // policy obligations (hints only, D3)

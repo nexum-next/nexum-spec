@@ -182,3 +182,26 @@ test('an output.yaml written by an earlier Core is reported as an older format, 
   fs.writeFileSync(outPath, old.replace('decision: approved', 'decision: rejected'));
   assert.ok(codes(backend, task).includes('output.stale'), 'a real difference is still stale');
 });
+
+test('check compares the evidence with the code as it is now, even after finalize', () => {
+  const root = tmpdir();
+  const backend = makeRepo(path.join(root, 'backend'), { files: BACKEND_FILES, remote: 'git@github.com:example/backend.git' });
+  const p = ok(backend, 'prepare', { requirement: { title: 'callback' }, sdd: { source: 'builtin', name: 'strict', selected_by: 'agent' }, planned_paths: [{ path: 'src/payments/callback.js' }] });
+  write(backend, 'src/payments/callback.js', FIXED_CALLBACK);
+  ok(backend, 'verify', { task_id: p.task_id, checks: [{ id: 'duplicate-callback', repo_id: 'backend', command: 'sh test/duplicate.sh' }] });
+  ok(backend, 'finalize', { task_id: p.task_id });
+  const codes = () => ok(backend, 'check', { task_id: p.task_id }).tasks[0].findings.map((f) => f.code);
+  assert.ok(!codes().includes('verification.stale'));
+
+  // one changed line after finalize: no Core call records it, check still sees it
+  write(backend, 'src/payments/callback.js', FIXED_CALLBACK + '// edited later\n');
+  const after = ok(backend, 'check', { task_id: p.task_id }).tasks[0].findings;
+  const stale = after.find((f) => f.code === 'verification.stale');
+  assert.ok(stale, after.map((f) => f.code).join(','));
+  assert.match(stale.message, /working tree differs/);
+  assert.ok(after.some((f) => f.code === 'policy.check_missing' && /duplicate-callback/.test(f.message)));
+
+  // restoring the code makes the evidence current again
+  write(backend, 'src/payments/callback.js', FIXED_CALLBACK);
+  assert.ok(!codes().includes('verification.stale'));
+});

@@ -1,0 +1,164 @@
+diff --git a/src/billing/lifecycle.mjs b/src/billing/lifecycle.mjs
+new file mode 100644
+index 0000000..d67d501
+--- /dev/null
++++ b/src/billing/lifecycle.mjs
+@@ -0,0 +1,48 @@
++import { invoiceTotal } from './invoice.mjs';
++
++export function createInvoice(lines) {
++  return {
++    lines,
++    totalCents: invoiceTotal(lines),
++    status: 'draft',
++    payments: [],
++  };
++}
++
++export function issue(invoice) {
++  if (invoice.status !== 'draft') {
++    throw new Error(`Cannot issue an invoice in status ${invoice.status}`);
++  }
++
++  return { ...invoice, status: 'issued' };
++}
++
++export function recordPayment(invoice, paymentId, amountCents) {
++  if (!Number.isSafeInteger(amountCents) || amountCents !== invoice.totalCents) {
++    throw new Error('Payment amount must equal the invoice total in integer cents');
++  }
++
++  if (invoice.status === 'paid' && invoice.payments.some((payment) =>
++    payment.paymentId === paymentId && payment.amountCents === amountCents
++  )) {
++    return invoice;
++  }
++
++  if (invoice.status !== 'issued') {
++    throw new Error(`Cannot record a payment for an invoice in status ${invoice.status}`);
++  }
++
++  return {
++    ...invoice,
++    status: 'paid',
++    payments: [{ paymentId, amountCents }],
++  };
++}
++
++export function voidInvoice(invoice) {
++  if (invoice.status !== 'issued') {
++    throw new Error(`Cannot void an invoice in status ${invoice.status}`);
++  }
++
++  return { ...invoice, status: 'void' };
++}
+diff --git a/test/lifecycle.test.mjs b/test/lifecycle.test.mjs
+new file mode 100644
+index 0000000..7ac8494
+--- /dev/null
++++ b/test/lifecycle.test.mjs
+@@ -0,0 +1,104 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++
++// Import inside each test so a missing module reports a failure for each criterion.
++const loadLifecycle = () => import('../src/billing/lifecycle.mjs');
++
++test('AC-01 creates a draft with the total in cents and no payments', async () => {
++  const { createInvoice } = await loadLifecycle();
++  const lines = [
++    { qty: 2, unitCents: 350 },
++    { qty: 3, unitCents: 125 },
++  ];
++
++  assert.deepEqual(createInvoice(lines), {
++    lines,
++    totalCents: 1075,
++    status: 'draft',
++    payments: [],
++  });
++});
++
++test('AC-02 issues a draft and voids an issued invoice', async () => {
++  const { createInvoice, issue, voidInvoice } = await loadLifecycle();
++  const draft = createInvoice([{ qty: 1, unitCents: 500 }]);
++  const issued = issue(draft);
++  const voided = voidInvoice(issued);
++
++  assert.deepEqual(issued, { ...draft, status: 'issued', payments: [] });
++  assert.deepEqual(voided, { ...draft, status: 'void', payments: [] });
++});
++
++test('AC-03 records an exact payment and marks the invoice paid', async () => {
++  const { createInvoice, issue, recordPayment } = await loadLifecycle();
++  const issued = issue(createInvoice([{ qty: 2, unitCents: 350 }]));
++
++  assert.deepEqual(recordPayment(issued, 'payment-1', 700), {
++    ...issued,
++    status: 'paid',
++    payments: [{ paymentId: 'payment-1', amountCents: 700 }],
++  });
++});
++
++test('AC-03 rejects underpayments, overpayments, and non-integer amounts', async () => {
++  const { createInvoice, issue, recordPayment } = await loadLifecycle();
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 500 }]));
++  const before = structuredClone(issued);
++
++  for (const amountCents of [499, 501, 499.5, '500']) {
++    assert.throws(() => recordPayment(issued, 'payment-1', amountCents));
++    assert.deepEqual(issued, before);
++  }
++});
++
++test('AC-04 keeps one payment on retries and rejects a conflicting amount', async () => {
++  const { createInvoice, issue, recordPayment } = await loadLifecycle();
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 500 }]));
++  const paid = recordPayment(issued, 'payment-1', 500);
++  const before = structuredClone(paid);
++
++  assert.equal(recordPayment(paid, 'payment-1', 500), paid);
++  assert.deepEqual(paid, before);
++
++  assert.throws(() => recordPayment(paid, 'payment-1', 499));
++  assert.deepEqual(paid, before);
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 500 }]);
++});
++
++test('AC-05 rejects illegal operations without changing the input invoice', async () => {
++  const { createInvoice, issue, recordPayment, voidInvoice } = await loadLifecycle();
++  const draft = createInvoice([{ qty: 1, unitCents: 500 }]);
++  const issued = issue(draft);
++  const paid = recordPayment(issued, 'payment-1', 500);
++  const voided = voidInvoice(issued);
++  const pay = (invoice) => recordPayment(invoice, 'payment-2', 500);
++
++  for (const [invoice, operations] of [
++    [draft, [pay, voidInvoice]],
++    [issued, [issue]],
++    [paid, [issue, pay, voidInvoice]],
++    [voided, [issue, pay, voidInvoice]],
++  ]) {
++    const before = structuredClone(invoice);
++
++    for (const operation of operations) {
++      assert.throws(() => operation(invoice), `${operation.name} on ${invoice.status}`);
++      assert.deepEqual(invoice, before);
++    }
++  }
++});
++
++test('AC-05 successful transitions leave the input invoices unchanged', async () => {
++  const { createInvoice, issue, recordPayment, voidInvoice } = await loadLifecycle();
++  const draft = createInvoice([{ qty: 1, unitCents: 500 }]);
++  const draftBefore = structuredClone(draft);
++  const issued = issue(draft);
++  const issuedBefore = structuredClone(issued);
++
++  recordPayment(issued, 'payment-1', 500);
++  assert.deepEqual(issued, issuedBefore);
++
++  voidInvoice(issued);
++  assert.deepEqual(issued, issuedBefore);
++  assert.deepEqual(draft, draftBefore);
++});

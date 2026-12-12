@@ -1,0 +1,109 @@
+kind: nexum.task-output
+version: 1
+task_id: 01a2679e-1582-72e0-af84-afeb2d4ee927
+run_id: run-01a2679e-15da-7193-8efc-91e32cbc19e6
+execution_status: finished
+runs:
+  - run_id: run-01a2679e-15da-7193-8efc-91e32cbc19e6
+    retry_of: null
+    reason: start
+    host: null
+    started_at: 2026-12-12T00:19:03.258Z
+    status: finished
+engineering:
+  source: config
+  repository: <team-engineering>
+  ref: v1
+  commit: 6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf
+sdd:
+  source: engineering
+  name: strict
+  entry: sdd/strict/SKILL.md
+  version: 6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf
+  selected_by: agent
+  reason: "团队 billing Policy 对计划修改的账单路径建议采用 Strict SDD"
+repositories:
+  - id: repo
+    delivery_status: uncommitted
+    pr: null
+    commit: null
+    evidence_ref: "runs/run-01a2679e-15da-7193-8efc-91e32cbc19e6.jsonl#evt-01a267a2-d6bc-7fe1-bdd1-0235236cb6ee"
+artifacts:
+  - repo_id: repo
+    path: .harness/tasks/01a2679e-1582-72e0-af84-afeb2d4ee927/artifacts/spec.md
+    title: "账单生命周期规格"
+    digest: sha256:b344b5cc28dd640f3eb8347d2572c3a7278aa6e9ac363b514e166b592f63b62d
+    commit: null
+    evidence_ref: "runs/run-01a2679e-15da-7193-8efc-91e32cbc19e6.jsonl#evt-01a2679f-0464-7c1a-8857-117cf1fd406a"
+  - repo_id: repo
+    path: .harness/tasks/01a2679e-1582-72e0-af84-afeb2d4ee927/artifacts/plan.md
+    title: "账单生命周期实现计划"
+    digest: sha256:a2396de5bd6d9d2f1e248ab57ea92ac12cf460e1890091a5baa9e68fae1f3581
+    commit: null
+    evidence_ref: "runs/run-01a2679e-15da-7193-8efc-91e32cbc19e6.jsonl#evt-01a2679f-0469-766b-a0c8-f326b49f1537"
+  - repo_id: repo
+    path: .harness/tasks/01a2679e-1582-72e0-af84-afeb2d4ee927/artifacts/review.md
+    title: "账单生命周期独立评审"
+    digest: sha256:02f2038bc7fbca9b416ed84f1e0e9215c05e71e34216014fbbf7b09712f73c59
+    commit: null
+    evidence_ref: "runs/run-01a2679e-15da-7193-8efc-91e32cbc19e6.jsonl#evt-01a267a2-8ea9-7860-9bde-8179b4f03589"
+approvals:
+  - decision: approved
+    by: dev
+    artifacts:
+      - repo_id: repo
+        path: .harness/tasks/01a2679e-1582-72e0-af84-afeb2d4ee927/artifacts/spec.md
+        digest: sha256:b344b5cc28dd640f3eb8347d2572c3a7278aa6e9ac363b514e166b592f63b62d
+      - repo_id: repo
+        path: .harness/tasks/01a2679e-1582-72e0-af84-afeb2d4ee927/artifacts/plan.md
+        digest: sha256:a2396de5bd6d9d2f1e248ab57ea92ac12cf460e1890091a5baa9e68fae1f3581
+    state: current
+    evidence_ref: "runs/run-01a2679e-15da-7193-8efc-91e32cbc19e6.jsonl#evt-01a2679f-d84a-71eb-a955-69d6787f7738"
+verification:
+  status: passed
+  assurance: agent
+  checks:
+    - id: billing-tests
+      repo_id: repo
+      source: program
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a2679e-15da-7193-8efc-91e32cbc19e6.jsonl#evt-01a267a2-b408-7038-beeb-2e082693af85"
+    - id: independent-review
+      repo_id: repo
+      source: agent
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a2679e-15da-7193-8efc-91e32cbc19e6.jsonl#evt-01a267a2-b332-7540-9761-f5c012568e66"
+    - id: no-console
+      repo_id: repo
+      source: program
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a2679e-15da-7193-8efc-91e32cbc19e6.jsonl#evt-01a267a2-b43f-73f9-b10d-cf489bf5651a"
+    - id: lint
+      repo_id: repo
+      source: program
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a2679e-15da-7193-8efc-91e32cbc19e6.jsonl#evt-01a267a2-b4f5-7451-b30d-7c9d9c5a11ef"
+    - id: lifecycle-syntax
+      repo_id: repo
+      source: program
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a2679e-15da-7193-8efc-91e32cbc19e6.jsonl#evt-01a267a2-b54f-7c6a-a6c0-891a5ea742b4"
+policy:
+  - rule: billing
+    repo_id: repo
+    trigger: planned
+    checks:
+      - id: billing-tests
+        passed: true
+      - id: no-console
+        passed: true
+    approval: true
+    sdd: true
+    review: independent
+    status: met
+    evidence_ref: "runs/run-01a2679e-15da-7193-8efc-91e32cbc19e6.jsonl#evt-01a2679e-15ec-71ff-ab2e-085dd67a085f"

@@ -1,0 +1,27 @@
+kind: nexum.task
+version: 1
+task_id: 01a2679e-2197-7d55-99d0-b7c6b960b8a4
+created_at: 2026-12-12T00:19:06.332Z
+requirement:
+  title: "为账单增加生命周期"
+  external_id: null
+  summary: null
+home_repo: repo
+repositories:
+  - id: repo
+    remote: null
+    path: .
+    base_commit: e427a62331bc46c230305c853a2032d40d64d553
+    branch: main
+engineering:
+  source: config
+  repository: <team-engineering>
+  ref: v1
+  commit: 6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf
+sdd:
+  source: engineering
+  name: strict
+  entry: sdd/strict/SKILL.md
+  version: 6fb6d3a4a76d36ab10d23a84b3d71024e18c27bf
+  selected_by: agent
+  reason: "The billing Policy requires Strict SDD for src/billing/lifecycle.mjs."

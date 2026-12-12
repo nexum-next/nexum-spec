@@ -101,7 +101,9 @@ informational (D3); Harness decides what is valid.
   when a later decision covers the same artifacts, `artifacts_changed` when one of them was
   registered again with other content afterwards, else `current`.
 - **`check` findings.** `approval.stale` (an approved state is `artifacts_changed`, or a covered
-  artifact differs on disk), `verification.stale` (`current: false`),
+  artifact differs on disk), `verification.stale` (`current: false`, or the check's tree differs
+  from the repository's working tree now: `check` compares with the code as it is, so a change
+  made after the last Core call or after `finalize` is reported too; it records nothing),
   `policy.approval_missing` (no `current` approval where Policy expects one),
   `policy.approval_late` (a `before_code` rule matches files that had already changed at every
   approval), `policy.check_missing` (no passing, non-stale result of a required check),

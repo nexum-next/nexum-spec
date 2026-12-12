@@ -1,0 +1,16 @@
+✔ AC-01 creates a draft with the total in cents and no payments (0.961875ms)
+✔ AC-02 issues a draft and voids an issued invoice (0.113917ms)
+✔ AC-03 records an exact payment and marks the invoice paid (0.222208ms)
+✔ AC-03 rejects underpayments, overpayments, and non-integer amounts (0.263625ms)
+✔ AC-04 keeps one payment on retries and rejects a conflicting amount (0.199375ms)
+✔ AC-05 rejects illegal operations without changing the input invoice (0.260416ms)
+✔ AC-05 successful transitions leave the input invoices unchanged (0.195334ms)
+✔ creates and lists todos (0.341792ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 45.53675
