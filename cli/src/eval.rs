@@ -12,7 +12,7 @@ use crate::store;
 use crate::util::{cwd, exists, find_repo_root, join, read_bytes, read_dir, read_text, relative, resolve, sha256};
 use crate::value::{Obj, Value};
 
-const EVAL_USAGE: &str = "nexum eval [--paths <file>...] [--task <id>] [--title <text>] [--review passed|failed --note <text>] [--markdown] [--strict] [--json]";
+const EVAL_USAGE: &str = "nexum eval [--paths <file>...] [--task <id>] [--title <text>] [--approved-by <name>] [--review passed|failed --note <text>] [--markdown] [--strict] [--json]";
 const SUMMARY_USAGE: &str = "nexum summary [--task <id>] [--markdown] [--json]";
 
 fn home() -> Result<String> {
@@ -66,6 +66,12 @@ fn capture_artifacts(home: &str, task_id: &str) -> Result<Vec<String>> {
     if let Ok(entries) = read_dir(&art_dir) {
         for e in entries.into_iter().filter(|e| !e.is_dir) {
             candidates.push(relative(home, &join(&[&art_dir, &e.name])));
+        }
+    }
+    let lite_specs_dir = join(&[home, ".harness", "specs"]);
+    if let Ok(entries) = read_dir(&lite_specs_dir) {
+        for e in entries.into_iter().filter(|e| !e.is_dir && e.name.ends_with(".md")) {
+            candidates.push(relative(home, &join(&[&lite_specs_dir, &e.name])));
         }
     }
     for f in repo::changed_files(home, base.as_deref())? {
@@ -154,6 +160,13 @@ pub fn render_markdown_summary(task: &store::Task, output: &Value, findings: &[V
     let sdd = output.get("sdd");
     lines.push(format!("- **SDD**: `{}` (`{}`)", sdd.get("name").js_string(), sdd.get("version").js_string()));
     lines.push(format!("- **Assurance**: `{}` (`{}`)", output.get("verification").get("assurance").js_string(), output.get("verification").get("status").js_string()));
+    let approvals = output.get("approvals").as_arr().cloned().unwrap_or_default();
+    if let Some(ap) = approvals.iter().rev().find(|a| a.get("decision").is_str("approved") && a.get("state").is_str("current")) {
+        lines.push(format!(
+            "- **Conversation Approval**: `{}` (informational; Hub enforces formal sign-off)",
+            ap.get("by").js_string()
+        ));
+    }
 
     let checks = output.get("verification").get("checks").as_arr().cloned().unwrap_or_default();
     if !checks.is_empty() {
@@ -198,6 +211,7 @@ struct EvalArgs {
     paths: Vec<String>,
     task: Option<String>,
     title: Option<String>,
+    approved_by: Option<String>,
     review: Option<String>,
     note: Option<String>,
     markdown: bool,
@@ -207,7 +221,18 @@ struct EvalArgs {
 }
 
 fn parse_eval_args(args: &[String]) -> Result<EvalArgs> {
-    let mut out = EvalArgs { paths: Vec::new(), task: None, title: None, review: None, note: None, markdown: false, strict: false, json: false, help: false };
+    let mut out = EvalArgs {
+        paths: Vec::new(),
+        task: None,
+        title: None,
+        approved_by: None,
+        review: None,
+        note: None,
+        markdown: false,
+        strict: false,
+        json: false,
+        help: false,
+    };
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -231,6 +256,10 @@ fn parse_eval_args(args: &[String]) -> Result<EvalArgs> {
             "--title" => {
                 i += 1;
                 out.title = Some(args.get(i).ok_or_else(|| Error::Usage("--title needs a value".into()))?.clone());
+            }
+            "--approved-by" => {
+                i += 1;
+                out.approved_by = Some(args.get(i).ok_or_else(|| Error::Usage("--approved-by needs a name".into()))?.clone());
             }
             "--review" => {
                 i += 1;
@@ -368,6 +397,24 @@ fn execute_eval(a: &EvalArgs) -> Result<(String, Obj, bool)> {
     };
 
     let _ = capture_artifacts(&home, &id)?;
+    if let Some(by) = &a.approved_by {
+        let mut ap = Obj::new().with("decision", "approved").with("by", by.as_str()).with("note", "conversation approval recorded via nexum eval");
+        // Bind to all currently registered artifacts so approval is tied to their exact digests.
+        let t_now = store::open_task(&home, &id)?;
+        let out_now = cmds::build_output(&t_now)?;
+        let art_refs: Vec<Value> = out_now
+            .get("artifacts")
+            .as_arr()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|x| Value::Obj(Obj::new().with("repo_id", x.get("repo_id").js_string()).with("path", x.get("path").js_string())))
+            .collect();
+        if !art_refs.is_empty() {
+            ap.set("artifacts", Value::Arr(art_refs));
+        }
+        cmds::record(&req(&home, Obj::new().with("task_id", id.as_str()).with("type", "approval.recorded").with("data", Value::Obj(ap))))?;
+    }
 
     // Determine required runnable checks (portable probes, central registry, or repo `.harness/config.yaml` checks).
     let task = store::open_task(&home, &id)?;

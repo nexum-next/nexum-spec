@@ -12,10 +12,11 @@ enterprise **Context** (input) and deterministic **Eval** (output):
 
 | Command | What Core does |
 |---|---|
-| `nexum context [--paths <file>…] [--query <text>] [--diff] [--budget <tokens>]` | Stateless, read-only. Matches `policy.yaml` rules by paths and keywords, prints L0 hard invariants (from rule frontmatter `invariants:`), L1 reference paths, and the Eval gate checklist. Zero workflow control instructions. |
-| `nexum eval [--paths <file>…] [--review passed\|failed --note <text>] [--markdown] [--strict]` | Runs portable `probes:` plus registered / repo-mapped checks (`.harness/config.yaml` `checks:`), binds evidence to the scoped code tree (honoring `tree_ignore`), updates `.harness/tasks/<id>/output.yaml`, runs Fail-closed `check`, and prints results or a PR Markdown card. `--strict` exits 1 on failures or warnings (for CI gates). |
+| `nexum context [--paths <file>…] [--query <text>] [--diff] [--budget <tokens>]` | Stateless, read-only. Matches `policy.yaml` rules by paths and keywords, prints L0 hard invariants (from rule frontmatter `invariants:`), risk-tiered `Method (suggested)` (`lite` vs policy-required SDD), L1 reference paths, and the Eval gate checklist. Zero workflow control instructions. |
+| `nexum eval [--paths <file>…] [--approved-by <name>] [--review passed\|failed --note <text>] [--markdown] [--strict]` | Runs diff-scoped portable `probes:` (default `scope: changed_lines` for `regex_forbid` — zero legacy-debt false positives) plus registered / repo-mapped checks (`.harness/config.yaml` `checks:`), auto-registers `.harness/specs/*.md` & SDD artifacts, binds evidence to the scoped code tree (honoring `tree_ignore`), updates `.harness/tasks/<id>/output.yaml`, runs Fail-closed `check`, and prints results or a PR Markdown card. `--strict` exits 1 on failures or warnings (for CI gates). |
 | `nexum summary [--task <id>] [--markdown]` | Renders the PR Delivery Evidence Markdown card for the latest or named task. |
-| `nexum assets lint [<dir>]` | Validates an engineering asset repository (`policy.yaml`, probe regexes, rule/skill references, L0 invariant budget). |
+| `nexum hook session-start\|pre-tool-use\|stop [--budget <tokens>]` | Zero-dependency native host hooks (no Node.js required) with per-session rule deduplication under `.harness/local/hook-state/`. |
+| `nexum assets lint [<dir>]` | Validates an engineering asset repository (`policy.yaml`, probe regexes/scopes, rule/skill references, L0 invariant budget). |
 | `nexum policy explain --paths <file>… [--query <text>]` | Previews matched policies, L0 invariants, resolved checks/probes and active waivers. |
 
 ## Agent verbs

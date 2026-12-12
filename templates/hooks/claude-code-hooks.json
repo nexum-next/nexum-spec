@@ -1,12 +1,12 @@
 {
-  "$comment": "Copy into .claude/settings.json (adjusting NEXUM_BIN to your installed plugin binary) for zero-intrusion Context injection and Stop-time Eval.",
+  "$comment": "Copy into .claude/settings.json (adjusting NEXUM_BIN to your installed plugin binary) for zero-dependency, session-deduplicated Context injection and Stop-time Eval.",
   "hooks": {
     "SessionStart": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "${NEXUM_BIN:-nexum} context --diff --budget 1200"
+            "command": "${NEXUM_BIN:-nexum} hook session-start --budget 1200"
           }
         ]
       }
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node -e 'const d=JSON.parse(require(\"fs\").readFileSync(0,\"utf8\")); const p=d.tool_input?.file_path||d.tool_input?.path; if(!p) process.exit(0); const r=require(\"child_process\").spawnSync(process.env.NEXUM_BIN||\"nexum\",[\"context\",\"--paths\",p,\"--budget\",\"800\"],{encoding:\"utf8\"}); if(r.status===0 && r.stdout.includes(\"policy:\") && !r.stdout.includes(\"policy: none\")) process.stdout.write(r.stdout);'"
+            "command": "${NEXUM_BIN:-nexum} hook pre-tool-use --budget 800"
           }
         ]
       }
@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${NEXUM_BIN:-nexum} eval"
+            "command": "${NEXUM_BIN:-nexum} hook stop"
           }
         ]
       }

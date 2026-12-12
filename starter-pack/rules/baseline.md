@@ -1,6 +1,16 @@
+---
+id: baseline
+title: Baseline rules
+invariants:
+  - Never commit secrets, tokens or customer data; read secrets from environment variables.
+  - Keep changes strictly inside the task scope; leave unrelated clean-ups for separate tasks.
+  - Every behaviour change has an automated test named after the AC it proves (`AC-01 ...`).
+  - Run project checks (lint, typecheck, tests) on the final code and report real command results.
+---
+
 # Baseline rules
 
-Read at the start of every task. Stricter rules in other files win.
+Read at the start of every task. Stricter domain rules win.
 
 - Do not commit secrets, tokens or customer data; read secrets from the environment.
 - Keep changes inside the task's scope. Unrelated clean-ups go into their own task.

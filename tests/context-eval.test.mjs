@@ -202,3 +202,110 @@ test('nexum assets lint validates asset repo and nexum policy explain previews m
   assert.equal(parsed.ok, true);
   assert.equal(parsed.result.matched_policies[0].rule, 'payments');
 });
+
+test('risk-tiered SDD routing suggests Lite on standard paths and Superpowers on high-risk paths, and eval captures .harness/specs + --approved-by', () => {
+  const { backend } = setupProject();
+
+  // Low-risk path -> suggests Lite SDD with guide path
+  let r = runCli(backend, ['context', '--paths', 'src/readme-helper.js', '--json']);
+  assert.equal(r.code, 0, r.out);
+  let env = JSON.parse(r.stdout);
+  assert.equal(env.result.suggested_method.name, 'lite');
+  assert.equal(env.result.suggested_method.tier, 'standard');
+  assert.match(env.result.suggested_method.path, /sdd\/lite\/SKILL\.md$/);
+
+  // Write a Lite spec under .harness/specs/ and run `nexum eval --approved-by dev --markdown`
+  write(backend, '.harness/specs/2026-12-12-callback.md', '# Callback idempotency\n- AC-01: duplicate txId books once\n');
+  write(backend, 'src/payments/callback.js', FIXED_CALLBACK);
+  r = runCli(backend, ['eval', '--approved-by', 'dev', '--review', 'passed', '--note', 'AC-01 verified', '--strict', '--markdown']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Conversation Approval.*`dev`/);
+
+  const taskId = fs.readdirSync(path.join(backend, '.harness', 'tasks'))[0];
+  const outYaml = fs.readFileSync(path.join(backend, '.harness', 'tasks', taskId, 'output.yaml'), 'utf8');
+  assert.match(outYaml, /\.harness\/specs\/2026-12-12-callback\.md/, 'Lite spec should be auto-registered as task artifact');
+  assert.match(outYaml, /by: dev/, 'conversation approval should be recorded');
+});
+
+test('diff-scoped probes (changed_lines) ignore pre-existing legacy debt while catching newly added violations', () => {
+  const root = tmpdir('nexum-diff-probe-');
+  const eng = makeEngineering(path.join(root, 'eng'));
+  write(eng, 'rules/billing/money.md', RULE_MONEY);
+  write(eng, 'policy.yaml', `kind: nexum.policy
+version: 1
+probes:
+  - id: no-console-diff
+    type: regex_forbid
+    scope: changed_lines
+    pattern: "console\\\\.log\\\\("
+    paths: ["src/**"]
+  - id: no-console-all
+    type: regex_forbid
+    scope: all_files
+    pattern: "console\\\\.log\\\\("
+    paths: ["src/**"]
+rules:
+  - id: billing
+    when:
+      paths: ["src/billing/**"]
+    require:
+      approval: none
+      checks: [no-console-diff]
+      rules: [billing/money]
+`);
+  gitq(eng, 'add', '-A');
+  gitq(eng, 'commit', '-qm', 'diff-scoped probe policy');
+  gitq(eng, 'tag', 'v4');
+
+  const app = makeRepo(path.join(root, 'app'), {
+    files: {
+      'src/billing/legacy.js': 'export function oldFn() {\n  console.log("legacy debt");\n  return 1;\n}\n',
+    },
+  });
+  write(app, '.harness/config.yaml', 'version: 1\nengineering:\n  repository: ../eng\n  ref: v4\n');
+  gitq(app, 'add', '-A');
+  gitq(app, 'commit', '-qm', 'seed legacy debt');
+
+  // 1. Clean edit on another line in the same legacy file -> changed_lines probe PASSES!
+  write(app, 'src/billing/legacy.js', 'export function oldFn() {\n  console.log("legacy debt");\n  return 1;\n}\nexport const cleanFn = () => 2;\n');
+  let r = runCli(app, ['eval', '--strict']);
+  assert.equal(r.code, 0, `changed_lines must ignore untouched legacy debt: ${r.out}`);
+
+  // 2. Adding a NEW console.log line -> changed_lines probe FAILS and pinpoints the new line!
+  write(app, 'src/billing/legacy.js', 'export function oldFn() {\n  console.log("legacy debt");\n  return 1;\n}\nexport const cleanFn = () => { console.log("new bug"); return 2; };\n');
+  r = runCli(app, ['eval', '--strict']);
+  assert.equal(r.code, 1, 'new console.log on changed line must fail');
+  assert.match(r.out, /no-console-diff: failed/);
+  assert.match(r.out, /src\/billing\/legacy\.js:5:/);
+});
+
+test('native Rust nexum hook injects context once per session (deduplicated) without Node.js', () => {
+  const { backend } = setupProject();
+  const payload = JSON.stringify({ session_id: 'sess-demo-1', tool_input: { file_path: 'src/payments/callback.js' } });
+
+  // First touch of payments path injects context
+  let r = spawnSync(BIN, ['hook', 'pre-tool-use', '--budget', '800'], {
+    cwd: backend,
+    input: payload,
+    encoding: 'utf8',
+    env: ENV,
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /policy: payments/);
+  assert.match(r.stdout, /non-negative safe integers in cents/);
+
+  // Second touch in the same session stays completely silent (zero context spam)
+  r = spawnSync(BIN, ['hook', 'pre-tool-use', '--budget', '800'], {
+    cwd: backend,
+    input: payload,
+    encoding: 'utf8',
+    env: ENV,
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, '', 'second hook call for already-injected rule must output nothing');
+
+  // Stop hook on a clean repository exits 0 silently
+  r = spawnSync(BIN, ['hook', 'stop'], { cwd: backend, encoding: 'utf8', env: ENV });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, '');
+});

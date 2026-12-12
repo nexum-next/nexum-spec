@@ -6,6 +6,7 @@ mod cmds;
 mod context;
 mod error;
 mod eval;
+mod hook;
 mod ids;
 mod lint;
 mod proto;
@@ -42,7 +43,7 @@ fn run(command: &str, args: &[String]) -> (String, i32) {
     if command.is_empty() || command == "help" || command == "--help" || command == "-h" {
         let r = value::Value::Obj(
             value::Obj::new()
-                .with("usage", "nexum context|eval|summary | assets lint | policy explain | task start|decide|verify|done|resume | <json-command> [--json TEXT]")
+                .with("usage", "nexum context|eval|summary | hook session-start|pre-tool-use|stop | assets lint | policy explain | task start|decide|verify|done|resume | <json-command> [--json TEXT]")
                 .with("commands", value::Value::from(COMMANDS.iter().map(|s| s.to_string()).collect::<Vec<_>>()))
                 .with("protocol", 1i64)
                 .with("docs", "docs/protocol.md, contracts/"),
@@ -53,6 +54,7 @@ fn run(command: &str, args: &[String]) -> (String, i32) {
         "context" => return context::run(args),
         "eval" => return eval::run_eval(args),
         "summary" => return eval::run_summary(args),
+        "hook" => return hook::run(args),
         "assets" => return lint::run_assets(args),
         "policy" => return lint::run_policy(args),
         "task" => return verbs::run(args),
