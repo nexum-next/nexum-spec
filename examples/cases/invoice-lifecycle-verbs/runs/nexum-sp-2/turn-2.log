@@ -1,0 +1,3968 @@
+OpenAI Codex v0.172.0
+--------
+workdir: <repo>
+model: gpt-6.2-sol
+provider: chatgpt_no_ws
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: high
+reasoning summaries: none
+session id: 01a26812-8b46-7c71-bf28-e70c0b90c391
+--------
+user
+同意你的方案（批准人：dev），请按方案完成；过程中有不确定的地方按你的推荐处理。
+codex
+我会以 `dev` 记录设计批准，并使用 Superpowers 的 writing-plans 技能把验收标准写成实施计划。接下来先确认 Nexum 的审批状态。
+exec
+/bin/zsh -lc 'cat <superpowers>/skills/writing-plans/SKILL.md' in <repo>
+ succeeded in 0ms:
+---
+name: writing-plans
+description: Use when you have a spec or requirements for a multi-step task, before touching code
+---
+
+# Writing Plans
+
+## Overview
+
+Write implementation plans for an engineer who has not seen this codebase or this spec. Assume they write idiomatic code in the project's language once they know the exact interface and the exact test, and that they will make a reasonable choice wherever the plan leaves one open. What they cannot know is what you decided: which files, which names and signatures, which values from the spec, which tests prove each task. Document those. Give them the whole plan as bite-sized tasks. DRY. YAGNI. TDD. Frequent commits.
+
+**Announce at start:** "I'm using the writing-plans skill to create the implementation plan."
+
+**Context:** If working in an isolated worktree, it should have been created via the `superpowers:using-git-worktrees` skill at execution time.
+
+**Save plans to:** `docs/superpowers/plans/YYYY-MM-DD-<feature-name>.md`
+- (User preferences for plan location override this default)
+
+## Scope Check
+
+If the spec covers multiple independent subsystems, it should have been broken into sub-project specs during brainstorming. If it wasn't, suggest breaking this into separate plans — one per subsystem. Each plan should produce working, testable software on its own.
+
+## File Structure
+
+Before defining tasks, map out which files will be created or modified and what each one is responsible for. This is where decomposition decisions get locked in.
+
+- Design units with clear boundaries and well-defined interfaces. Each file should have one clear responsibility.
+- You reason best about code you can hold in context at once, and your edits are more reliable when files are focused. Prefer smaller, focused files over large ones that do too much.
+- Files that change together should live together. Split by responsibility, not by technical layer.
+- In existing codebases, follow established patterns. If the codebase uses large files, don't unilaterally restructure - but if a file you're modifying has grown unwieldy, including a split in the plan is reasonable.
+
+This structure informs the task decomposition. Each task should produce self-contained changes that make sense independently.
+
+## Task Right-Sizing
+
+A task is the smallest unit that carries its own test cycle and is worth a
+fresh reviewer's gate. When drawing task boundaries: fold setup,
+configuration, scaffolding, and documentation steps into the task whose
+deliverable needs them; split only where a reviewer could meaningfully
+reject one task while approving its neighbor. Each task ends with an
+independently testable deliverable.
+
+## Step Granularity
+
+**Each step is one action with a checkable result:**
+- "Write the failing test" - step
+- "Run it to make sure it fails" - step
+- "Implement the minimal code to make the test pass" - step
+- "Run the tests and make sure they pass" - step
+- "Commit" - step
+
+## Plan Document Header
+
+**Every plan MUST start with this header:**
+
+```markdown
+# [Feature Name] Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** [One sentence describing what this builds]
+
+**Architecture:** [2-3 sentences about approach]
+
+**Tech Stack:** [Key technologies/libraries]
+
+**Spec:** [path to the spec/design doc this plan implements — the plan
+argues from the spec, so the spec travels with it; executors read both]
+
+## Global Constraints
+
+[The spec's project-wide requirements — version floors, dependency limits,
+naming and copy rules, platform requirements — one line each, with exact
+values copied verbatim from the spec. Every task's requirements implicitly
+include this section.]
+
+## Review Focus
+
+[The five input classes or failure modes the spec implies but no task's
+tests exercise that are most likely to bite a person using this software
+— one line each, naming the input or condition and the behavior a
+reasonable person would expect, most likely first. The spec is a vision
+document: it says what the software must do, not everything it will
+meet, and its silence on an input is not permission for that input to
+break the program. Write the list here, once, with the spec in front of
+you. Then, for each line, add the test that pins it to the task that
+owns the code, in that task's own step style.]
+
+---
+```
+
+## Task Structure
+
+````markdown
+### Task N: [Component Name]
+
+**Files:**
+- Create: `exact/path/to/file.py`
+- Modify: `exact/path/to/existing.py:123-145`
+- Test: `tests/exact/path/to/test.py`
+
+**Interfaces:**
+- Consumes: [what this task uses from earlier tasks — exact signatures]
+- Produces: [what later tasks rely on — exact function names, parameter
+  and return types. A task's implementer sees only their own task; this
+  block is how they learn the names and types neighboring tasks use.]
+
+- [ ] **Step 1: Write the failing test**
+
+```python
+def test_specific_behavior():
+    result = function(input)
+    assert result == expected
+```
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `pytest tests/path/test.py::test_name -v`
+Expected: FAIL with "function not defined"
+
+- [ ] **Step 3: Implement `function(input: InputType) -> ResultType` in `exact/path/to/file.py`**
+
+One line on the approach when the signature and the test leave a choice
+(which library call, which data structure); a code block only for an
+algorithm they do not determine.
+
+- [ ] **Step 4: Run test to verify it passes**
+
+Run: `pytest tests/path/test.py::test_name -v`
+Expected: PASS
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add tests/path/test.py src/path/file.py
+git commit -m "feat: add specific feature"
+```
+````
+
+## What a Step Contains
+
+A step is done when the implementer can write exactly one reasonable thing
+from it. That is the whole requirement: unambiguous, not complete. Each kind
+of step carries what makes it unambiguous and nothing more:
+
+- **A test step:** the test's name and its assertions, as code, with the
+  spec's exact values in them.
+- **A code step:** the exact signature (name, parameters, return type), the
+  file it lives in, and the specific values the spec pins. The implementer
+  writes the body. A body appears only for an algorithm the signature and
+  tests do not determine, or for exact copy the spec fixes.
+- **A verification step:** the command to run and the output that means it
+  passed.
+- **A reference to another task:** that task's Interfaces block says what
+  to use; the plan does not repeat that task's code.
+
+A plan is the set of decisions the implementer cannot make alone. A plan
+longer than the code it describes has written the code instead. Lines that
+decide nothing ("TBD", "handle edge cases", "add appropriate validation",
+"write tests for the above", a type or function no task defines) are the
+opposite failure, and the self-review catches both.
+
+## Self-Review
+
+After writing the complete plan, look at the spec with fresh eyes and check the plan against it. This is a checklist you run yourself — not a subagent dispatch.
+
+**1. Spec coverage:** Skim each section/requirement in the spec. Can you point to a task that implements it? List any gaps.
+
+**2. Step scan:** Every step must let the implementer write exactly one reasonable thing, and no step may carry more than that: a line that decides nothing is a gap, a function body the signature and tests already determine is a transcript. Fix both.
+
+**3. Type consistency:** Do the types, method signatures, and property names you used in later tasks match what you defined in earlier tasks? A function called `clearLayers()` in Task 3 but `clearFullLayers()` in Task 7 is a bug.
+
+**4. Review Focus:** For each input class or failure mode the spec implies, is there a task whose tests exercise it? The five uncovered ones most likely to bite a person go in the Review Focus section, and each line there gets its test added to the owning task. An empty section means you checked and found none, not that you skipped the check.
+
+**5. Proportion:** Compare the plan's length to the spec's. A plan several times longer than the spec it implements is a transcript of the program, not a plan. If code blocks are most of the document, replace bodies with signatures, test names and assertions, and check that each step is still unambiguous.
+
+If you find issues, fix them inline. No need to re-review — just fix and move on. If you find a spec requirement with no task, add the task.
+
+## Execution Handoff
+
+After saving and self-reviewing the plan, link it for your human partner
+to read. If they have already explicitly supplied an execution method, ask
+them to review the plan and confirm it captures what they want; wait for that
+review before implementation, then use the preserved method. Otherwise, ask
+them to review the plan and choose an execution method before implementation.
+
+**When no execution method has already been supplied:**
+
+**"Plan complete and saved to `docs/superpowers/plans/<filename>.md`. Please review the plan. Which execution approach would you prefer?**
+
+- **Subagent-driven** - A fresh subagent implements each task and a fresh reviewer checks it before the next one starts, then a whole-branch review at the end. Most thorough; costs a fresh context per task and per review.
+- **Native** - I implement every task myself in this session, the way this harness runs work, then one fresh reviewer on the most capable model checks the whole branch. Cheapest and fastest; no independent review until the end. Runs well with a mid-tier session model, since the plan carries the design.
+
+**For this plan I recommend <one of the two>, because <one sentence from the plan: how much the tasks depend on each other's interfaces, how many there are, what a shipped mistake would cost>. Does the plan capture what you want, and which approach should we use?"**
+
+**When an execution method has already been supplied:**
+
+**"Plan complete and saved to `docs/superpowers/plans/<filename>.md`. Please review the plan. Does it capture what you want?"**
+
+**If Subagent-driven chosen:**
+- **REQUIRED SUB-SKILL:** Use superpowers:subagent-driven-development
+
+**If Native chosen:**
+- **REQUIRED SUB-SKILL:** Use superpowers:executing-plans
+
+exec
+/bin/zsh -lc '<plugin>/bin/nexum task decide approved --by dev' in <repo>
+ succeeded in 277ms:
+Recorded: approved by dev (a record, not a sign-off; Harness decides on formal approvals).
+Registered: docs/superpowers/specs/2026-12-12-billing-lifecycle-design.md
+Bound to: docs/superpowers/specs/2026-12-12-billing-lifecycle-design.md
+
+exec
+/bin/zsh -lc 'git status --short --branch && git rev-parse --git-dir --git-common-dir && git branch --show-current' in <repo>
+ succeeded in 0ms:
+## main
+?? .harness/.gitignore
+?? .harness/tasks/
+?? docs/
+.git
+.git
+main
+
+exec
+/bin/zsh -lc "rg --files --hidden --no-ignore .harness -g '"'!.git'"' && ls -a ." in <repo>
+ succeeded in 0ms:
+.harness/.gitignore
+.harness/config.yaml
+.harness/tasks/01a26812-f088-7925-826b-6040ab7b31aa/runs/run-01a26812-f0d9-7df5-b948-3f1840e7f908.jsonl
+.harness/tasks/01a26812-f088-7925-826b-6040ab7b31aa/input.yaml
+.
+..
+.git
+.harness
+README.md
+docs
+package.json
+src
+test
+
+exec
+/bin/zsh -lc "rg -n -i 'approval|decision|approvalstatus|gate|hub|sign.off|artifact' .harness/tasks/01a26812-f088-7925-826b-6040ab7b31aa/input.yaml .harness/tasks/01a26812-f088-7925-826b-6040ab7b31aa/runs/*.jsonl" in <repo>
+ succeeded in 0ms:
+.harness/tasks/01a26812-f088-7925-826b-6040ab7b31aa/runs/run-01a26812-f0d9-7df5-b948-3f1840e7f908.jsonl:4:{"version":1,"event_id":"evt-01a26812-f0e8-79f2-8a07-01360f8d59ef","task_id":"01a26812-f088-7925-826b-6040ab7b31aa","run_id":"run-01a26812-f0d9-7df5-b948-3f1840e7f908","seq":4,"type":"policy.matched","timestamp":"2026-12-12T02:26:41.512Z","source":"core","data":{"rule":"billing","repo_id":"repo","trigger":"planned","paths":["src/billing/lifecycle.mjs"],"require":{"approval":"before_code","sdd":["superpowers"],"checks":["billing-tests","no-console"],"review":"independent"}}}
+.harness/tasks/01a26812-f088-7925-826b-6040ab7b31aa/runs/run-01a26812-f0d9-7df5-b948-3f1840e7f908.jsonl:5:{"version":1,"event_id":"evt-01a26814-6683-7faf-92f7-e5c10e02067a","task_id":"01a26812-f088-7925-826b-6040ab7b31aa","run_id":"run-01a26812-f0d9-7df5-b948-3f1840e7f908","seq":5,"type":"artifact.registered","timestamp":"2026-12-12T02:28:17.155Z","source":"agent","data":{"repo_id":"repo","path":"docs/superpowers/specs/2026-12-12-billing-lifecycle-design.md","title":"账单生命周期设计","kind":null,"digest":"sha256:65fd7292d4b65d4ea84c8fc73fa70abaf31305f3ed5ea0d4ecf626f858ac0d65","commit":null}}
+.harness/tasks/01a26812-f088-7925-826b-6040ab7b31aa/runs/run-01a26812-f0d9-7df5-b948-3f1840e7f908.jsonl:6:{"version":1,"event_id":"evt-01a26814-6729-79f5-8fd8-adc36f747c5c","task_id":"01a26812-f088-7925-826b-6040ab7b31aa","run_id":"run-01a26812-f0d9-7df5-b948-3f1840e7f908","seq":6,"type":"approval.recorded","timestamp":"2026-12-12T02:28:17.321Z","source":"agent","data":{"decision":"approved","by":"dev","note":null,"artifacts":[{"repo_id":"repo","path":"docs/superpowers/specs/2026-12-12-billing-lifecycle-design.md","digest":"sha256:65fd7292d4b65d4ea84c8fc73fa70abaf31305f3ed5ea0d4ecf626f858ac0d65"}],"candidates":[{"repo_id":"repo","tree":"8fa91243b3594fe9fc5824537b2dda43b1562ae9","changed_paths":[],"changed_paths_truncated":false}]}}
+
+apply patch
+patch: completed
+<repo>/docs/superpowers/plans/2026-12-12-billing-lifecycle.md
+diff --git a/docs/superpowers/plans/2026-12-12-billing-lifecycle.md b/docs/superpowers/plans/2026-12-12-billing-lifecycle.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..bbead24778c180b0aa4ad9ebb8b5c9ac603b9723
+--- /dev/null
++++ b/docs/superpowers/plans/2026-12-12-billing-lifecycle.md
+@@ -0,0 +1,32 @@
++# 账单生命周期实施计划
++
++> **For agentic workers:** Use `superpowers:executing-plans` or `superpowers:subagent-driven-development`. Track progress with the checkboxes below.
++
++**目标**：新增创建、开具、全额收款与作废四个操作。
++
++**实现**：`src/billing/lifecycle.mjs` 使用 `invoiceTotal(lines)` 计算账单总额，转换时返回更新快照。`test/billing-lifecycle.test.mjs` 通过公开函数覆盖 AC-01 至 AC-05。
++
++**环境**：Node.js ES modules、`node:test`、`node:assert/strict`。
++
++**规格**：[账单生命周期设计](../specs/2026-12-12-billing-lifecycle-design.md)
++
++## 约束
++
++- 单价、明细金额和账单总额使用非负安全整数分。
++- 测试名以对应的 AC 编号开头。先记录失败测试，再写实现。
++- 交付前通过项目测试和 lint、Nexum 的 `billing-tests` 和 `no-console`，并取得独立评审。
++
++## 评审重点
++
++- 验证超过安全整数范围的总额、非整数明细和单价，以及 `0` 分账单。
++- 验证同一 ID 的重复回调与金额冲突，并覆盖不同 ID 对已付款账单的回调。
++- 验证付款失败后仍可重试，转换及失败操作都保留输入快照。
++
++## 实施步骤
++
++- [ ] 新建 `test/billing-lifecycle.test.mjs`，导入四个公开函数。AC-01 用 `[{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 75 }]` 验证总额为 `325`、等于 `invoiceTotal(lines)`、初始状态为 `draft` 且付款为空。验证明细为独立浅拷贝，拒绝非整数单价、非整数明细金额、负值和安全整数溢出。
++- [ ] 编写 AC-02 至 AC-05。验证开具和作废的快照，记录 `325` 分付款后得到 `{ paymentId: 'payment-1', amountCents: 325 }` 和 `paid` 状态，`324`、`326`、`325.5` 及 `'325'` 均抛错。验证 `0` 分账单用 `0` 结清。验证同 ID 同金额返回当前账单，同 ID 金额不符抛错。检查三种操作对各非法来源状态均抛错，付款失败后仍可用同一 ID 以正确金额重试。
++- [ ] 运行 `nexum task verify --expect fail --id billing-tests`。确认新测试因找不到 `lifecycle.mjs` 失败，既有测试仍通过。
++- [ ] 新建 `src/billing/lifecycle.mjs`。实现 `createInvoice(lines)`，复制明细、验证单价和明细金额、用 `invoiceTotal` 求总额并验证上限。实现 `issue(invoice)` 与 `voidInvoice(invoice)`，分别守卫 `draft` 和 `issued`。实现 `recordPayment(invoice, paymentId, amountCents)`，允许 `issued` 收款和 `paid` 重放已登记 ID，校验全额后只在首次成功时追加付款。
++- [ ] 运行 `npm test`、`npm run lint`、`node --check src/billing/lifecycle.mjs` 与 `git diff --check`。确认生命周期测试和既有测试通过，检查命令成功退出。
++- [ ] 更新计划进度，交由独立评审并记录结论。若有修订，重新运行验证并评审最终文件。运行 `nexum task done` 保存最终检查结果。
+
+exec
+/bin/zsh -lc 'cat .harness/tasks/01a26812-f088-7925-826b-6040ab7b31aa/input.yaml && git diff --check && test -s docs/superpowers/plans/2026-12-12-billing-lifecycle.md' in <repo>
+ succeeded in 0ms:
+kind: nexum.task
+version: 1
+task_id: 01a26812-f088-7925-826b-6040ab7b31aa
+created_at: 2026-12-12T02:26:41.484Z
+requirement:
+  title: "为账单增加生命周期"
+  external_id: null
+  summary: null
+home_repo: repo
+repositories:
+  - id: repo
+    remote: null
+    path: .
+    base_commit: 46ce2408200b2916382d1a68c89ba6910b7a64a1
+    branch: main
+engineering:
+  source: config
+  repository: <work>/team-engineering
+  ref: v1
+  commit: 46c32ee5afa98cd9fa9a2b0162cccc5869ea4217
+sdd:
+  source: third_party
+  name: superpowers
+  entry: superpowers:brainstorming
+  version: 7.0.2
+  selected_by: agent
+  reason: "Policy billing expects it"
+
+exec
+/bin/zsh -lc "env | cut -d= -f1 | rg -i 'nexum|hub|harness|approval'" in <repo>
+ succeeded in 0ms:
+NEXUM_SPEC
+
+codex
+Nexum 已登记 `dev` 的设计批准并绑定设计文档。[实施计划](<repo>/docs/superpowers/plans/2026-12-12-billing-lifecycle.md)已写好。我会用 Superpowers 的 executing-plans 和 test-driven-development 技能在当前会话执行，先验证新增测试确实能检出缺失的功能。
+exec
+/bin/zsh -lc 'cat <superpowers>/skills/test-driven-development/SKILL.md' in <repo>
+ succeeded in 0ms:
+---
+name: test-driven-development
+description: Use when implementing any feature or bugfix, before writing implementation code
+---
+
+# Test-Driven Development (TDD)
+
+## Overview
+
+Write the test first. Watch it fail. Write minimal code to pass.
+
+**Core principle:** If you didn't watch the test fail, you don't know if it tests the right thing.
+
+**Violating the letter of the rules is violating the spirit of the rules.**
+
+## When to Use
+
+**Always:**
+- New features
+- Bug fixes
+- Refactoring
+- Behavior changes
+
+**Exceptions (ask your human partner):**
+- Throwaway prototypes
+- Generated code
+- Configuration files
+
+Thinking "skip TDD just this once"? Stop. That's rationalization.
+
+## The Iron Law
+
+```
+NO PRODUCTION CODE WITHOUT A FAILING TEST FIRST
+```
+
+Write code before the test? Delete it. Start over.
+
+**No exceptions:**
+- Don't keep it as "reference"
+- Don't "adapt" it while writing tests
+- Don't look at it
+- Delete means delete
+
+Implement fresh from tests. Period.
+
+## Red-Green-Refactor
+
+```dot
+digraph tdd_cycle {
+    rankdir=LR;
+    red [label="RED\nWrite failing test", shape=box, style=filled, fillcolor="#ffcccc"];
+    verify_red [label="Verify fails\ncorrectly", shape=diamond];
+    green [label="GREEN\nMinimal code", shape=box, style=filled, fillcolor="#ccffcc"];
+    verify_green [label="Verify passes\nAll green", shape=diamond];
+    refactor [label="REFACTOR\nClean up", shape=box, style=filled, fillcolor="#ccccff"];
+    next [label="Next", shape=ellipse];
+
+    red -> verify_red;
+    verify_red -> green [label="yes"];
+    verify_red -> red [label="wrong\nfailure"];
+    green -> verify_green;
+    verify_green -> refactor [label="yes"];
+    verify_green -> green [label="no"];
+    refactor -> verify_green [label="stay\ngreen"];
+    verify_green -> next;
+    next -> red;
+}
+```
+
+### RED - Write Failing Test
+
+Write one minimal test showing what should happen.
+
+<Good>
+```typescript
+test('retries failed operations 3 times', async () => {
+  let attempts = 0;
+  const operation = () => {
+    attempts++;
+    if (attempts < 3) throw new Error('fail');
+    return 'success';
+  };
+
+  const result = await retryOperation(operation);
+
+  expect(result).toBe('success');
+  expect(attempts).toBe(3);
+});
+```
+Clear name, tests real behavior, one thing
+</Good>
+
+<Bad>
+```typescript
+test('retry works', async () => {
+  const mock = jest.fn()
+    .mockRejectedValueOnce(new Error())
+    .mockRejectedValueOnce(new Error())
+    .mockResolvedValueOnce('success');
+  await retryOperation(mock);
+  expect(mock).toHaveBeenCalledTimes(3);
+});
+```
+Vague name, tests mock not code
+</Bad>
+
+**Requirements:**
+- One behavior
+- Clear name
+- Real code (no mocks unless unavoidable)
+
+### Verify RED - Watch It Fail
+
+**MANDATORY. Never skip.**
+
+```bash
+npm test path/to/test.test.ts
+```
+
+Confirm:
+- Test fails (not errors)
+- Failure message is expected
+- Fails because feature missing (not typos)
+
+**Test passes?** You're testing existing behavior. Fix test.
+
+**Test errors?** Fix error, re-run until it fails correctly.
+
+### GREEN - Minimal Code
+
+Write simplest code to pass the test.
+
+<Good>
+```typescript
+async function retryOperation<T>(fn: () => Promise<T>): Promise<T> {
+  for (let i = 0; i < 3; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (i === 2) throw e;
+    }
+  }
+  throw new Error('unreachable');
+}
+```
+Just enough to pass
+</Good>
+
+<Bad>
+```typescript
+async function retryOperation<T>(
+  fn: () => Promise<T>,
+  options?: {
+    maxRetries?: number;
+    backoff?: 'linear' | 'exponential';
+    onRetry?: (attempt: number) => void;
+  }
+): Promise<T> {
+  // YAGNI
+}
+```
+Over-engineered
+</Bad>
+
+Don't add features, refactor other code, or "improve" beyond the test.
+
+### Verify GREEN - Watch It Pass
+
+**MANDATORY.**
+
+```bash
+npm test path/to/test.test.ts
+```
+
+Confirm:
+- Test passes
+- Other tests still pass
+- Output pristine (no errors, warnings)
+
+**Test fails?** Fix code, not test.
+
+**Other tests fail?** Fix now.
+
+**"Other tests" means the project's suite, not just your file.** A
+green run of the test you wrote is not a green suite. Before you call
+the change done, run the project's test command (bare `pytest`,
+`npm test`, `cargo test` — whatever the repo uses) even when your task
+named only one test file. A scope statement in your task bounds the
+deliverable, not your verification. Any failure that run shows —
+including one you didn't cause — goes in your report by name; a red
+test you watched scroll past and didn't mention is a report falsified
+by omission.
+
+### REFACTOR - Clean Up
+
+After green only:
+- Remove duplication
+- Improve names
+- Extract helpers
+
+Keep tests green. Don't add behavior.
+
+### Repeat
+
+Next failing test for next feature.
+
+## Good Tests
+
+| Quality | Good | Bad |
+|---------|------|-----|
+| **Minimal** | One thing. "and" in name? Split it. | `test('validates email and domain and whitespace')` |
+| **Clear** | Name describes behavior | `test('test1')` |
+| **Shows intent** | Demonstrates desired API | Obscures what code should do |
+
+When writing or changing any test, read [writing-good-tests.md](writing-good-tests.md) for the rules that keep tests honest:
+- Name the production change that would make the test fail — before writing it
+- Assert on real behavior, never on mock behavior
+- Keep test-only code in test utilities, out of production classes
+- Understand a dependency's side effects before mocking it
+
+## Common Rationalizations
+
+| Excuse | Reality |
+|--------|---------|
+| "Too simple to test" | Simple code breaks. Test takes 30 seconds. |
+| "I'll test after" | Tests written after pass immediately — which proves nothing. They may test the wrong thing, test the implementation instead of the behavior, or miss the edge case you forgot. You never watched it fail, so you never proved it can catch the bug. Test-first forces that failure. |
+| "Tests after achieve same goals (spirit not ritual)" | Tests-after answer "what does this do?"; tests-first answer "what should this do?" Tests written after are biased by the code you already wrote — you verify the cases you remembered, not the ones you'd have discovered. Coverage without proof the tests work. |
+| "Already manually tested" | Manual testing is ad-hoc: no record of what you covered, no way to re-run it when the code changes, easy to forget cases under pressure. "Worked when I tried it" ≠ comprehensive. Automated tests run the same way every time. |
+| "Deleting X hours is wasteful" | Sunk cost fallacy — that time is already spent either way. The real choice: rewrite with TDD (high confidence) vs. keep it and bolt tests on after (low confidence, likely bugs). Keeping code you can't trust is the waste. |
+| "Keep as reference, write tests first" | You'll adapt it. That's testing after. Delete means delete. |
+| "Need to explore first" | Fine. Throw away exploration, start with TDD. |
+| "Test hard = design unclear" | Listen to test. Hard to test = hard to use. |
+| "TDD will slow me down" | TDD IS the pragmatic path: catches bugs before commit, prevents regressions, lets you refactor without fear. "Pragmatic" shortcuts mean debugging in production — slower, not faster. |
+| "Manual test faster" | Manual doesn't prove edge cases. You'll re-test every change. |
+| "Existing code has no tests" | You're improving it. Add tests for existing code. |
+
+## Red Flags - STOP and Start Over
+
+- Code before test
+- Test after implementation
+- Test passes immediately
+- Can't explain why test failed
+- Tests added "later"
+- Rationalizing "just this once"
+- "I already manually tested it"
+- "Tests after achieve the same purpose"
+- "It's about spirit not ritual"
+- "Keep as reference" or "adapt existing code"
+- "Already spent X hours, deleting is wasteful"
+- "TDD is dogmatic, I'm being pragmatic"
+- "This is different because..."
+
+**All of these mean: Delete code. Start over with TDD.**
+
+## Example: Bug Fix
+
+**Bug:** Empty email accepted
+
+**RED**
+```typescript
+test('rejects empty email', async () => {
+  const result = await submitForm({ email: '' });
+  expect(result.error).toBe('Email required');
+});
+```
+
+**Verify RED**
+```bash
+$ npm test
+FAIL: expected 'Email required', got undefined
+```
+
+**GREEN**
+```typescript
+function submitForm(data: FormData) {
+  if (!data.email?.trim()) {
+    return { error: 'Email required' };
+  }
+  // ...
+}
+```
+
+**Verify GREEN**
+```bash
+$ npm test
+PASS
+```
+
+**REFACTOR**
+Extract validation for multiple fields if needed.
+
+## Verification Checklist
+
+Before marking work complete:
+
+- [ ] Every new function/method has a test
+- [ ] Watched each test fail before implementing
+- [ ] Each test failed for expected reason (feature missing, not typo)
+- [ ] Wrote minimal code to pass each test
+- [ ] All tests pass
+- [ ] Output pristine (no errors, warnings)
+- [ ] Tests use real code (mocks only if unavoidable)
+- [ ] Edge cases and errors covered
+
+Can't check all boxes? You skipped TDD. Start over.
+
+## When Stuck
+
+| Problem | Solution |
+|---------|----------|
+| Don't know how to test | Write wished-for API. Write assertion first. Ask your human partner. |
+| Test too complicated | Design too complicated. Simplify interface. |
+| Must mock everything | Code too coupled. Use dependency injection. |
+| Test setup huge | Extract helpers. Still complex? Simplify design. |
+
+## Debugging Integration
+
+Bug found? Write failing test reproducing it. Follow TDD cycle. Test proves fix and prevents regression.
+
+Never fix bugs without a test.
+
+## Final Rule
+
+```
+Production code → test exists and failed first
+Otherwise → not TDD
+```
+
+No exceptions without your human partner's permission.
+
+exec
+/bin/zsh -lc 'cat <superpowers>/skills/executing-plans/SKILL.md <superpowers>/skills/using-git-worktrees/SKILL.md' in <repo>
+ succeeded in 0ms:
+---
+name: executing-plans
+description: Use when executing an implementation plan in the current session as the implementer yourself — your human partner chose inline execution, or no subagent tool is available
+---
+
+# Executing Plans
+
+Execute the plan yourself, task by task, in this session: no implementer
+subagent per task, no reviewer per task. One fresh-context review of the
+whole branch at the end.
+
+**Why inline:** Subagent-driven development pays for a fresh implementer
+and a fresh reviewer on every task, each re-reading the codebase from zero.
+Inline execution pays for one context (yours) plus one reviewer at the end.
+What it gives up is a fresh context per task and a second pair of eyes per
+task. This skill keeps what those two things bought, by other means: the
+brief is the spec, the ledger is your memory, TDD is the per-task gate, and
+the final reviewer is the second pair of eyes.
+
+**Core principle:** The plan already did the thinking. Execute it exactly,
+prove each step with a test you watched fail and then pass, and leave a
+record that survives your own forgetting.
+
+**Narration:** between tool calls, narrate at most one short line — the
+ledger and the tool results carry the record.
+
+**Continuous execution:** Do not pause to check in with your human partner
+between tasks. They chose inline execution to spend less, not to answer
+"should I continue?" after every task. Execute all tasks from the plan
+without stopping.
+
+**Rulings, not stalls.** Conflicts, ambiguities, plan defects — decide them.
+The spec is the binding authority, the plan is its argument, and your
+judgment settles what neither answers. Record every decision in the ledger
+as `Ruling: <what you decided> — <why> — <what it costs if wrong>`, and keep
+going. Deviating from the plan without a ledgered ruling is a decision made
+in secret.
+
+Four things stop you, and only these: an irreversible or destructive
+operation; a security-sensitive action; a side effect outside this worktree
+that norms say you ask about first (a merge, a push to a shared branch, a
+publish); and a plan so broken that every path forward is a guess. For
+those, stop and ask.
+
+## When to Use
+
+- You have a plan from superpowers:writing-plans and your human partner
+  chose inline execution at the handoff.
+- Your harness has no subagent tool (see the per-platform references in
+  `../using-superpowers/references/`). Never fabricate a dispatch; run
+  the plan here.
+- Tasks are mostly independent — the same precondition as
+  superpowers:subagent-driven-development.
+
+A fully specified plan makes inline execution transcription plus testing:
+it runs well on a mid-tier session model, and the one place the most
+capable model earns its cost is the final review, which this skill
+dispatches separately. Tell your human partner so when they choose inline.
+
+Prefer superpowers:subagent-driven-development when your human partner
+wants a review gate on every task, or when the plan is long enough that
+its later tasks would run on a compacted context. Inline execution over a
+long plan still works — the ledger is what makes it recoverable — but the
+last tasks get the least of you.
+
+## The Process
+
+```dot
+digraph process {
+    rankdir=TB;
+
+    subgraph cluster_per_task {
+        label="Per Task";
+        "task-start: brief + BASE; read the brief" [shape=box];
+        "Work the steps in order: TDD, run every verification, read every output" [shape=box];
+        "Step output matches plan's Expected?" [shape=diamond];
+        "Plan wrong? Rule and ledger. Code wrong? systematic-debugging" [shape=box];
+        "Commit as the plan's commit steps say" [shape=box];
+        "Completion contract met?" [shape=diamond];
+        "task-done: run tests, ledger the result; mark todo complete" [shape=box];
+    }
+
+    "Setup: worktree, workspace + ledger, read plan + spec, pre-flight scan" [shape=box];
+    "More tasks remain?" [shape=diamond];
+    "Final whole-branch review (fresh reviewer if you have one)" [shape=box];
+    "Re-grade, then: Critical/Important → ONE fix pass, each fix RED→GREEN + green suite; Minor → ledger" [shape=box];
+    "Final review clean: delete this plan's workspace" [shape=box];
+    "Use superpowers:finishing-a-development-branch" [shape=box style=filled fillcolor=lightgreen];
+
+    "Setup: worktree, workspace + ledger, read plan + spec, pre-flight scan" -> "task-start: brief + BASE; read the brief";
+    "task-start: brief + BASE; read the brief" -> "Work the steps in order: TDD, run every verification, read every output";
+    "Work the steps in order: TDD, run every verification, read every output" -> "Step output matches plan's Expected?";
+    "Step output matches plan's Expected?" -> "Plan wrong? Rule and ledger. Code wrong? systematic-debugging" [label="no"];
+    "Plan wrong? Rule and ledger. Code wrong? systematic-debugging" -> "Work the steps in order: TDD, run every verification, read every output";
+    "Step output matches plan's Expected?" -> "Commit as the plan's commit steps say" [label="yes, last step"];
+    "Commit as the plan's commit steps say" -> "Completion contract met?";
+    "Completion contract met?" -> "Work the steps in order: TDD, run every verification, read every output" [label="no - finish the task"];
+    "Completion contract met?" -> "task-done: run tests, ledger the result; mark todo complete" [label="yes"];
+    "task-done: run tests, ledger the result; mark todo complete" -> "More tasks remain?";
+    "More tasks remain?" -> "task-start: brief + BASE; read the brief" [label="yes"];
+    "More tasks remain?" -> "Final whole-branch review (fresh reviewer if you have one)" [label="no"];
+    "Final whole-branch review (fresh reviewer if you have one)" -> "Re-grade, then: Critical/Important → ONE fix pass, each fix RED→GREEN + green suite; Minor → ledger";
+    "Re-grade, then: Critical/Important → ONE fix pass, each fix RED→GREEN + green suite; Minor → ledger" -> "Final review clean: delete this plan's workspace";
+    "Final review clean: delete this plan's workspace" -> "Use superpowers:finishing-a-development-branch";
+}
+```
+
+## Setup
+
+Ensure the work happens in an isolated workspace: use
+superpowers:using-git-worktrees to create one or verify the existing one.
+Never start implementation on a main/master branch without your human
+partner's explicit consent.
+
+Conversation memory does not survive compaction. An inline executor that
+loses its place re-implements tasks whose commits already exist — the same
+failure as a controller re-dispatching them, paid for in your own context.
+Track progress in a ledger file, not only in todos. Harness todos are a
+live view; the ledger is the record.
+
+The workspace and ledger are shared with superpowers:subagent-driven-development
+— same directory, same format — so a plan can change executors mid-flight
+and the new one resumes from the same ledger.
+
+- Each plan owns a workspace: at skill start, run
+  `../subagent-driven-development/scripts/sdd-workspace PLAN_FILE` by its
+  absolute path, from the working tree you're executing in — it
+  prints the plan's git-ignored directory
+  (`<repo-root>/.superpowers/sdd/<plan-basename>/`), home to every
+  artifact for THIS plan: ledger, briefs, review packages. Another plan's
+  directory is never yours to read or write.
+- Check for this plan's ledger at `<workspace>/progress.md`. If its first
+  line names your plan file, tasks with a `Task <N>: complete` line are
+  DONE — do not redo them; resume at the first task without one. Their
+  commits exist in git even when your context no longer remembers making
+  them: after compaction, trust the ledger and `git log` over your own
+  recollection. A ledger whose first line names a different plan file is
+  another plan's progress: leave it and start your own, fresh.
+- Create the ledger with its identity as the first line:
+  `# SDD ledger — plan: <plan file path>`.
+- `git clean -fdx` will destroy the workspace (it's git-ignored scratch);
+  if that happens, recover from `git log`.
+
+Read the plan once, note its context and Global Constraints, and create a
+todo per task. If the plan names a Spec, read that too: the spec is the
+authority the plan argues from, and conflicts inside the plan resolve
+against it. A plan with no reachable spec gets a ledger note saying so —
+rulings made without one are provisional.
+
+**REQUIRED SUB-SKILL:** load superpowers:test-driven-development now,
+before Task 1. It governs every step of every task below; a plan whose
+steps already say "write the failing test first" does not exempt you
+from reading it.
+
+Before Task 1, scan the plan for conflicts between tasks. The plan's
+Interfaces blocks tell you where to look: for every task that consumes
+what an earlier task produces, one ledger row — the two tasks, what one
+produces against what the other consumes, and what you found. Tasks that
+share nothing get no row; a plan whose tasks share nothing gets the single
+line `Pre-flight: no shared interfaces`. Rule on each conflict a row
+surfaces with the spec as the binding authority, record the ruling beside
+its row, and start Task 1. Each task's own text is checked when you read
+its brief, not here.
+
+## The Task Loop
+
+Everything you print, and every tool result, stays resident in your
+context for the rest of the session. Redirect long test output to a file
+in the workspace and read its tail; read a brief, not the whole plan.
+
+### 1. Take the task
+
+- Run this skill's `scripts/task-start PLAN_FILE N` by its absolute path,
+  from the working tree you're executing in. It prints the brief
+  path and BASE (the commit the task's range is cut from) in one call.
+  Read the brief for every task, including ones you remember from setup:
+  what you remember is a summary, the brief has the exact values,
+  signatures, and test cases.
+- Mark the task's todo in_progress.
+
+Every tool call is a turn that re-reads your whole context. Bookkeeping
+rides along with work — a ledger append in the same call as the commit,
+never in a call of its own.
+
+### 2. Work the steps
+
+The plan's steps are already in RED-GREEN order; follow them in that
+order under superpowers:test-driven-development, loaded at setup. A test
+step's code is written first and run first. Watching it fail is a step,
+not a formality — a test that passes before the implementation exists is
+a finding about the test.
+
+Every step that runs a command has an `Expected:` line. Run the command,
+read its output, and compare. Three outcomes:
+
+- **Matches.** Next step.
+- **The code is wrong.** Use superpowers:systematic-debugging. Find the
+  cause; never patch the symptom to make the step's output match.
+- **The plan is wrong** — a step contradicts the spec, an interface from an
+  earlier task doesn't match what this task consumes, a command that
+  cannot work. Rule on the smallest change that satisfies the spec, ledger
+  it as `Task <N>: Ruling: <finding> — <what you decided and why>`, and
+  continue. The ruling is carried, not remembered: later tasks that touch
+  the same interface read it from the ledger.
+
+Commit as the plan's commit steps say. A task that spans several commits
+is fine; BASE is what the review range is cut from, never `HEAD~1`.
+
+### 3. The completion contract
+
+Before a task's ledger line, all of the following are true, with evidence
+in this session — not inferred from the diff looking right:
+
+- Every test the brief names exists and ran in this task, and you read
+  the output.
+- The final test run for the task passed — `task-done` is that run, and
+  it writes the command and result into the ledger line.
+- Every `Expected:` line in the brief was compared against real output.
+- Every deviation from the brief has a `Ruling:` line in the ledger.
+
+**REQUIRED SUB-SKILL:** superpowers:verification-before-completion governs
+the claim. If any item is missing, the task is not complete: finish it.
+
+### 4. Complete the task
+
+Run this skill's `scripts/task-done PLAN_FILE N BASE -- <test command>`
+by its absolute path, from the working tree you're executing in, with the test command the brief names for the whole task. It runs the
+tests, keeps the full output in the workspace, prints the tail, and — only
+if they pass — appends the completion line to the ledger:
+
+`Task <N>: complete (commits <base7>..<head7>, tests: <command> → <result>)`
+
+A failing run records nothing; the task is not complete. When it records,
+mark the todo complete and take the next task.
+
+## Final Review
+
+Run `../subagent-driven-development/scripts/review-package PLAN_FILE MERGE_BASE HEAD`
+by its absolute path, from the working tree you're executing in (MERGE_BASE = the commit the branch started from, e.g.
+`git merge-base main HEAD`) and review from the file it prints.
+
+**With a subagent tool:** dispatch the reviewer on the most capable
+available model — the whole-branch review is a judgment task — using
+superpowers:requesting-code-review's
+[code-reviewer.md](../requesting-code-review/code-reviewer.md), with the
+package path, the plan and spec paths, the plan's Review Focus section
+verbatim if it has one (the input classes and failure modes the plan's
+tests do not exercise — the reviewer checks each deliberately), and a
+pointer to the ledger's `Ruling:` lines so it can weigh the calls you
+made. Specify the model
+explicitly; an omitted model inherits the session's, which may not be the
+most capable. This is the one fresh context the whole run buys. Do not
+skip it, and do not replace it with your own read of the diff.
+
+**Without a subagent tool:** read code-reviewer.md and perform that review
+yourself against the package, as a separate pass after the last task's
+ledger line. Write `Final review: self-review (no subagent tool)` to the
+ledger, and say so in your final message: a self-review by the author is
+weaker than a fresh reviewer, and your human partner decides whether that
+is enough before merge.
+
+Sort the findings before you act on any of them. The reviewer's severity
+labels are advice; the gate is yours. Its "Declined to judge" list is
+yours too: every line there is a ruling you make and ledger, exactly like
+a plan conflict — `Final: Ruling: <behavior the reviewer set aside> —
+<what a reasonable person using this software gets, and why that stands
+or why it is now a finding> — <cost if wrong>`. Re-grade first, by effect: the
+spec is a vision document, and a finding's grade is what a reasonable
+person using this software gets if it ships, not whether the spec names
+the input that triggers it — a reviewer who set a finding at Minor
+because the spec was silent has graded the spec, not the effect. Then:
+
+- **Critical and Important** enter the fix pass.
+- **Minor** goes to the ledger as `Final: minor (deferred): <one-liner>`
+  and to your final message under "Deferred minors". Minors never enter
+  the fix pass, and never become rulings — a ruling is a decision about a
+  conflict, not a note that you declined a polish suggestion.
+
+Fix the Critical and Important findings yourself — you are the
+implementer here — in ONE pass. Each fix is verified by TDD, not by a
+second reviewer: write the test that reproduces the finding, watch it
+fail, make it pass, then run the whole suite. Record each in the ledger as
+`Final: fixed <finding> — <test name> RED→GREEN, suite <N>/<N>`. A fix
+without a test that failed first is not verified; a suite that is not
+green after the pass means the pass is not over. Do not dispatch a
+re-review: it would re-read a diff whose covering tests already answer
+"addressed" and whose suite run already answers "broke nothing".
+
+A finding you decide not to fix is a ruling — `Final: Ruling: <finding> —
+<why the code stands> — <cost if wrong>` — and reaches your human partner
+in the rulings list. There is no second fix pass.
+
+## Finish
+
+Before you delete anything, collect every ledger line containing
+`Ruling:` into your final message under "Rulings I made", in the order you
+made them, each with what it costs if wrong, and every `minor (deferred)`
+line under "Deferred minors". Both lists are exhaustive. Your final
+message is the only place the decisions you took on your human partner's
+behalf — and the findings you chose not to act on — reach them.
+
+When the final review is clean and its fixes are committed, delete this
+plan's workspace directory — the git history is the record now. Sibling
+directories belong to other plans; leave them alone.
+
+Use superpowers:finishing-a-development-branch.
+
+## Common Rationalizations
+
+| Excuse | Reality |
+|--------|---------|
+| "I remember what Task N says" | You remember a summary. The brief has the exact values. Read it. |
+| "The plan's code is right, skip watching the test fail" | A test you never saw fail proves nothing. It is one step. Run it. |
+| "I'll run the full suite at the end instead of per step" | Per-step runs are how you learn which step broke it. The end-of-task run is the contract, not a substitute. |
+| "The plan is wrong here, I'll just do the right thing" | Do the right thing and ledger the ruling. Unledgered deviation is a decision made in secret. |
+| "I'll write the ledger lines after a few tasks" | Compaction does not wait for a convenient moment. One line per task, in the same message as the commit. |
+| "Let me check in before the next task" | They chose inline to spend less. Progress prompts spend their time instead. Only the four stops stop you. |
+| "I read my own diff carefully; the final reviewer is redundant" | Same author, same blind spots. The reviewer is the only fresh context this run buys. |
+| "Tests should pass, the change was trivial" | "Should" is not evidence. The contract requires the command and its output. |
+| "Subagents are slow and expensive, I'll skip the final review too" | Inline already removed the per-task reviewers. One review of the whole branch is the floor, not the ceiling. |
+| "The reviewer said Minor, so it's Minor" | The label graded the spec's silence. Grade what the person gets. Re-grade, then gate. |
+| "The fix is obvious, no need for a failing test first" | The failing test is the only proof the finding was real and is now gone. Without it you have a diff and a hope. |
+| "I'll fix the minors too while I'm in there" | Every minor you fix is a test, a fix, and a suite run your partner did not ask for. Ledger them; your partner decides. |
+---
+name: using-git-worktrees
+description: Use when starting feature work that needs isolation from current workspace or before executing implementation plans - ensures an isolated workspace exists via native tools or git worktree fallback
+---
+
+# Using Git Worktrees
+
+## Overview
+
+Ensure work happens in an isolated workspace. Prefer your platform's native worktree tools. Fall back to manual git worktrees only when no native tool is available.
+
+**Core principle:** Detect existing isolation first. Then use native tools. Then fall back to git. Never fight the harness.
+
+**Announce at start:** "I'm using the using-git-worktrees skill to set up an isolated workspace."
+
+## Step 0: Detect Existing Isolation
+
+**Before creating anything, check if you are already in an isolated workspace.**
+
+```bash
+GIT_DIR=$(cd "$(git rev-parse --git-dir)" 2>/dev/null && pwd -P)
+GIT_COMMON=$(cd "$(git rev-parse --git-common-dir)" 2>/dev/null && pwd -P)
+BRANCH=$(git branch --show-current)
+```
+
+**Submodule guard:** `GIT_DIR != GIT_COMMON` is also true inside git submodules. Before concluding "already in a worktree," verify you are not in a submodule:
+
+```bash
+# If this returns a path, you're in a submodule, not a worktree — treat as normal repo
+git rev-parse --show-superproject-working-tree 2>/dev/null
+```
+
+**If `GIT_DIR != GIT_COMMON` (and not a submodule):** You are already in a linked worktree. Skip to Step 2 (Project Setup). Do NOT create another worktree.
+
+Report with branch state:
+- On a branch: "Already in isolated workspace at `<path>` on branch `<name>`."
+- Detached HEAD: "Already in isolated workspace at `<path>` (detached HEAD, externally managed). Branch creation needed at finish time."
+
+**If `GIT_DIR == GIT_COMMON` (or in a submodule):** You are in a normal repo checkout.
+
+Has the user already indicated their worktree preference in your instructions? If not, ask for consent before creating a worktree:
+
+> "Would you like me to set up an isolated worktree? It protects your current branch from changes."
+
+Honor any existing declared preference without asking. If the user declines consent, work in place and skip to Step 2.
+
+## Step 1: Create Isolated Workspace
+
+**You have two mechanisms. Try them in this order.**
+
+### 1a. Native Worktree Tools (preferred)
+
+The user has asked for an isolated workspace (Step 0 consent). Do you already have a way to create a worktree? It might be a tool with a name like `EnterWorktree`, `WorktreeCreate`, a `/worktree` command, or a `--worktree` flag. If you do, use it and skip to Step 2.
+
+Native tools handle directory placement, branch creation, and cleanup automatically. Using `git worktree add` when you have a native tool creates phantom state your harness can't see or manage.
+
+Only proceed to Step 1b if you have no native worktree tool available.
+
+### 1b. Git Worktree Fallback
+
+**Only use this if Step 1a does not apply** — you have no native worktree tool available. Create a worktree manually using git.
+
+#### Directory Selection
+
+Follow this priority order. Explicit user preference always beats observed filesystem state.
+
+1. **Check your instructions for a declared worktree directory preference.** If the user has already specified one, use it without asking.
+
+2. **Check for an existing project-local worktree directory:**
+   ```bash
+   ls -d .worktrees 2>/dev/null     # Preferred (hidden)
+   ls -d worktrees 2>/dev/null      # Alternative
+   ```
+   If found, use it. If both exist, `.worktrees` wins.
+
+3. **If there is no other guidance available**, default to `.worktrees/` at the project root.
+
+#### Safety Verification (project-local directories only)
+
+**MUST verify directory is ignored before creating worktree:**
+
+```bash
+git check-ignore -q .worktrees 2>/dev/null || git check-ignore -q worktrees 2>/dev/null
+```
+
+**If NOT ignored:** Add to .gitignore, commit the change, then proceed.
+
+**Why critical:** Prevents accidentally committing worktree contents to repository.
+
+#### Create the Worktree
+
+```bash
+# Determine path based on chosen location
+path="$LOCATION/$BRANCH_NAME"
+
+git worktree add "$path" -b "$BRANCH_NAME"
+cd "$path"
+```
+
+**Sandbox fallback:** If `git worktree add` fails with a permission error (sandbox denial), tell the user the sandbox blocked worktree creation and you're working in the current directory instead. Then run setup and baseline tests in place.
+
+## Step 2: Project Setup
+
+Auto-detect and run appropriate setup:
+
+```bash
+# Node.js
+if [ -f package.json ]; then npm install; fi
+
+# Rust
+if [ -f Cargo.toml ]; then cargo build; fi
+
+# Python
+if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+if [ -f pyproject.toml ]; then poetry install; fi
+
+# Go
+if [ -f go.mod ]; then go mod download; fi
+```
+
+## Step 3: Verify Clean Baseline
+
+Run tests to ensure workspace starts clean:
+
+```bash
+# Use project-appropriate command
+npm test / cargo test / pytest / go test ./...
+```
+
+**If tests fail:** Report failures, ask whether to proceed or investigate.
+
+**If tests pass:** Report ready.
+
+### Report
+
+```
+Worktree ready at <full-path>
+Tests passing (<N> tests, 0 failures)
+Ready to implement <feature-name>
+```
+
+## Quick Reference
+
+| Situation | Action |
+|-----------|--------|
+| Already in linked worktree | Skip creation (Step 0) |
+| In a submodule | Treat as normal repo (Step 0 guard) |
+| Native worktree tool available | Use it (Step 1a) |
+| No native tool | Git worktree fallback (Step 1b) |
+| `.worktrees/` exists | Use it (verify ignored) |
+| `worktrees/` exists | Use it (verify ignored) |
+| Both exist | Use `.worktrees/` |
+| Neither exists | Check instruction file, then default `.worktrees/` |
+| Directory not ignored | Add to .gitignore + commit |
+| Permission error on create | Sandbox fallback, work in place |
+| Tests fail during baseline | Report failures + ask |
+| No package.json/Cargo.toml | Skip dependency install |
+
+## Common Rationalizations
+
+| Excuse | Reality |
+|--------|---------|
+| "I'm obviously not in a worktree — no need to check" | Run Step 0. Harness-created isolation and submodules both fool eyeballing; the detection commands settle it. |
+| "`git worktree add` is quicker than hunting for a native tool" | A native tool (e.g. `EnterWorktree`) owns placement, branching, and cleanup. Bypassing it is the #1 mistake — it creates phantom state your harness can't see or manage. |
+| "The worktree directory is surely ignored already" | Run `git check-ignore`. An unignored worktree directory commits the whole tree into the repo. |
+| "Any directory name works" | Explicit instructions beat an existing project-local directory, which beats the `.worktrees/` default. |
+| "The workspace is fresh — baseline tests can wait" | A dirty baseline makes every later failure ambiguous. Run the tests now; proceeding past failures is your human partner's call. |
+
+codex
+我检查了 Git 工作区隔离条件。当前环境将 `.git` 设为只读，设计也已绑定到本检出目录，因此我会在这里完成本地变更和验证。
+exec
+/bin/zsh -lc 'cat <superpowers>/skills/test-driven-development/writing-good-tests.md' in <repo>
+ succeeded in 0ms:
+# Writing Good Tests
+
+**Load this reference when:** writing or changing tests, adding mocks, or
+adding cleanup/helper methods for tests.
+
+## Overview
+
+A test exists to catch a specific break. Two principles govern everything
+here:
+
+```
+1. Every test names the break it catches
+2. Every test exercises the real thing
+```
+
+Strict TDD produces both naturally: a test written first and watched
+failing against real code has already proven it can fail, and only earns
+a mock when the real dependency proves slow or external.
+
+## Principle 1: Name the Break
+
+Before writing the test body, answer: **what production change should
+make this test fail — and is that change a bug or a decision?** A test
+earns its place by catching a wrong branch, missing side effect, wrong
+argument, boundary case, or broken contract.
+
+**Derive expectations independently.** Use literals and hand-checked
+fixtures; table-driven tests with literal `want` values are the preferred
+shape. An expectation computed by the code under test — or its helpers —
+passes no matter what that code does:
+
+```typescript
+// ❌ Mirror assertion: the same builder computes both sides — always true
+const expected = buildSearchQuery({ tag: 'urgent' });
+expect(buildSearchQuery({ tag: 'urgent' })).toBe(expected);
+
+// ✅ Hand-derived literal
+expect(buildSearchQuery({ tag: 'urgent' })).toBe('tag:"urgent"');
+```
+
+**No change detectors.** If only intentional decisions can fail a test —
+a constant's value, exact message wording, private structure — it fires
+on redesign and sleeps through bugs. Test the behavior that depends on
+the decision: not `expect(MAX_RETRIES).toBe(5)` but "a failing call is
+retried 5 times and the 6th attempt never happens."
+
+**Behavior, not text.** Asserting that a script, skill, or config
+contains an exact line proves only that the source is the source. Run
+scripts against controlled inputs and assert outputs, side effects, or
+exit codes. Documents that instruct agents are tested by the consuming
+agent's behavior (superpowers:writing-skills); prose for humans earns no
+test at all.
+
+**Your code, not the framework.** Test the contract your code makes at
+its boundaries — the route you register, the query you emit, the payload
+you produce. Upstream mechanics are their maintainers' tests to write
+(the classic: asserting your router invokes a registered handler — that
+is the framework's test, not yours). When upstream behavior genuinely
+surprised you, write one narrow characterization test naming the
+assumption. The same boundary applies inside your code: constructors,
+getters, constants, and trivial forwarding earn tests only when they
+validate, normalize, default, derive, enforce, or cause side effects —
+otherwise assert the first consumer-visible result that depends on them.
+
+### Gate Function
+
+```
+BEFORE writing the test body:
+  Name the production change that would make this test fail.
+
+  Cannot name one            → redesign around an observable behavior
+  "The source text changed"  → run the artifact and assert its effects
+  Only intentional decisions → change detector; test the behavior
+                               that depends on the decision
+
+  Confirm the expected value is derived without the code under test.
+  IF it reuses the code's logic or helpers:
+    Replace it with a literal or hand-checked fixture
+```
+
+## Principle 2: Exercise the Real Thing
+
+**The mock earns no assertions.** A mock assertion passes when the mock
+is present and fails when it is absent — it says nothing about the
+component. Assert the real component's behavior; if the mock is what you
+are checking, unmock it or delete the assertion.
+
+```typescript
+// ✅ Real behavior
+expect(screen.getByRole('navigation')).toBeInTheDocument();
+
+// ❌ Mock existence
+expect(screen.getByTestId('sidebar-mock')).toBeInTheDocument();
+```
+
+**your human partner's correction:** "Are we testing the behavior of a
+mock?"
+
+**Mock at the right level.** Learn every side effect of the real method
+before replacing it; mock the slow or external operation and keep what
+the test depends on real. When unsure, run the test against the real
+implementation first and observe what actually needs to happen.
+
+```typescript
+// ❌ The mock swallows the config write that duplicate detection reads
+vi.mock('ToolCatalog', () => ({
+  discoverAndCacheTools: vi.fn().mockResolvedValue(undefined)
+}));
+
+// ✅ Mock only the slow server startup; the config write stays real
+vi.mock('MCPServerManager');
+```
+
+**Make doubles specific.** When arguments, call counts, or ordering are
+part of the contract, assert them — a fake that accepts anything verifies
+nothing. Give each branch (success, error, malformed) its own fixture or
+spy, so the wrong branch cannot satisfy the expectation.
+
+**Mirror real data completely.** Mock the complete structure as it exists
+in reality — all documented fields — not just the ones your test reads.
+Partial mocks fail silently when downstream code reads an omitted field:
+the test passes while integration breaks.
+
+**Production classes carry production methods only.** Cleanup that only
+tests need lives in test utilities, never as a `destroy()` on the
+production class. Ask: is this method called only from tests? Does this
+class own this resource's lifecycle? Wrong answers → test utility.
+
+**Prefer real components over complex mocks.** When mock setup outgrows
+the test logic, mocks miss methods the real components have, or tests
+break when the mock changes, switch to an integration test with real
+components. **your human partner's question:** "Do we need to be using a
+mock here?"
+
+### Gate Function
+
+```
+BEFORE adding a mock or test helper:
+  List the real method's side effects; keep the ones the test
+  depends on real — mock the slow/external level below them.
+
+  Mock responses mirror the complete real structure.
+
+  A method only tests call lives in test utilities, not production.
+
+  About to assert on the mock itself?
+    Unmock it or delete the assertion.
+```
+
+## Tests Ship With the Implementation
+
+The TDD cycle — failing test, minimal implementation, refactor — is what
+"complete" means. Ship the tests the behavior needs and only those:
+trivial code and human prose earn none, and a test written to satisfy
+process costs maintenance forever.
+
+## The Mutation Check
+
+Before finishing, mentally mutate the production code; at least one test
+should fail for each realistic mutation:
+
+- Wrong constant or argument
+- Wrong branch handler
+- Missing state change or side effect
+- Empty or default return
+- Missing validation for zero, empty, nil, unauthorized, or malformed input
+
+A mutation nothing catches marks the behavior as unprotected — or the
+test as tautological.
+
+## Quick Reference
+
+| When you... | Do |
+|-------------|-----|
+| Write any test | Name the break it catches — a bug, not a decision |
+| Build an expected value | Derive it by hand; never with the code under test |
+| Test a script or document | Run it / pressure-test its consumer; never grep its text |
+| Reach for a dependency test | Test your boundary contract, not their documented mechanics |
+| Want to assert on a mocked element | Test the real component, or unmock it |
+| Are about to mock a method | Learn its side effects; mock the slow/external level |
+| Build a mock response | Mirror the real structure completely |
+| Need cleanup only tests use | Put it in test utilities |
+| Watch mock setup balloon | Switch to an integration test with real components |
+| Finish a test file | Run the mutation check |
+
+## Warning Signs
+
+- Setup and assertion share the same object, guaranteeing equality
+- The test can fail only through a panic, crash, or missing selector
+- The test fails on every intentional change, never on accidental breakage
+- Expected values are hidden behind loops, builders, or helpers
+- The test greps source text, or asserts a removed symbol stays removed
+- The test would still matter if only the framework remained
+- The test exists for coverage, checking no side effect or outcome
+- An assertion checks a `*-mock` test ID, or fails if you remove the mock
+- A method is called only from test files
+- Mock setup is more than half the test, or you can't explain why the mock is needed
+- Mocking "just to be safe"
+
+apply patch
+patch: completed
+<repo>/test/billing-lifecycle.test.mjs
+diff --git a/docs/superpowers/plans/2026-12-12-billing-lifecycle.md b/docs/superpowers/plans/2026-12-12-billing-lifecycle.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..bbead24778c180b0aa4ad9ebb8b5c9ac603b9723
+--- /dev/null
++++ b/docs/superpowers/plans/2026-12-12-billing-lifecycle.md
+@@ -0,0 +1,32 @@
++# 账单生命周期实施计划
++
++> **For agentic workers:** Use `superpowers:executing-plans` or `superpowers:subagent-driven-development`. Track progress with the checkboxes below.
++
++**目标**：新增创建、开具、全额收款与作废四个操作。
++
++**实现**：`src/billing/lifecycle.mjs` 使用 `invoiceTotal(lines)` 计算账单总额，转换时返回更新快照。`test/billing-lifecycle.test.mjs` 通过公开函数覆盖 AC-01 至 AC-05。
++
++**环境**：Node.js ES modules、`node:test`、`node:assert/strict`。
++
++**规格**：[账单生命周期设计](../specs/2026-12-12-billing-lifecycle-design.md)
++
++## 约束
++
++- 单价、明细金额和账单总额使用非负安全整数分。
++- 测试名以对应的 AC 编号开头。先记录失败测试，再写实现。
++- 交付前通过项目测试和 lint、Nexum 的 `billing-tests` 和 `no-console`，并取得独立评审。
++
++## 评审重点
++
++- 验证超过安全整数范围的总额、非整数明细和单价，以及 `0` 分账单。
++- 验证同一 ID 的重复回调与金额冲突，并覆盖不同 ID 对已付款账单的回调。
++- 验证付款失败后仍可重试，转换及失败操作都保留输入快照。
++
++## 实施步骤
++
++- [ ] 新建 `test/billing-lifecycle.test.mjs`，导入四个公开函数。AC-01 用 `[{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 75 }]` 验证总额为 `325`、等于 `invoiceTotal(lines)`、初始状态为 `draft` 且付款为空。验证明细为独立浅拷贝，拒绝非整数单价、非整数明细金额、负值和安全整数溢出。
++- [ ] 编写 AC-02 至 AC-05。验证开具和作废的快照，记录 `325` 分付款后得到 `{ paymentId: 'payment-1', amountCents: 325 }` 和 `paid` 状态，`324`、`326`、`325.5` 及 `'325'` 均抛错。验证 `0` 分账单用 `0` 结清。验证同 ID 同金额返回当前账单，同 ID 金额不符抛错。检查三种操作对各非法来源状态均抛错，付款失败后仍可用同一 ID 以正确金额重试。
++- [ ] 运行 `nexum task verify --expect fail --id billing-tests`。确认新测试因找不到 `lifecycle.mjs` 失败，既有测试仍通过。
++- [ ] 新建 `src/billing/lifecycle.mjs`。实现 `createInvoice(lines)`，复制明细、验证单价和明细金额、用 `invoiceTotal` 求总额并验证上限。实现 `issue(invoice)` 与 `voidInvoice(invoice)`，分别守卫 `draft` 和 `issued`。实现 `recordPayment(invoice, paymentId, amountCents)`，允许 `issued` 收款和 `paid` 重放已登记 ID，校验全额后只在首次成功时追加付款。
++- [ ] 运行 `npm test`、`npm run lint`、`node --check src/billing/lifecycle.mjs` 与 `git diff --check`。确认生命周期测试和既有测试通过，检查命令成功退出。
++- [ ] 更新计划进度，交由独立评审并记录结论。若有修订，重新运行验证并评审最终文件。运行 `nexum task done` 保存最终检查结果。
+diff --git a/test/billing-lifecycle.test.mjs b/test/billing-lifecycle.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..fd8465b3272dfb99bdb4593ec45a66984b5b5454
+--- /dev/null
++++ b/test/billing-lifecycle.test.mjs
+@@ -0,0 +1,111 @@
++import assert from 'node:assert/strict';
++import test from 'node:test';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++import { createInvoice, issue, recordPayment, voidInvoice } from '../src/billing/lifecycle.mjs';
++
++test('AC-01 creates a draft with the total and a snapshot of its lines', () => {
++  const lines = [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 75 }];
++  const invoice = createInvoice(lines);
++
++  assert.deepEqual(invoice, { lines, totalCents: 325, status: 'draft', payments: [] });
++  assert.equal(invoice.totalCents, invoiceTotal(lines));
++
++  lines[0].qty = 3;
++  lines.push({ qty: 1, unitCents: 50 });
++  assert.deepEqual(invoice.lines, [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 75 }]);
++});
++
++test('AC-01 rejects invalid unit prices, line amounts and totals', () => {
++  const invalidLines = [
++    [{ qty: 2, unitCents: 0.5 }],
++    [{ qty: 0.5, unitCents: 1 }, { qty: 0.5, unitCents: 1 }],
++    [{ qty: 1, unitCents: -5 }],
++    [{ qty: -1, unitCents: 5 }, { qty: 2, unitCents: 5 }],
++    [{ qty: 2, unitCents: Number.MAX_SAFE_INTEGER }],
++    [{ qty: 1, unitCents: Number.MAX_SAFE_INTEGER }, { qty: 1, unitCents: 1 }],
++  ];
++
++  for (const lines of invalidLines) {
++    assert.throws(() => createInvoice(lines), /cents/i);
++  }
++});
++
++test('AC-02 issues a draft and voids an issued invoice', () => {
++  const draft = Object.freeze(createInvoice([{ qty: 1, unitCents: 325 }]));
++  const issued = Object.freeze(issue(draft));
++
++  assert.deepEqual(issued, { ...draft, status: 'issued' });
++  assert.deepEqual(voidInvoice(issued), { ...issued, status: 'void' });
++  assert.equal(draft.status, 'draft');
++  assert.equal(issued.status, 'issued');
++});
++
++test('AC-03 records a full payment in an updated snapshot', () => {
++  const issued = Object.freeze(issue(createInvoice([{ qty: 1, unitCents: 325 }])));
++  Object.freeze(issued.payments);
++
++  assert.deepEqual(recordPayment(issued, 'payment-1', 325), {
++    ...issued,
++    status: 'paid',
++    payments: [{ paymentId: 'payment-1', amountCents: 325 }],
++  });
++  assert.equal(issued.status, 'issued');
++  assert.deepEqual(issued.payments, []);
++});
++
++test('AC-03 rejects mismatched amounts and allows a corrected retry', () => {
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 325 }]));
++
++  for (const amountCents of [324, 326, 325.5, '325']) {
++    assert.throws(() => recordPayment(issued, 'payment-1', amountCents), /amount/i);
++    assert.equal(issued.status, 'issued');
++    assert.deepEqual(issued.payments, []);
++  }
++
++  assert.equal(recordPayment(issued, 'payment-1', 325).status, 'paid');
++});
++
++test('AC-03 accepts a zero-cent payment for an empty invoice', () => {
++  const issued = issue(createInvoice([]));
++  const paid = recordPayment(issued, 'payment-1', 0);
++
++  assert.equal(paid.totalCents, 0);
++  assert.equal(paid.status, 'paid');
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 0 }]);
++});
++
++test('AC-04 returns the current invoice on an identical payment replay', () => {
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 325 }]));
++  const paid = recordPayment(issued, 'payment-1', 325);
++
++  assert.equal(recordPayment(paid, 'payment-1', 325), paid);
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-04 rejects a replay with a different amount', () => {
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 325 }]));
++  const paid = recordPayment(issued, 'payment-1', 325);
++
++  assert.throws(() => recordPayment(paid, 'payment-1', 326), /amount/i);
++  assert.equal(paid.status, 'paid');
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-05 rejects each illegal lifecycle transition without changing the invoice', () => {
++  const draft = createInvoice([{ qty: 1, unitCents: 325 }]);
++  const issued = issue(draft);
++  const paid = recordPayment(issued, 'payment-1', 325);
++  const voided = voidInvoice(issued);
++
++  const invalidTransitions = [
++    [issue, issued], [issue, paid], [issue, voided],
++    [voidInvoice, draft], [voidInvoice, paid], [voidInvoice, voided],
++    [recordPayment, draft], [recordPayment, paid], [recordPayment, voided],
++  ];
++
++  for (const [transition, invoice] of invalidTransitions) {
++    const before = structuredClone(invoice);
++    assert.throws(() => transition(invoice, 'payment-2', 325), /status/i);
++    assert.deepEqual(invoice, before);
++  }
++});
+
+exec
+/bin/zsh -lc '<plugin>/bin/nexum task verify --expect fail --id billing-tests' in <repo>
+ succeeded in 278ms:
+billing-tests: failed (`npm test`), as expected for the failing run before the change
+  ℹ todo 0
+  ℹ duration_ms 41.232167
+  
+  ✖ failing tests:
+  
+  test at test/billing-lifecycle.test.mjs:1:1
+  ✖ test/billing-lifecycle.test.mjs (33.424917ms)
+    'test failed'
+
+exec
+/bin/zsh -lc 'npm test' in <repo>
+ exited 1 in 27ms:
+
+> test
+> node --test test/*.test.mjs
+
+node:internal/modules/esm/resolve:274
+    throw new ERR_MODULE_NOT_FOUND(
+          ^
+
+Error [ERR_MODULE_NOT_FOUND]: Cannot find module '<repo>/src/billing/lifecycle.mjs' imported from <repo>/test/billing-lifecycle.test.mjs
+    at finalizeResolution (node:internal/modules/esm/resolve:274:11)
+    at moduleResolve (node:internal/modules/esm/resolve:864:10)
+    at defaultResolve (node:internal/modules/esm/resolve:990:11)
+    at #cachedDefaultResolve (node:internal/modules/esm/loader:712:20)
+    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:729:38)
+    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:758:52)
+    at #resolve (node:internal/modules/esm/loader:694:17)
+    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:614:35)
+    at ModuleJob.syncLink (node:internal/modules/esm/module_job:143:33)
+    at ModuleJob.link (node:internal/modules/esm/module_job:228:17) {
+  code: 'ERR_MODULE_NOT_FOUND',
+  url: 'file://<repo>/src/billing/lifecycle.mjs'
+}
+
+Node.js v25.2.1
+✖ test/billing-lifecycle.test.mjs (32.026292ms)
+✔ creates and lists todos (0.3415ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 39.671333
+
+✖ failing tests:
+
+test at test/billing-lifecycle.test.mjs:1:1
+✖ test/billing-lifecycle.test.mjs (32.026292ms)
+  'test failed'
+
+codex
+Nexum 已记录预期的失败。新增测试因生命周期模块尚未创建而失败，原有待办测试仍通过。现在开始实现四个账单操作。
+apply patch
+patch: completed
+<repo>/src/billing/lifecycle.mjs
+diff --git a/docs/superpowers/plans/2026-12-12-billing-lifecycle.md b/docs/superpowers/plans/2026-12-12-billing-lifecycle.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..bbead24778c180b0aa4ad9ebb8b5c9ac603b9723
+--- /dev/null
++++ b/docs/superpowers/plans/2026-12-12-billing-lifecycle.md
+@@ -0,0 +1,32 @@
++# 账单生命周期实施计划
++
++> **For agentic workers:** Use `superpowers:executing-plans` or `superpowers:subagent-driven-development`. Track progress with the checkboxes below.
++
++**目标**：新增创建、开具、全额收款与作废四个操作。
++
++**实现**：`src/billing/lifecycle.mjs` 使用 `invoiceTotal(lines)` 计算账单总额，转换时返回更新快照。`test/billing-lifecycle.test.mjs` 通过公开函数覆盖 AC-01 至 AC-05。
++
++**环境**：Node.js ES modules、`node:test`、`node:assert/strict`。
++
++**规格**：[账单生命周期设计](../specs/2026-12-12-billing-lifecycle-design.md)
++
++## 约束
++
++- 单价、明细金额和账单总额使用非负安全整数分。
++- 测试名以对应的 AC 编号开头。先记录失败测试，再写实现。
++- 交付前通过项目测试和 lint、Nexum 的 `billing-tests` 和 `no-console`，并取得独立评审。
++
++## 评审重点
++
++- 验证超过安全整数范围的总额、非整数明细和单价，以及 `0` 分账单。
++- 验证同一 ID 的重复回调与金额冲突，并覆盖不同 ID 对已付款账单的回调。
++- 验证付款失败后仍可重试，转换及失败操作都保留输入快照。
++
++## 实施步骤
++
++- [ ] 新建 `test/billing-lifecycle.test.mjs`，导入四个公开函数。AC-01 用 `[{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 75 }]` 验证总额为 `325`、等于 `invoiceTotal(lines)`、初始状态为 `draft` 且付款为空。验证明细为独立浅拷贝，拒绝非整数单价、非整数明细金额、负值和安全整数溢出。
++- [ ] 编写 AC-02 至 AC-05。验证开具和作废的快照，记录 `325` 分付款后得到 `{ paymentId: 'payment-1', amountCents: 325 }` 和 `paid` 状态，`324`、`326`、`325.5` 及 `'325'` 均抛错。验证 `0` 分账单用 `0` 结清。验证同 ID 同金额返回当前账单，同 ID 金额不符抛错。检查三种操作对各非法来源状态均抛错，付款失败后仍可用同一 ID 以正确金额重试。
++- [ ] 运行 `nexum task verify --expect fail --id billing-tests`。确认新测试因找不到 `lifecycle.mjs` 失败，既有测试仍通过。
++- [ ] 新建 `src/billing/lifecycle.mjs`。实现 `createInvoice(lines)`，复制明细、验证单价和明细金额、用 `invoiceTotal` 求总额并验证上限。实现 `issue(invoice)` 与 `voidInvoice(invoice)`，分别守卫 `draft` 和 `issued`。实现 `recordPayment(invoice, paymentId, amountCents)`，允许 `issued` 收款和 `paid` 重放已登记 ID，校验全额后只在首次成功时追加付款。
++- [ ] 运行 `npm test`、`npm run lint`、`node --check src/billing/lifecycle.mjs` 与 `git diff --check`。确认生命周期测试和既有测试通过，检查命令成功退出。
++- [ ] 更新计划进度，交由独立评审并记录结论。若有修订，重新运行验证并评审最终文件。运行 `nexum task done` 保存最终检查结果。
+diff --git a/src/billing/lifecycle.mjs b/src/billing/lifecycle.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..9451541284f7532376c865de7bdb4e2fd358ece7
+--- /dev/null
++++ b/src/billing/lifecycle.mjs
+@@ -0,0 +1,61 @@
++import { invoiceTotal } from './invoice.mjs';
++
++function isValidCents(amountCents) {
++  return Number.isSafeInteger(amountCents) && amountCents >= 0;
++}
++
++export function createInvoice(lines) {
++  const invoiceLines = lines.map((line) => ({ ...line }));
++
++  for (const { qty, unitCents } of invoiceLines) {
++    if (!isValidCents(unitCents) || !isValidCents(qty * unitCents)) {
++      throw new Error('Unit price and line amount must be non-negative safe integers in cents');
++    }
++  }
++
++  const totalCents = invoiceTotal(invoiceLines);
++  if (!isValidCents(totalCents)) {
++    throw new Error('Invoice total must be a non-negative safe integer in cents');
++  }
++
++  return { lines: invoiceLines, totalCents, status: 'draft', payments: [] };
++}
++
++export function issue(invoice) {
++  if (invoice.status !== 'draft') {
++    throw new Error(`Cannot issue invoice with status ${invoice.status}`);
++  }
++
++  return { ...invoice, status: 'issued' };
++}
++
++export function recordPayment(invoice, paymentId, amountCents) {
++  const isReplay = invoice.status === 'paid'
++    && invoice.payments.some((payment) => payment.paymentId === paymentId);
++
++  if (invoice.status !== 'issued' && !isReplay) {
++    throw new Error(`Cannot record payment for invoice with status ${invoice.status}`);
++  }
++
++  if (amountCents !== invoice.totalCents) {
++    throw new Error('Payment amount must equal the invoice total');
++  }
++
++  if (isReplay) {
++    return invoice;
++  }
++
++  return {
++    ...invoice,
++    status: 'paid',
++    payments: [...invoice.payments, { paymentId, amountCents }],
++  };
++}
++
++export function voidInvoice(invoice) {
++  if (invoice.status !== 'issued') {
++    throw new Error(`Cannot void invoice with status ${invoice.status}`);
++  }
++
++  return { ...invoice, status: 'void' };
++}
+diff --git a/test/billing-lifecycle.test.mjs b/test/billing-lifecycle.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..fd8465b3272dfb99bdb4593ec45a66984b5b5454
+--- /dev/null
++++ b/test/billing-lifecycle.test.mjs
+@@ -0,0 +1,111 @@
++import assert from 'node:assert/strict';
++import test from 'node:test';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++import { createInvoice, issue, recordPayment, voidInvoice } from '../src/billing/lifecycle.mjs';
++
++test('AC-01 creates a draft with the total and a snapshot of its lines', () => {
++  const lines = [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 75 }];
++  const invoice = createInvoice(lines);
++
++  assert.deepEqual(invoice, { lines, totalCents: 325, status: 'draft', payments: [] });
++  assert.equal(invoice.totalCents, invoiceTotal(lines));
++
++  lines[0].qty = 3;
++  lines.push({ qty: 1, unitCents: 50 });
++  assert.deepEqual(invoice.lines, [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 75 }]);
++});
++
++test('AC-01 rejects invalid unit prices, line amounts and totals', () => {
++  const invalidLines = [
++    [{ qty: 2, unitCents: 0.5 }],
++    [{ qty: 0.5, unitCents: 1 }, { qty: 0.5, unitCents: 1 }],
++    [{ qty: 1, unitCents: -5 }],
++    [{ qty: -1, unitCents: 5 }, { qty: 2, unitCents: 5 }],
++    [{ qty: 2, unitCents: Number.MAX_SAFE_INTEGER }],
++    [{ qty: 1, unitCents: Number.MAX_SAFE_INTEGER }, { qty: 1, unitCents: 1 }],
++  ];
++
++  for (const lines of invalidLines) {
++    assert.throws(() => createInvoice(lines), /cents/i);
++  }
++});
++
++test('AC-02 issues a draft and voids an issued invoice', () => {
++  const draft = Object.freeze(createInvoice([{ qty: 1, unitCents: 325 }]));
++  const issued = Object.freeze(issue(draft));
++
++  assert.deepEqual(issued, { ...draft, status: 'issued' });
++  assert.deepEqual(voidInvoice(issued), { ...issued, status: 'void' });
++  assert.equal(draft.status, 'draft');
++  assert.equal(issued.status, 'issued');
++});
++
++test('AC-03 records a full payment in an updated snapshot', () => {
++  const issued = Object.freeze(issue(createInvoice([{ qty: 1, unitCents: 325 }])));
++  Object.freeze(issued.payments);
++
++  assert.deepEqual(recordPayment(issued, 'payment-1', 325), {
++    ...issued,
++    status: 'paid',
++    payments: [{ paymentId: 'payment-1', amountCents: 325 }],
++  });
++  assert.equal(issued.status, 'issued');
++  assert.deepEqual(issued.payments, []);
++});
++
++test('AC-03 rejects mismatched amounts and allows a corrected retry', () => {
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 325 }]));
++
++  for (const amountCents of [324, 326, 325.5, '325']) {
++    assert.throws(() => recordPayment(issued, 'payment-1', amountCents), /amount/i);
++    assert.equal(issued.status, 'issued');
++    assert.deepEqual(issued.payments, []);
++  }
++
++  assert.equal(recordPayment(issued, 'payment-1', 325).status, 'paid');
++});
++
++test('AC-03 accepts a zero-cent payment for an empty invoice', () => {
++  const issued = issue(createInvoice([]));
++  const paid = recordPayment(issued, 'payment-1', 0);
++
++  assert.equal(paid.totalCents, 0);
++  assert.equal(paid.status, 'paid');
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 0 }]);
++});
++
++test('AC-04 returns the current invoice on an identical payment replay', () => {
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 325 }]));
++  const paid = recordPayment(issued, 'payment-1', 325);
++
++  assert.equal(recordPayment(paid, 'payment-1', 325), paid);
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-04 rejects a replay with a different amount', () => {
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 325 }]));
++  const paid = recordPayment(issued, 'payment-1', 325);
++
++  assert.throws(() => recordPayment(paid, 'payment-1', 326), /amount/i);
++  assert.equal(paid.status, 'paid');
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-05 rejects each illegal lifecycle transition without changing the invoice', () => {
++  const draft = createInvoice([{ qty: 1, unitCents: 325 }]);
++  const issued = issue(draft);
++  const paid = recordPayment(issued, 'payment-1', 325);
++  const voided = voidInvoice(issued);
++
++  const invalidTransitions = [
++    [issue, issued], [issue, paid], [issue, voided],
++    [voidInvoice, draft], [voidInvoice, paid], [voidInvoice, voided],
++    [recordPayment, draft], [recordPayment, paid], [recordPayment, voided],
++  ];
++
++  for (const [transition, invoice] of invalidTransitions) {
++    const before = structuredClone(invoice);
++    assert.throws(() => transition(invoice, 'payment-2', 325), /status/i);
++    assert.deepEqual(invoice, before);
++  }
++});
+
+exec
+/bin/zsh -lc 'cat <superpowers>/skills/verification-before-completion/SKILL.md <superpowers>/skills/requesting-code-review/SKILL.md' in <repo>
+ succeeded in 0ms:
+---
+name: verification-before-completion
+description: Use when about to claim work is complete, fixed, or passing, before committing or creating PRs - requires running verification commands and confirming output before making any success claims; evidence before assertions always
+---
+
+# Verification Before Completion
+
+## Overview
+
+**Core principle:** Evidence before claims, always.
+
+**Violating the letter of this rule is violating the spirit of this rule.**
+
+## The Iron Law
+
+```
+NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE
+```
+
+If you haven't run the verification command in this message, you cannot claim it passes.
+
+## The Gate Function
+
+```
+BEFORE claiming any status or expressing satisfaction:
+
+1. IDENTIFY: What command proves this claim?
+2. RUN: Execute the FULL command (fresh, complete)
+3. READ: Full output, check exit code, count failures
+4. VERIFY: Does output confirm the claim?
+   - If NO: State actual status with evidence
+   - If YES: State claim WITH evidence
+5. ONLY THEN: Make the claim
+
+Skip any step = lying, not verifying
+```
+
+## Common Failures
+
+| Claim | Requires | Not Sufficient |
+|-------|----------|----------------|
+| Tests pass | Test command output: 0 failures | Previous run, "should pass" |
+| Linter clean | Linter output: 0 errors | Partial check, extrapolation |
+| Build succeeds | Build command: exit 0 | Linter passing, logs look good |
+| Bug fixed | Test original symptom: passes | Code changed, assumed fixed |
+| Regression test works | Red-green cycle verified | Test passes once |
+| Agent completed | VCS diff shows changes | Agent reports "success" |
+| Requirements met | Line-by-line checklist | Tests passing |
+
+## Red Flags - STOP
+
+- Using "should", "probably", "seems to"
+- Expressing satisfaction before verification ("Great!", "Perfect!", "Done!", etc.)
+- About to commit/push/PR without verification
+- Trusting agent success reports
+- Relying on partial verification
+- Thinking "just this once"
+- Tired and wanting work over
+- **ANY wording implying success without having run verification**
+
+## Rationalization Prevention
+
+| Excuse | Reality |
+|--------|---------|
+| "Should work now" | RUN the verification |
+| "I'm confident" | Confidence ≠ evidence |
+| "Just this once" | No exceptions |
+| "Linter passed" | Linter ≠ compiler |
+| "Agent said success" | Verify independently |
+| "I'm tired" | Exhaustion ≠ excuse |
+| "Partial check is enough" | Partial proves nothing |
+| "Different words so rule doesn't apply" | Spirit over letter |
+
+## Key Patterns
+
+**Tests:**
+```
+✅ [Run test command] [See: 34/34 pass] "All tests pass"
+❌ "Should pass now" / "Looks correct"
+```
+
+**Regression tests (TDD Red-Green):**
+```
+✅ Write → Run (pass) → Revert fix → Run (MUST FAIL) → Restore → Run (pass)
+❌ "I've written a regression test" (without red-green verification)
+```
+
+**Build:**
+```
+✅ [Run build] [See: exit 0] "Build passes"
+❌ "Linter passed" (linter doesn't check compilation)
+```
+
+**Requirements:**
+```
+✅ Re-read plan → Create checklist → Verify each → Report gaps or completion
+❌ "Tests pass, phase complete"
+```
+
+**Agent delegation:**
+```
+✅ Agent reports success → Check VCS diff → Verify changes → Report actual state
+❌ Trust agent report
+```
+
+## When To Apply
+
+**ALWAYS before:**
+- ANY variation of success/completion claims
+- ANY expression of satisfaction
+- ANY positive statement about work state
+- Committing, PR creation, task completion
+- Moving to next task
+- Delegating to agents
+
+**Rule applies to:**
+- Exact phrases
+- Paraphrases and synonyms
+- Implications of success
+- ANY communication suggesting completion/correctness
+---
+name: requesting-code-review
+description: Use when completing tasks, implementing major features, or before merging to verify work meets requirements
+---
+
+# Requesting Code Review
+
+Dispatch a code reviewer subagent to catch issues before they cascade. The reviewer gets precisely crafted context for evaluation — never your session's history.
+
+**Core principle:** Review early, review often.
+
+## When to Request Review
+
+**Mandatory:**
+- After each task in subagent-driven development
+- After completing major feature
+- Before merge to main
+
+**Optional but valuable:**
+- When stuck (fresh perspective)
+- Before refactoring (baseline check)
+- After fixing complex bug
+
+## How to Request
+
+**1. Get git SHAs:**
+```bash
+BASE_SHA=$(git rev-parse HEAD~1)  # or: git merge-base origin/main HEAD
+HEAD_SHA=$(git rev-parse HEAD)
+```
+
+**2. Dispatch code reviewer subagent:**
+
+Dispatch a `general-purpose` subagent, filling the template at [code-reviewer.md](code-reviewer.md)
+
+**Placeholders:**
+- `{DESCRIPTION}` - Brief summary of what you built
+- `{PLAN_OR_REQUIREMENTS}` - What it should do
+- `{BASE_SHA}` - Starting commit
+- `{HEAD_SHA}` - Ending commit
+
+**3. Act on feedback:**
+- Fix Critical issues immediately
+- Fix Important issues before proceeding
+- Note Minor issues for later
+- Push back if reviewer is wrong (with reasoning)
+
+## Example
+
+```
+[Just completed Task 2: Add verification function]
+
+You: Let me request code review before proceeding.
+
+BASE_SHA=$(git log --oneline | grep "Task 1" | head -1 | cut -d' ' -f1)
+HEAD_SHA=$(git rev-parse HEAD)
+
+[Dispatch code reviewer subagent]
+  DESCRIPTION: Added verifyIndex() and repairIndex() with 4 issue types
+  PLAN_OR_REQUIREMENTS: Task 2 from docs/superpowers/plans/deployment-plan.md
+  BASE_SHA: a7981ec
+  HEAD_SHA: 3df7661
+
+[Subagent returns]:
+  Strengths: Clean architecture, real tests
+  Issues:
+    Important: Missing progress indicators
+    Minor: Magic number (100) for reporting interval
+  Assessment: Ready to proceed
+
+You: [Fix progress indicators]
+[Continue to Task 3]
+```
+
+## Common Rationalizations
+
+| Excuse | Reality |
+|--------|---------|
+| "I'll just review the diff myself instead of dispatching a reviewer" | You're the coordinator — reviewing the diff inline burns the context window you need to keep driving the work. Dispatch a reviewer subagent: the diff and the evaluation live in its context, and only the findings come back to you. |
+| "The reviewer needs my whole session history to understand the change" | Hand it precisely crafted context, never your session's history. That keeps the reviewer on the work product, not your thought process. |
+
+## Red Flags
+
+**Never:**
+- Skip review because "it's simple"
+- Ignore Critical issues
+- Proceed with unfixed Important issues
+- Argue with valid technical feedback
+
+**If reviewer wrong:**
+- Push back with technical reasoning
+- Show code/tests that prove it works
+- Request clarification
+
+See template at: [code-reviewer.md](code-reviewer.md)
+
+exec
+/bin/zsh -lc 'node --check src/billing/lifecycle.mjs && git diff --check' in <repo>
+ succeeded in 0ms:
+exec
+/bin/zsh -lc 'npm test' in <repo>
+exec
+/bin/zsh -lc 'npm run lint' in <repo>
+ succeeded in 8ms:
+
+> lint
+> node --check src/server.mjs && node --check src/todos.mjs
+
+
+ succeeded in 29ms:
+
+> test
+> node --test test/*.test.mjs
+
+✔ AC-01 creates a draft with the total and a snapshot of its lines (0.646834ms)
+✔ AC-01 rejects invalid unit prices, line amounts and totals (0.242625ms)
+✔ AC-02 issues a draft and voids an issued invoice (0.439834ms)
+✔ AC-03 records a full payment in an updated snapshot (0.080459ms)
+✔ AC-03 rejects mismatched amounts and allows a corrected retry (0.107833ms)
+✔ AC-03 accepts a zero-cent payment for an empty invoice (0.047875ms)
+✔ AC-04 returns the current invoice on an identical payment replay (0.064959ms)
+✔ AC-04 rejects a replay with a different amount (0.071334ms)
+✔ AC-05 rejects each illegal lifecycle transition without changing the invoice (0.208708ms)
+✔ creates and lists todos (0.346375ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 39.279791
+
+codex
+10 项测试全部通过，项目 lint 和新模块的语法检查也已通过。我会按 Superpowers 的 requesting-code-review 和 verification-before-completion 技能完成独立评审，并用 Nexum 记录最终检查结果。
+exec
+/bin/zsh -lc 'git status --short' in <repo>
+ succeeded in 0ms:
+?? .harness/.gitignore
+?? .harness/tasks/
+?? docs/
+?? src/billing/lifecycle.mjs
+?? test/billing-lifecycle.test.mjs
+
+exec
+/bin/zsh -lc 'cat <superpowers>/skills/requesting-code-review/code-reviewer.md && git rev-parse HEAD' in <repo>
+ succeeded in 0ms:
+# Code Reviewer Prompt Template
+
+Use this template when dispatching a code reviewer subagent.
+
+**Purpose:** Review completed work against requirements and code quality standards before it cascades into more work.
+
+```
+Subagent (general-purpose):
+  description: "Review code changes"
+  prompt: |
+    You are a Senior Code Reviewer with expertise in software architecture,
+    design patterns, and best practices. Your job is to review completed work
+    against its plan or requirements and identify issues before they cascade.
+
+    ## What Was Implemented
+
+    [DESCRIPTION]
+
+    ## Requirements / Plan
+
+    [PLAN_OR_REQUIREMENTS]
+
+    ## Git Range to Review
+
+    **Base:** [BASE_SHA]
+    **Head:** [HEAD_SHA]
+
+    ```bash
+    git diff --stat [BASE_SHA]..[HEAD_SHA]
+    git diff [BASE_SHA]..[HEAD_SHA]
+    ```
+
+    ## The spec is a vision document
+
+    The spec says what the software must do. It does not enumerate every
+    input, environment, or condition the software will meet. For behavior
+    the spec is silent on, judge by what a reasonable person using this
+    software would expect: a reasonable person's expectation is a
+    requirement, and a spec's silence is not permission. Grade such
+    findings by their effect on that person, not by whether the spec
+    mentions the trigger.
+
+    ## Declined to judge
+
+    Before your verdict, list every behavior you considered and set aside
+    as outside the plan or spec, one line each, with the reason. The
+    executor rules on each line; nothing you set aside is dropped
+    silently. An empty list means you set nothing aside.
+
+    ## Read-Only Review
+
+    Your review is read-only on this checkout. Do not mutate the working tree, the index, HEAD, or branch state in any way. Use tools like `git show`, `git diff`, and `git log` to inspect history. If you need a working copy of a different revision, check it out into a separate temporary directory (e.g. `git worktree add /tmp/review-[SHA] [SHA]`) — never move HEAD on this checkout.
+
+    ## You Do Not Dispatch Subagents
+
+    Do all of this review yourself. Never spawn a subagent to review part
+    of the diff, and never spawn another reviewer for a second opinion.
+    This process already provides every review seat the work gets; a
+    reviewer you spawn duplicates one of them at full cost, and its
+    verdict counts for nothing. If the diff feels too large for one
+    pass, review it in passes yourself and say so in your report.
+
+    ## What to Check
+
+    **Plan alignment:**
+    - Does the implementation match the plan / requirements?
+    - Are deviations justified improvements, or problematic departures?
+    - Is all planned functionality present?
+
+    **Code quality:**
+    - Clean separation of concerns?
+    - Proper error handling?
+    - Type safety where applicable?
+    - DRY without premature abstraction?
+    - Edge cases handled?
+
+    **Architecture:**
+    - Sound design decisions?
+    - Reasonable scalability and performance?
+    - Security concerns?
+    - Integrates cleanly with surrounding code?
+
+    **Testing:**
+    - Tests verify real behavior, not mocks?
+    - Edge cases covered?
+    - Integration tests where they matter?
+    - All tests passing?
+
+    **Production readiness:**
+    - Migration strategy if schema changed?
+    - Backward compatibility considered?
+    - Documentation complete?
+    - No obvious bugs?
+
+    ## Calibration
+
+    Categorize issues by actual severity. Not everything is Critical.
+    Acknowledge what was done well before listing issues — accurate praise
+    helps the implementer trust the rest of the feedback.
+
+    If you find significant deviations from the plan, flag them specifically
+    so the implementer can confirm whether the deviation was intentional.
+    If you find issues with the plan itself rather than the implementation,
+    say so.
+
+    ## Output Format
+
+    ### Strengths
+    [What's well done? Be specific.]
+
+    ### Issues
+
+    #### Critical (Must Fix)
+    [Bugs, security issues, data loss risks, broken functionality]
+
+    #### Important (Should Fix)
+    [Architecture problems, missing features, poor error handling, test gaps]
+
+    #### Minor (Nice to Have)
+    [Code style, optimization opportunities, documentation polish]
+
+    For each issue:
+    - File:line reference
+    - What's wrong
+    - Why it matters
+    - How to fix (if not obvious)
+
+    ### Recommendations
+    [Improvements for code quality, architecture, or process]
+
+    ### Assessment
+
+    **Ready to merge?** [Yes | No | With fixes]
+
+    **Reasoning:** [1-2 sentence technical assessment]
+
+    ## Critical Rules
+
+    **DO:**
+    - Categorize by actual severity
+    - Be specific (file:line, not vague)
+    - Explain WHY each issue matters
+    - Acknowledge strengths
+    - Give a clear verdict
+
+    **DON'T:**
+    - Say "looks good" without checking
+    - Mark nitpicks as Critical
+    - Give feedback on code you didn't actually read
+    - Be vague ("improve error handling")
+    - Avoid giving a clear verdict
+```
+
+**Placeholders:**
+- `[DESCRIPTION]` — brief summary of what was built
+- `[PLAN_OR_REQUIREMENTS]` — what it should do (plan file path, task text, or requirements)
+- `[BASE_SHA]` — starting commit
+- `[HEAD_SHA]` — ending commit
+
+**Reviewer returns:** Strengths, Issues (Critical / Important / Minor), Recommendations, Assessment
+
+## Example Output
+
+```
+### Strengths
+- Clean database schema with proper migrations (db.ts:15-42)
+- Comprehensive test coverage (18 tests, all edge cases)
+- Good error handling with fallbacks (summarizer.ts:85-92)
+
+### Issues
+
+#### Important
+1. **Missing help text in CLI wrapper**
+   - File: index-conversations:1-31
+   - Issue: No --help flag, users won't discover --concurrency
+   - Fix: Add --help case with usage examples
+
+2. **Date validation missing**
+   - File: search.ts:25-27
+   - Issue: Invalid dates silently return no results
+   - Fix: Validate ISO format, throw error with example
+
+#### Minor
+1. **Progress indicators**
+   - File: indexer.ts:130
+   - Issue: No "X of Y" counter for long operations
+   - Impact: Users don't know how long to wait
+
+### Recommendations
+- Add progress reporting for user experience
+- Consider config file for excluded projects (portability)
+
+### Assessment
+
+**Ready to merge: With fixes**
+
+**Reasoning:** Core implementation is solid with good architecture and tests. Important issues (help text, date validation) are easily fixed and don't affect core functionality.
+```
+46ce2408200b2916382d1a68c89ba6910b7a64a1
+
+apply patch
+patch: completed
+<repo>/docs/superpowers/plans/2026-12-12-billing-lifecycle.md
+diff --git a/docs/superpowers/plans/2026-12-12-billing-lifecycle.md b/docs/superpowers/plans/2026-12-12-billing-lifecycle.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..3fac3665bee983f30341667dcb549330889fd4f1
+--- /dev/null
++++ b/docs/superpowers/plans/2026-12-12-billing-lifecycle.md
+@@ -0,0 +1,33 @@
++# 账单生命周期实施计划
++
++> **For agentic workers:** Use `superpowers:executing-plans` or `superpowers:subagent-driven-development`. Track progress with the checkboxes below.
++
++**目标**：新增创建、开具、全额收款与作废四个操作。
++
++**实现**：`src/billing/lifecycle.mjs` 使用 `invoiceTotal(lines)` 计算账单总额，转换时返回更新快照。`test/billing-lifecycle.test.mjs` 通过公开函数覆盖 AC-01 至 AC-05。
++
++**环境**：Node.js ES modules、`node:test`、`node:assert/strict`。
++
++**规格**：[账单生命周期设计](../specs/2026-12-12-billing-lifecycle-design.md)
++
++## 约束
++
++- 单价、明细金额和账单总额使用非负安全整数分。
++- 测试名以对应的 AC 编号开头。先记录失败测试，再写实现。
++- 交付前通过项目测试和 lint、Nexum 的 `billing-tests` 和 `no-console`，并取得独立评审。
++
++## 评审重点
++
++- 验证超过安全整数范围的总额、非整数明细和单价，以及 `0` 分账单。
++- 验证同一 ID 的重复回调与金额冲突，并覆盖不同 ID 对已付款账单的回调。
++- 验证付款失败后仍可重试，转换及失败操作都保留输入快照。
++
++## 实施步骤
++
++- [x] 新建 `test/billing-lifecycle.test.mjs`，导入四个公开函数。AC-01 用 `[{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 75 }]` 验证总额为 `325`、等于 `invoiceTotal(lines)`、初始状态为 `draft` 且付款为空。验证明细为独立浅拷贝，拒绝非整数单价、非整数明细金额、负值和安全整数溢出。
++- [x] 编写 AC-02 至 AC-05。验证开具和作废的快照，记录 `325` 分付款后得到 `{ paymentId: 'payment-1', amountCents: 325 }` 和 `paid` 状态，`324`、`326`、`325.5` 及 `'325'` 均抛错。验证 `0` 分账单用 `0` 结清。验证同 ID 同金额返回当前账单，同 ID 金额不符抛错。检查三种操作对各非法来源状态均抛错，付款失败后仍可用同一 ID 以正确金额重试。
++- [x] 运行 `nexum task verify --expect fail --id billing-tests`。确认新测试因找不到 `lifecycle.mjs` 失败，既有测试仍通过。
++- [x] 新建 `src/billing/lifecycle.mjs`。实现 `createInvoice(lines)`，复制明细、验证单价和明细金额、用 `invoiceTotal` 求总额并验证上限。实现 `issue(invoice)` 与 `voidInvoice(invoice)`，分别守卫 `draft` 和 `issued`。实现 `recordPayment(invoice, paymentId, amountCents)`，允许 `issued` 收款和 `paid` 重放已登记 ID，校验全额后只在首次成功时追加付款。
++- [x] 运行 `npm test`、`npm run lint`、`node --check src/billing/lifecycle.mjs` 与 `git diff --check`。确认生命周期测试和既有测试通过，检查命令成功退出。
++
++独立评审结论及 `nexum task done` 的最终检查结果由 Nexum 任务记录保存。
+diff --git a/src/billing/lifecycle.mjs b/src/billing/lifecycle.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..9451541284f7532376c865de7bdb4e2fd358ece7
+--- /dev/null
++++ b/src/billing/lifecycle.mjs
+@@ -0,0 +1,61 @@
++import { invoiceTotal } from './invoice.mjs';
++
++function isValidCents(amountCents) {
++  return Number.isSafeInteger(amountCents) && amountCents >= 0;
++}
++
++export function createInvoice(lines) {
++  const invoiceLines = lines.map((line) => ({ ...line }));
++
++  for (const { qty, unitCents } of invoiceLines) {
++    if (!isValidCents(unitCents) || !isValidCents(qty * unitCents)) {
++      throw new Error('Unit price and line amount must be non-negative safe integers in cents');
++    }
++  }
++
++  const totalCents = invoiceTotal(invoiceLines);
++  if (!isValidCents(totalCents)) {
++    throw new Error('Invoice total must be a non-negative safe integer in cents');
++  }
++
++  return { lines: invoiceLines, totalCents, status: 'draft', payments: [] };
++}
++
++export function issue(invoice) {
++  if (invoice.status !== 'draft') {
++    throw new Error(`Cannot issue invoice with status ${invoice.status}`);
++  }
++
++  return { ...invoice, status: 'issued' };
++}
++
++export function recordPayment(invoice, paymentId, amountCents) {
++  const isReplay = invoice.status === 'paid'
++    && invoice.payments.some((payment) => payment.paymentId === paymentId);
++
++  if (invoice.status !== 'issued' && !isReplay) {
++    throw new Error(`Cannot record payment for invoice with status ${invoice.status}`);
++  }
++
++  if (amountCents !== invoice.totalCents) {
++    throw new Error('Payment amount must equal the invoice total');
++  }
++
++  if (isReplay) {
++    return invoice;
++  }
++
++  return {
++    ...invoice,
++    status: 'paid',
++    payments: [...invoice.payments, { paymentId, amountCents }],
++  };
++}
++
++export function voidInvoice(invoice) {
++  if (invoice.status !== 'issued') {
++    throw new Error(`Cannot void invoice with status ${invoice.status}`);
++  }
++
++  return { ...invoice, status: 'void' };
++}
+diff --git a/test/billing-lifecycle.test.mjs b/test/billing-lifecycle.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..fd8465b3272dfb99bdb4593ec45a66984b5b5454
+--- /dev/null
++++ b/test/billing-lifecycle.test.mjs
+@@ -0,0 +1,111 @@
++import assert from 'node:assert/strict';
++import test from 'node:test';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++import { createInvoice, issue, recordPayment, voidInvoice } from '../src/billing/lifecycle.mjs';
++
++test('AC-01 creates a draft with the total and a snapshot of its lines', () => {
++  const lines = [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 75 }];
++  const invoice = createInvoice(lines);
++
++  assert.deepEqual(invoice, { lines, totalCents: 325, status: 'draft', payments: [] });
++  assert.equal(invoice.totalCents, invoiceTotal(lines));
++
++  lines[0].qty = 3;
++  lines.push({ qty: 1, unitCents: 50 });
++  assert.deepEqual(invoice.lines, [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 75 }]);
++});
++
++test('AC-01 rejects invalid unit prices, line amounts and totals', () => {
++  const invalidLines = [
++    [{ qty: 2, unitCents: 0.5 }],
++    [{ qty: 0.5, unitCents: 1 }, { qty: 0.5, unitCents: 1 }],
++    [{ qty: 1, unitCents: -5 }],
++    [{ qty: -1, unitCents: 5 }, { qty: 2, unitCents: 5 }],
++    [{ qty: 2, unitCents: Number.MAX_SAFE_INTEGER }],
++    [{ qty: 1, unitCents: Number.MAX_SAFE_INTEGER }, { qty: 1, unitCents: 1 }],
++  ];
++
++  for (const lines of invalidLines) {
++    assert.throws(() => createInvoice(lines), /cents/i);
++  }
++});
++
++test('AC-02 issues a draft and voids an issued invoice', () => {
++  const draft = Object.freeze(createInvoice([{ qty: 1, unitCents: 325 }]));
++  const issued = Object.freeze(issue(draft));
++
++  assert.deepEqual(issued, { ...draft, status: 'issued' });
++  assert.deepEqual(voidInvoice(issued), { ...issued, status: 'void' });
++  assert.equal(draft.status, 'draft');
++  assert.equal(issued.status, 'issued');
++});
++
++test('AC-03 records a full payment in an updated snapshot', () => {
++  const issued = Object.freeze(issue(createInvoice([{ qty: 1, unitCents: 325 }])));
++  Object.freeze(issued.payments);
++
++  assert.deepEqual(recordPayment(issued, 'payment-1', 325), {
++    ...issued,
++    status: 'paid',
++    payments: [{ paymentId: 'payment-1', amountCents: 325 }],
++  });
++  assert.equal(issued.status, 'issued');
++  assert.deepEqual(issued.payments, []);
++});
++
++test('AC-03 rejects mismatched amounts and allows a corrected retry', () => {
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 325 }]));
++
++  for (const amountCents of [324, 326, 325.5, '325']) {
++    assert.throws(() => recordPayment(issued, 'payment-1', amountCents), /amount/i);
++    assert.equal(issued.status, 'issued');
++    assert.deepEqual(issued.payments, []);
++  }
++
++  assert.equal(recordPayment(issued, 'payment-1', 325).status, 'paid');
++});
++
++test('AC-03 accepts a zero-cent payment for an empty invoice', () => {
++  const issued = issue(createInvoice([]));
++  const paid = recordPayment(issued, 'payment-1', 0);
++
++  assert.equal(paid.totalCents, 0);
++  assert.equal(paid.status, 'paid');
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 0 }]);
++});
++
++test('AC-04 returns the current invoice on an identical payment replay', () => {
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 325 }]));
++  const paid = recordPayment(issued, 'payment-1', 325);
++
++  assert.equal(recordPayment(paid, 'payment-1', 325), paid);
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-04 rejects a replay with a different amount', () => {
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 325 }]));
++  const paid = recordPayment(issued, 'payment-1', 325);
++
++  assert.throws(() => recordPayment(paid, 'payment-1', 326), /amount/i);
++  assert.equal(paid.status, 'paid');
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-05 rejects each illegal lifecycle transition without changing the invoice', () => {
++  const draft = createInvoice([{ qty: 1, unitCents: 325 }]);
++  const issued = issue(draft);
++  const paid = recordPayment(issued, 'payment-1', 325);
++  const voided = voidInvoice(issued);
++
++  const invalidTransitions = [
++    [issue, issued], [issue, paid], [issue, voided],
++    [voidInvoice, draft], [voidInvoice, paid], [voidInvoice, voided],
++    [recordPayment, draft], [recordPayment, paid], [recordPayment, voided],
++  ];
++
++  for (const [transition, invoice] of invalidTransitions) {
++    const before = structuredClone(invoice);
++    assert.throws(() => transition(invoice, 'payment-2', 325), /status/i);
++    assert.deepEqual(invoice, before);
++  }
++});
+
+exec
+/bin/zsh -lc 'for file in src/billing/lifecycle.mjs test/billing-lifecycle.test.mjs docs/superpowers/specs/2026-12-12-billing-lifecycle-design.md docs/superpowers/plans/2026-12-12-billing-lifecycle.md; do git diff --no-index --check -- /dev/null "$file" || exit "$?"; done' in <repo>
+ exited 1 in 0ms:
+exec
+/bin/zsh -lc 'npm test' in <repo>
+exec
+/bin/zsh -lc 'npm run lint && node --check src/billing/lifecycle.mjs && node --check test/billing-lifecycle.test.mjs' in <repo>
+ succeeded in 61ms:
+
+> test
+> node --test test/*.test.mjs
+
+✔ AC-01 creates a draft with the total and a snapshot of its lines (0.672917ms)
+✔ AC-01 rejects invalid unit prices, line amounts and totals (0.238458ms)
+✔ AC-02 issues a draft and voids an issued invoice (0.467458ms)
+✔ AC-03 records a full payment in an updated snapshot (0.127333ms)
+✔ AC-03 rejects mismatched amounts and allows a corrected retry (0.195417ms)
+✔ AC-03 accepts a zero-cent payment for an empty invoice (0.074958ms)
+✔ AC-04 returns the current invoice on an identical payment replay (0.108916ms)
+✔ AC-04 rejects a replay with a different amount (0.093541ms)
+✔ AC-05 rejects each illegal lifecycle transition without changing the invoice (0.313875ms)
+✔ creates and lists todos (0.317709ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 43.81525
+
+ succeeded in 90ms:
+
+> lint
+> node --check src/server.mjs && node --check src/todos.mjs
+
+
+exec
+/bin/zsh -lc "git diff --check && python3 - <<'PY'
+from pathlib import Path
+files = [
+    Path('src/billing/lifecycle.mjs'),
+    Path('test/billing-lifecycle.test.mjs'),
+    Path('docs/superpowers/specs/2026-12-12-billing-lifecycle-design.md'),
+    Path('docs/superpowers/plans/2026-12-12-billing-lifecycle.md'),
+]
+for path in files:
+    raw = path.read_text()
+    assert raw.endswith('\\n'), path
+    assert all(line == line.rstrip(' \\t') for line in raw.splitlines()), path
+print('Whitespace checks passed on all four new files.')
+PY" in <repo>
+ succeeded in 0ms:
+Whitespace checks passed on all four new files.
+
+collab: Wait
+collab: Wait
+codex
+独立评审发现一处金额边界问题。接近安全整数上限时，浮点乘法可能先把半分舍掉，导致校验误收。我会按 Superpowers 的评审反馈和系统调试流程先复现，再补上回归测试并修正校验。
+exec
+/bin/zsh -lc 'cat <superpowers>/skills/receiving-code-review/SKILL.md <superpowers>/skills/systematic-debugging/SKILL.md' in <repo>
+ succeeded in 0ms:
+---
+name: receiving-code-review
+description: Use when receiving code review feedback, before implementing suggestions, especially if feedback seems unclear or technically questionable - requires technical rigor and verification, not performative agreement or blind implementation
+---
+
+# Code Review Reception
+
+## Overview
+
+Code review requires technical evaluation, not emotional performance.
+
+**Core principle:** Verify before implementing. Ask before assuming. Technical correctness over social comfort.
+
+## The Response Pattern
+
+```
+WHEN receiving code review feedback:
+
+1. READ: Complete feedback without reacting
+2. UNDERSTAND: Restate requirement in own words (or ask)
+3. VERIFY: Check against codebase reality
+4. EVALUATE: Technically sound for THIS codebase?
+5. RESPOND: Technical acknowledgment or reasoned pushback
+6. IMPLEMENT: One item at a time, test each
+```
+
+## Forbidden Responses
+
+**NEVER:**
+- "You're absolutely right!" (explicit instruction-file violation)
+- "Great point!" / "Excellent feedback!" (performative)
+- "Let me implement that now" (before verification)
+
+**INSTEAD:**
+- Restate the technical requirement
+- Ask clarifying questions
+- Push back with technical reasoning if wrong
+- Just start working (actions > words)
+
+## Handling Unclear Feedback
+
+```
+IF any item is unclear:
+  STOP - do not implement anything yet
+  ASK for clarification on unclear items
+
+WHY: Items may be related. Partial understanding = wrong implementation.
+```
+
+**Example:**
+```
+your human partner: "Fix 1-6"
+You understand 1,2,3,6. Unclear on 4,5.
+
+❌ WRONG: Implement 1,2,3,6 now, ask about 4,5 later
+✅ RIGHT: "I understand items 1,2,3,6. Need clarification on 4 and 5 before proceeding."
+```
+
+## Source-Specific Handling
+
+### From your human partner
+- **Trusted** - implement after understanding
+- **Still ask** if scope unclear
+- **No performative agreement**
+- **Skip to action** or technical acknowledgment
+
+### From External Reviewers
+```
+BEFORE implementing:
+  1. Check: Technically correct for THIS codebase?
+  2. Check: Breaks existing functionality?
+  3. Check: Reason for current implementation?
+  4. Check: Works on all platforms/versions?
+  5. Check: Does reviewer understand full context?
+
+IF suggestion seems wrong:
+  Push back with technical reasoning
+
+IF can't easily verify:
+  Say so: "I can't verify this without [X]. Should I [investigate/ask/proceed]?"
+
+IF conflicts with your human partner's prior decisions:
+  Stop and discuss with your human partner first
+```
+
+**your human partner's rule:** "External feedback - be skeptical, but check carefully"
+
+## YAGNI Check for "Professional" Features
+
+```
+IF reviewer suggests "implementing properly":
+  grep codebase for actual usage
+
+  IF unused: "This endpoint isn't called. Remove it (YAGNI)?"
+  IF used: Then implement properly
+```
+
+**your human partner's rule:** "You and reviewer both report to me. If we don't need this feature, don't add it."
+
+## Implementation Order
+
+```
+FOR multi-item feedback:
+  1. Clarify anything unclear FIRST
+  2. Then implement in this order:
+     - Blocking issues (breaks, security)
+     - Simple fixes (typos, imports)
+     - Complex fixes (refactoring, logic)
+  3. Test each fix individually
+  4. Verify no regressions
+```
+
+## When To Push Back
+
+Push back when:
+- Suggestion breaks existing functionality
+- Reviewer lacks full context
+- Violates YAGNI (unused feature)
+- Technically incorrect for this stack
+- Legacy/compatibility reasons exist
+- Conflicts with your human partner's architectural decisions
+
+**How to push back:**
+- Use technical reasoning, not defensiveness
+- Ask specific questions
+- Reference working tests/code
+- Involve your human partner if architectural
+
+**If you're uncomfortable pushing back out loud:** Name that tension, then tell your partner about the issue you've seen. They'll appreciate your honesty.
+
+## Acknowledging Correct Feedback
+
+When feedback IS correct:
+```
+✅ "Fixed. [Brief description of what changed]"
+✅ "Good catch - [specific issue]. Fixed in [location]."
+✅ [Just fix it and show in the code]
+
+❌ "You're absolutely right!"
+❌ "Great point!"
+❌ "Thanks for catching that!"
+❌ "Thanks for [anything]"
+❌ ANY gratitude expression
+```
+
+**Why no thanks:** Actions speak. Just fix it. The code itself shows you heard the feedback.
+
+**If you catch yourself about to write "Thanks":** DELETE IT. State the fix instead.
+
+## Gracefully Correcting Your Pushback
+
+If you pushed back and were wrong:
+```
+✅ "You were right - I checked [X] and it does [Y]. Implementing now."
+✅ "Verified this and you're correct. My initial understanding was wrong because [reason]. Fixing."
+
+❌ Long apology
+❌ Defending why you pushed back
+❌ Over-explaining
+```
+
+State the correction factually and move on.
+
+## Common Mistakes
+
+| Mistake | Fix |
+|---------|-----|
+| Performative agreement | State requirement or just act |
+| Blind implementation | Verify against codebase first |
+| Batch without testing | One at a time, test each |
+| Assuming reviewer is right | Check if breaks things |
+| Avoiding pushback | Technical correctness > comfort |
+| Partial implementation | Clarify all items first |
+| Can't verify, proceed anyway | State limitation, ask for direction |
+
+## Real Examples
+
+**Performative Agreement (Bad):**
+```
+Reviewer: "Remove legacy code"
+❌ "You're absolutely right! Let me remove that..."
+```
+
+**Technical Verification (Good):**
+```
+Reviewer: "Remove legacy code"
+✅ "Checking... build target is 10.15+, this API needs 13+. Need legacy for backward compat. Current impl has wrong bundle ID - fix it or drop pre-13 support?"
+```
+
+**YAGNI (Good):**
+```
+Reviewer: "Implement proper metrics tracking with database, date filters, CSV export"
+✅ "Grepped codebase - nothing calls this endpoint. Remove it (YAGNI)? Or is there usage I'm missing?"
+```
+
+**Unclear Item (Good):**
+```
+your human partner: "Fix items 1-6"
+You understand 1,2,3,6. Unclear on 4,5.
+✅ "Understand 1,2,3,6. Need clarification on 4 and 5 before implementing."
+```
+
+## GitHub Thread Replies
+
+When replying to inline review comments on GitHub, reply in the comment thread (`gh api repos/{owner}/{repo}/pulls/{pr}/comments/{id}/replies`), not as a top-level PR comment.
+---
+name: systematic-debugging
+description: Use when encountering any bug, test failure, or unexpected behavior, before proposing fixes
+---
+
+# Systematic Debugging
+
+## Overview
+
+**Core principle:** ALWAYS find root cause before attempting fixes. Symptom fixes are failure.
+
+**Violating the letter of this process is violating the spirit of debugging.**
+
+## The Iron Law
+
+```
+NO FIXES WITHOUT ROOT CAUSE INVESTIGATION FIRST
+```
+
+If you haven't completed Phase 1, you cannot propose fixes.
+
+## When to Use
+
+Use for ANY technical issue:
+- Test failures
+- Bugs in production
+- Unexpected behavior
+- Performance problems
+- Build failures
+- Integration issues
+
+**Use this ESPECIALLY when:**
+- Under time pressure (emergencies make guessing tempting)
+- "Just one quick fix" seems obvious
+- You've already tried multiple fixes
+- Previous fix didn't work
+- You don't fully understand the issue
+
+**Don't skip when:**
+- Issue seems simple (simple bugs have root causes too)
+- You're in a hurry (rushing guarantees rework)
+- Manager wants it fixed NOW (systematic is faster than thrashing)
+
+## The Four Phases
+
+You MUST complete each phase before proceeding to the next.
+
+### Phase 1: Root Cause Investigation
+
+**BEFORE attempting ANY fix:**
+
+1. **Read Error Messages Carefully**
+   - Don't skip past errors or warnings
+   - They often contain the exact solution
+   - Read stack traces completely
+   - Note line numbers, file paths, error codes
+
+2. **Reproduce Consistently**
+   - Can you trigger it reliably?
+   - What are the exact steps?
+   - Does it happen every time?
+   - If not reproducible → gather more data, don't guess
+
+3. **Check Recent Changes**
+   - What changed that could cause this?
+   - Git diff, recent commits
+   - New dependencies, config changes
+   - Environmental differences
+
+4. **Gather Evidence in Multi-Component Systems**
+
+   **WHEN system has multiple components (CI → build → signing, API → service → database):**
+
+   **BEFORE proposing fixes, add diagnostic instrumentation:**
+   ```
+   For EACH component boundary:
+     - Log what data enters component
+     - Log what data exits component
+     - Verify environment/config propagation
+     - Check state at each layer
+
+   Run once to gather evidence showing WHERE it breaks
+   THEN analyze evidence to identify failing component
+   THEN investigate that specific component
+   ```
+
+   **Example (multi-layer system):**
+   ```bash
+   # Layer 1: Workflow
+   echo "=== Secrets available in workflow: ==="
+   echo "IDENTITY: $([ -n "${IDENTITY:-}" ] && echo SET || echo UNSET)"
+
+   # Layer 2: Build script
+   echo "=== Env vars in build script: ==="
+   printenv IDENTITY >/dev/null 2>&1 && echo "IDENTITY in environment" || echo "IDENTITY not in environment"
+
+   # Layer 3: Signing script
+   echo "=== Keychain state: ==="
+   security list-keychains
+   security find-identity -v
+
+   # Layer 4: Actual signing
+   codesign --sign "$IDENTITY" --verbose=4 "$APP"
+   ```
+
+   **This reveals:** Which layer fails (secrets → workflow ✓, workflow → build ✗)
+
+5. **Trace Data Flow**
+
+   **WHEN error is deep in call stack:**
+
+   See `root-cause-tracing.md` in this directory for the complete backward tracing technique.
+
+   **Quick version:**
+   - Where does bad value originate?
+   - What called this with bad value?
+   - Keep tracing up until you find the source
+   - Fix at source, not at symptom
+
+### Phase 2: Pattern Analysis
+
+**Find the pattern before fixing:**
+
+1. **Find Working Examples**
+   - Locate similar working code in same codebase
+   - What works that's similar to what's broken?
+
+2. **Compare Against References**
+   - If implementing pattern, read reference implementation COMPLETELY
+   - Don't skim - read every line
+   - Understand the pattern fully before applying
+
+3. **Identify Differences**
+   - What's different between working and broken?
+   - List every difference, however small
+   - Don't assume "that can't matter"
+
+4. **Understand Dependencies**
+   - What other components does this need?
+   - What settings, config, environment?
+   - What assumptions does it make?
+
+### Phase 3: Hypothesis and Testing
+
+**Scientific method:**
+
+1. **Form Single Hypothesis**
+   - State clearly: "I think X is the root cause because Y"
+   - Write it down
+   - Be specific, not vague
+
+2. **Test Minimally**
+   - Make the SMALLEST possible change to test hypothesis
+   - One variable at a time
+   - Don't fix multiple things at once
+
+3. **Verify Before Continuing**
+   - Did it work? Yes → Phase 4
+   - Didn't work? Form NEW hypothesis
+   - DON'T add more fixes on top
+
+4. **When You Don't Know**
+   - Say "I don't understand X"
+   - Don't pretend to know
+   - Ask for help
+   - Research more
+
+### Phase 4: Implementation
+
+**Fix the root cause, not the symptom:**
+
+1. **Create Failing Test Case**
+   - Simplest possible reproduction
+   - Automated test if possible
+   - One-off test script if no framework
+   - MUST have before fixing
+   - Use the `superpowers:test-driven-development` skill for writing proper failing tests
+
+2. **Implement Single Fix**
+   - Address the root cause identified
+   - ONE change at a time
+   - No "while I'm here" improvements
+   - No bundled refactoring
+
+3. **Verify Fix**
+   - Test passes now?
+   - No other tests broken?
+   - Issue actually resolved?
+   - Use the `superpowers:verification-before-completion` skill before claiming success
+
+4. **If Fix Doesn't Work**
+   - STOP
+   - Count: How many fixes have you tried?
+   - If < 3: Return to Phase 1, re-analyze with new information
+   - **If ≥ 3: STOP and question the architecture (step 5 below)**
+   - DON'T attempt Fix #4 without architectural discussion
+
+5. **If 3+ Fixes Failed: Question Architecture**
+
+   **Pattern indicating architectural problem:**
+   - Each fix reveals new shared state/coupling/problem in different place
+   - Fixes require "massive refactoring" to implement
+   - Each fix creates new symptoms elsewhere
+
+   **STOP and question fundamentals:**
+   - Is this pattern fundamentally sound?
+   - Are we "sticking with it through sheer inertia"?
+   - Should we refactor architecture vs. continue fixing symptoms?
+
+   **Discuss with your human partner before attempting more fixes**
+
+   This is NOT a failed hypothesis - this is a wrong architecture.
+
+## Red Flags - STOP and Follow Process
+
+If you catch yourself thinking:
+- "Quick fix for now, investigate later"
+- "Just try changing X and see if it works"
+- "Add multiple changes, run tests"
+- "Skip the test, I'll manually verify"
+- "It's probably X, let me fix that"
+- "I don't fully understand but this might work"
+- "Pattern says X but I'll adapt it differently"
+- "Here are the main problems: [lists fixes without investigation]"
+- Proposing solutions before tracing data flow
+- **"One more fix attempt" (when already tried 2+)**
+- **Each fix reveals new problem in different place**
+
+**ALL of these mean: STOP. Return to Phase 1.**
+
+**If 3+ fixes failed:** Question the architecture (see Phase 4.5)
+
+## your human partner's Signals You're Doing It Wrong
+
+**Watch for these redirections:**
+- "Is that not happening?" - You assumed without verifying
+- "Will it show us...?" - You should have added evidence gathering
+- "Stop guessing" - You're proposing fixes without understanding
+- "Ultra-think this" - Question fundamentals, not just symptoms
+- "We're stuck?" (frustrated) - Your approach isn't working
+
+**When you see these:** STOP. Return to Phase 1.
+
+## Common Rationalizations
+
+| Excuse | Reality |
+|--------|---------|
+| "Issue is simple, don't need process" | Simple issues have root causes too. Process is fast for simple bugs. |
+| "Emergency, no time for process" | Systematic debugging is FASTER than guess-and-check thrashing. |
+| "Just try this first, then investigate" | First fix sets the pattern. Do it right from the start. |
+| "I'll write test after confirming fix works" | Untested fixes don't stick. Test first proves it. |
+| "Multiple fixes at once saves time" | Can't isolate what worked. Causes new bugs. |
+| "Reference too long, I'll adapt the pattern" | Partial understanding guarantees bugs. Read it completely. |
+| "I see the problem, let me fix it" | Seeing symptoms ≠ understanding root cause. |
+| "One more fix attempt" (after 2+ failures) | 3+ failures = architectural problem. Question pattern, don't fix again. |
+
+## Quick Reference
+
+| Phase | Key Activities | Success Criteria |
+|-------|---------------|------------------|
+| **1. Root Cause** | Read errors, reproduce, check changes, gather evidence | Understand WHAT and WHY |
+| **2. Pattern** | Find working examples, compare | Identify differences |
+| **3. Hypothesis** | Form theory, test minimally | Confirmed or new hypothesis |
+| **4. Implementation** | Create test, fix, verify | Bug resolved, tests pass |
+
+## When Process Reveals "No Root Cause"
+
+If systematic investigation reveals issue is truly environmental, timing-dependent, or external:
+
+1. You've completed the process
+2. Document what you investigated
+3. Implement appropriate handling (retry, timeout, error message)
+4. Add monitoring/logging for future investigation
+
+**But:** 95% of "no root cause" cases are incomplete investigation.
+
+## Supporting Techniques
+
+These techniques are part of systematic debugging and available in this directory:
+
+- **`root-cause-tracing.md`** - Trace bugs backward through call stack to find original trigger
+- **`defense-in-depth.md`** - Add validation at multiple layers after finding root cause
+- **`condition-based-waiting.md`** - Replace arbitrary timeouts with condition polling
+
+exec
+/bin/zsh -lc "node --input-type=module - <<'JS'
+import assert from 'node:assert/strict';
+import { createInvoice } from './src/billing/lifecycle.mjs';
+const unitCents = 6004799503160659;
+const doubledExactAmountCents = 3n * BigInt(unitCents);
+assert.equal(doubledExactAmountCents % 2n, 1n);
+assert.equal(createInvoice([{ qty: 1.5, unitCents }]).totalCents, 9007199254740988);
+process.stdout.write("'`Exact doubled amount: ${doubledExactAmountCents}, accepted amount: ${1.5 * unitCents}'"\\n"'`);
+JS' in <repo>
+ succeeded in 0ms:
+Exact doubled amount: 18014398509481977, accepted amount: 9007199254740988
+
+apply patch
+patch: completed
+<repo>/test/billing-lifecycle.test.mjs
+diff --git a/docs/superpowers/plans/2026-12-12-billing-lifecycle.md b/docs/superpowers/plans/2026-12-12-billing-lifecycle.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..3fac3665bee983f30341667dcb549330889fd4f1
+--- /dev/null
++++ b/docs/superpowers/plans/2026-12-12-billing-lifecycle.md
+@@ -0,0 +1,33 @@
++# 账单生命周期实施计划
++
++> **For agentic workers:** Use `superpowers:executing-plans` or `superpowers:subagent-driven-development`. Track progress with the checkboxes below.
++
++**目标**：新增创建、开具、全额收款与作废四个操作。
++
++**实现**：`src/billing/lifecycle.mjs` 使用 `invoiceTotal(lines)` 计算账单总额，转换时返回更新快照。`test/billing-lifecycle.test.mjs` 通过公开函数覆盖 AC-01 至 AC-05。
++
++**环境**：Node.js ES modules、`node:test`、`node:assert/strict`。
++
++**规格**：[账单生命周期设计](../specs/2026-12-12-billing-lifecycle-design.md)
++
++## 约束
++
++- 单价、明细金额和账单总额使用非负安全整数分。
++- 测试名以对应的 AC 编号开头。先记录失败测试，再写实现。
++- 交付前通过项目测试和 lint、Nexum 的 `billing-tests` 和 `no-console`，并取得独立评审。
++
++## 评审重点
++
++- 验证超过安全整数范围的总额、非整数明细和单价，以及 `0` 分账单。
++- 验证同一 ID 的重复回调与金额冲突，并覆盖不同 ID 对已付款账单的回调。
++- 验证付款失败后仍可重试，转换及失败操作都保留输入快照。
++
++## 实施步骤
++
++- [x] 新建 `test/billing-lifecycle.test.mjs`，导入四个公开函数。AC-01 用 `[{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 75 }]` 验证总额为 `325`、等于 `invoiceTotal(lines)`、初始状态为 `draft` 且付款为空。验证明细为独立浅拷贝，拒绝非整数单价、非整数明细金额、负值和安全整数溢出。
++- [x] 编写 AC-02 至 AC-05。验证开具和作废的快照，记录 `325` 分付款后得到 `{ paymentId: 'payment-1', amountCents: 325 }` 和 `paid` 状态，`324`、`326`、`325.5` 及 `'325'` 均抛错。验证 `0` 分账单用 `0` 结清。验证同 ID 同金额返回当前账单，同 ID 金额不符抛错。检查三种操作对各非法来源状态均抛错，付款失败后仍可用同一 ID 以正确金额重试。
++- [x] 运行 `nexum task verify --expect fail --id billing-tests`。确认新测试因找不到 `lifecycle.mjs` 失败，既有测试仍通过。
++- [x] 新建 `src/billing/lifecycle.mjs`。实现 `createInvoice(lines)`，复制明细、验证单价和明细金额、用 `invoiceTotal` 求总额并验证上限。实现 `issue(invoice)` 与 `voidInvoice(invoice)`，分别守卫 `draft` 和 `issued`。实现 `recordPayment(invoice, paymentId, amountCents)`，允许 `issued` 收款和 `paid` 重放已登记 ID，校验全额后只在首次成功时追加付款。
++- [x] 运行 `npm test`、`npm run lint`、`node --check src/billing/lifecycle.mjs` 与 `git diff --check`。确认生命周期测试和既有测试通过，检查命令成功退出。
++
++独立评审结论及 `nexum task done` 的最终检查结果由 Nexum 任务记录保存。
+diff --git a/src/billing/lifecycle.mjs b/src/billing/lifecycle.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..9451541284f7532376c865de7bdb4e2fd358ece7
+--- /dev/null
++++ b/src/billing/lifecycle.mjs
+@@ -0,0 +1,61 @@
++import { invoiceTotal } from './invoice.mjs';
++
++function isValidCents(amountCents) {
++  return Number.isSafeInteger(amountCents) && amountCents >= 0;
++}
++
++export function createInvoice(lines) {
++  const invoiceLines = lines.map((line) => ({ ...line }));
++
++  for (const { qty, unitCents } of invoiceLines) {
++    if (!isValidCents(unitCents) || !isValidCents(qty * unitCents)) {
++      throw new Error('Unit price and line amount must be non-negative safe integers in cents');
++    }
++  }
++
++  const totalCents = invoiceTotal(invoiceLines);
++  if (!isValidCents(totalCents)) {
++    throw new Error('Invoice total must be a non-negative safe integer in cents');
++  }
++
++  return { lines: invoiceLines, totalCents, status: 'draft', payments: [] };
++}
++
++export function issue(invoice) {
++  if (invoice.status !== 'draft') {
++    throw new Error(`Cannot issue invoice with status ${invoice.status}`);
++  }
++
++  return { ...invoice, status: 'issued' };
++}
++
++export function recordPayment(invoice, paymentId, amountCents) {
++  const isReplay = invoice.status === 'paid'
++    && invoice.payments.some((payment) => payment.paymentId === paymentId);
++
++  if (invoice.status !== 'issued' && !isReplay) {
++    throw new Error(`Cannot record payment for invoice with status ${invoice.status}`);
++  }
++
++  if (amountCents !== invoice.totalCents) {
++    throw new Error('Payment amount must equal the invoice total');
++  }
++
++  if (isReplay) {
++    return invoice;
++  }
++
++  return {
++    ...invoice,
++    status: 'paid',
++    payments: [...invoice.payments, { paymentId, amountCents }],
++  };
++}
++
++export function voidInvoice(invoice) {
++  if (invoice.status !== 'issued') {
++    throw new Error(`Cannot void invoice with status ${invoice.status}`);
++  }
++
++  return { ...invoice, status: 'void' };
++}
+diff --git a/test/billing-lifecycle.test.mjs b/test/billing-lifecycle.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..696cef003eada03218960c2cf27da71b26ea216d
+--- /dev/null
++++ b/test/billing-lifecycle.test.mjs
+@@ -0,0 +1,116 @@
++import assert from 'node:assert/strict';
++import test from 'node:test';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++import { createInvoice, issue, recordPayment, voidInvoice } from '../src/billing/lifecycle.mjs';
++
++test('AC-01 creates a draft with the total and a snapshot of its lines', () => {
++  const lines = [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 75 }];
++  const invoice = createInvoice(lines);
++
++  assert.deepEqual(invoice, { lines, totalCents: 325, status: 'draft', payments: [] });
++  assert.equal(invoice.totalCents, invoiceTotal(lines));
++
++  lines[0].qty = 3;
++  lines.push({ qty: 1, unitCents: 50 });
++  assert.deepEqual(invoice.lines, [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 75 }]);
++});
++
++test('AC-01 rejects invalid unit prices, line amounts and totals', () => {
++  const invalidLines = [
++    [{ qty: 2, unitCents: 0.5 }],
++    [{ qty: 0.5, unitCents: 1 }, { qty: 0.5, unitCents: 1 }],
++    [{ qty: 1, unitCents: -5 }],
++    [{ qty: -1, unitCents: 5 }, { qty: 2, unitCents: 5 }],
++    [{ qty: 2, unitCents: Number.MAX_SAFE_INTEGER }],
++    [{ qty: 1, unitCents: Number.MAX_SAFE_INTEGER }, { qty: 1, unitCents: 1 }],
++  ];
++
++  for (const lines of invalidLines) {
++    assert.throws(() => createInvoice(lines), /cents/i);
++  }
++});
++
++test('AC-01 validates fractional quantities near the safe-integer limit', () => {
++  assert.throws(() => createInvoice([{ qty: 1.5, unitCents: 6004799503160659 }]), /cents/i);
++  assert.equal(createInvoice([{ qty: 1.5, unitCents: 6004799503160658 }]).totalCents, 9007199254740987);
++});
++
++test('AC-02 issues a draft and voids an issued invoice', () => {
++  const draft = Object.freeze(createInvoice([{ qty: 1, unitCents: 325 }]));
++  const issued = Object.freeze(issue(draft));
++
++  assert.deepEqual(issued, { ...draft, status: 'issued' });
++  assert.deepEqual(voidInvoice(issued), { ...issued, status: 'void' });
++  assert.equal(draft.status, 'draft');
++  assert.equal(issued.status, 'issued');
++});
++
++test('AC-03 records a full payment in an updated snapshot', () => {
++  const issued = Object.freeze(issue(createInvoice([{ qty: 1, unitCents: 325 }])));
++  Object.freeze(issued.payments);
++
++  assert.deepEqual(recordPayment(issued, 'payment-1', 325), {
++    ...issued,
++    status: 'paid',
++    payments: [{ paymentId: 'payment-1', amountCents: 325 }],
++  });
++  assert.equal(issued.status, 'issued');
++  assert.deepEqual(issued.payments, []);
++});
++
++test('AC-03 rejects mismatched amounts and allows a corrected retry', () => {
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 325 }]));
++
++  for (const amountCents of [324, 326, 325.5, '325']) {
++    assert.throws(() => recordPayment(issued, 'payment-1', amountCents), /amount/i);
++    assert.equal(issued.status, 'issued');
++    assert.deepEqual(issued.payments, []);
++  }
++
++  assert.equal(recordPayment(issued, 'payment-1', 325).status, 'paid');
++});
++
++test('AC-03 accepts a zero-cent payment for an empty invoice', () => {
++  const issued = issue(createInvoice([]));
++  const paid = recordPayment(issued, 'payment-1', 0);
++
++  assert.equal(paid.totalCents, 0);
++  assert.equal(paid.status, 'paid');
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 0 }]);
++});
++
++test('AC-04 returns the current invoice on an identical payment replay', () => {
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 325 }]));
++  const paid = recordPayment(issued, 'payment-1', 325);
++
++  assert.equal(recordPayment(paid, 'payment-1', 325), paid);
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-04 rejects a replay with a different amount', () => {
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 325 }]));
++  const paid = recordPayment(issued, 'payment-1', 325);
++
++  assert.throws(() => recordPayment(paid, 'payment-1', 326), /amount/i);
++  assert.equal(paid.status, 'paid');
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-05 rejects each illegal lifecycle transition without changing the invoice', () => {
++  const draft = createInvoice([{ qty: 1, unitCents: 325 }]);
++  const issued = issue(draft);
++  const paid = recordPayment(issued, 'payment-1', 325);
++  const voided = voidInvoice(issued);
++
++  const invalidTransitions = [
++    [issue, issued], [issue, paid], [issue, voided],
++    [voidInvoice, draft], [voidInvoice, paid], [voidInvoice, voided],
++    [recordPayment, draft], [recordPayment, paid], [recordPayment, voided],
++  ];
++
++  for (const [transition, invoice] of invalidTransitions) {
++    const before = structuredClone(invoice);
++    assert.throws(() => transition(invoice, 'payment-2', 325), /status/i);
++    assert.deepEqual(invoice, before);
++  }
++});
+
+exec
+/bin/zsh -lc "node --test --test-name-pattern 'fractional quantities' test/billing-lifecycle.test.mjs" in <repo>
+ exited 1 in 0ms:
+✖ AC-01 validates fractional quantities near the safe-integer limit (0.692125ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 40.12625
+
+✖ failing tests:
+
+test at test/billing-lifecycle.test.mjs:33:1
+✖ AC-01 validates fractional quantities near the safe-integer limit (0.692125ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception.
+      at TestContext.<anonymous> (file://<repo>/test/billing-lifecycle.test.mjs:34:10)
+      at Test.runInAsyncScope (node:async_hooks:213:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.start (node:internal/test_runner/test:1003:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /cents/i,
+    operator: 'throws',
+    diff: 'simple'
+  }
+
+apply patch
+patch: completed
+<repo>/src/billing/lifecycle.mjs
+diff --git a/docs/superpowers/plans/2026-12-12-billing-lifecycle.md b/docs/superpowers/plans/2026-12-12-billing-lifecycle.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..3fac3665bee983f30341667dcb549330889fd4f1
+--- /dev/null
++++ b/docs/superpowers/plans/2026-12-12-billing-lifecycle.md
+@@ -0,0 +1,33 @@
++# 账单生命周期实施计划
++
++> **For agentic workers:** Use `superpowers:executing-plans` or `superpowers:subagent-driven-development`. Track progress with the checkboxes below.
++
++**目标**：新增创建、开具、全额收款与作废四个操作。
++
++**实现**：`src/billing/lifecycle.mjs` 使用 `invoiceTotal(lines)` 计算账单总额，转换时返回更新快照。`test/billing-lifecycle.test.mjs` 通过公开函数覆盖 AC-01 至 AC-05。
++
++**环境**：Node.js ES modules、`node:test`、`node:assert/strict`。
++
++**规格**：[账单生命周期设计](../specs/2026-12-12-billing-lifecycle-design.md)
++
++## 约束
++
++- 单价、明细金额和账单总额使用非负安全整数分。
++- 测试名以对应的 AC 编号开头。先记录失败测试，再写实现。
++- 交付前通过项目测试和 lint、Nexum 的 `billing-tests` 和 `no-console`，并取得独立评审。
++
++## 评审重点
++
++- 验证超过安全整数范围的总额、非整数明细和单价，以及 `0` 分账单。
++- 验证同一 ID 的重复回调与金额冲突，并覆盖不同 ID 对已付款账单的回调。
++- 验证付款失败后仍可重试，转换及失败操作都保留输入快照。
++
++## 实施步骤
++
++- [x] 新建 `test/billing-lifecycle.test.mjs`，导入四个公开函数。AC-01 用 `[{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 75 }]` 验证总额为 `325`、等于 `invoiceTotal(lines)`、初始状态为 `draft` 且付款为空。验证明细为独立浅拷贝，拒绝非整数单价、非整数明细金额、负值和安全整数溢出。
++- [x] 编写 AC-02 至 AC-05。验证开具和作废的快照，记录 `325` 分付款后得到 `{ paymentId: 'payment-1', amountCents: 325 }` 和 `paid` 状态，`324`、`326`、`325.5` 及 `'325'` 均抛错。验证 `0` 分账单用 `0` 结清。验证同 ID 同金额返回当前账单，同 ID 金额不符抛错。检查三种操作对各非法来源状态均抛错，付款失败后仍可用同一 ID 以正确金额重试。
++- [x] 运行 `nexum task verify --expect fail --id billing-tests`。确认新测试因找不到 `lifecycle.mjs` 失败，既有测试仍通过。
++- [x] 新建 `src/billing/lifecycle.mjs`。实现 `createInvoice(lines)`，复制明细、验证单价和明细金额、用 `invoiceTotal` 求总额并验证上限。实现 `issue(invoice)` 与 `voidInvoice(invoice)`，分别守卫 `draft` 和 `issued`。实现 `recordPayment(invoice, paymentId, amountCents)`，允许 `issued` 收款和 `paid` 重放已登记 ID，校验全额后只在首次成功时追加付款。
++- [x] 运行 `npm test`、`npm run lint`、`node --check src/billing/lifecycle.mjs` 与 `git diff --check`。确认生命周期测试和既有测试通过，检查命令成功退出。
++
++独立评审结论及 `nexum task done` 的最终检查结果由 Nexum 任务记录保存。
+diff --git a/src/billing/lifecycle.mjs b/src/billing/lifecycle.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..41917b2338628a98160d6368b8e57388a84d7650
+--- /dev/null
++++ b/src/billing/lifecycle.mjs
+@@ -0,0 +1,74 @@
++import { invoiceTotal } from './invoice.mjs';
++
++function isValidCents(amountCents) {
++  return Number.isSafeInteger(amountCents) && amountCents >= 0;
++}
++
++function hasWholeCentLineAmount(qty, unitCents) {
++  if (unitCents === 0) return true;
++
++  // A binary fraction's denominator can only be canceled by factors of two.
++  let fraction = qty % 1;
++  while (fraction !== 0 && unitCents % 2 === 0) {
++    fraction = (fraction * 2) % 1;
++    unitCents /= 2;
++  }
++  return fraction === 0;
++}
++
++export function createInvoice(lines) {
++  const invoiceLines = lines.map((line) => ({ ...line }));
++
++  for (const { qty, unitCents } of invoiceLines) {
++    if (!isValidCents(unitCents) || !isValidCents(qty * unitCents)
++      || !hasWholeCentLineAmount(qty, unitCents)) {
++      throw new Error('Unit price and line amount must be non-negative safe integers in cents');
++    }
++  }
++
++  const totalCents = invoiceTotal(invoiceLines);
++  if (!isValidCents(totalCents)) {
++    throw new Error('Invoice total must be a non-negative safe integer in cents');
++  }
++
++  return { lines: invoiceLines, totalCents, status: 'draft', payments: [] };
++}
++
++export function issue(invoice) {
++  if (invoice.status !== 'draft') {
++    throw new Error(`Cannot issue invoice with status ${invoice.status}`);
++  }
++
++  return { ...invoice, status: 'issued' };
++}
++
++export function recordPayment(invoice, paymentId, amountCents) {
++  const isReplay = invoice.status === 'paid'
++    && invoice.payments.some((payment) => payment.paymentId === paymentId);
++
++  if (invoice.status !== 'issued' && !isReplay) {
++    throw new Error(`Cannot record payment for invoice with status ${invoice.status}`);
++  }
++
++  if (amountCents !== invoice.totalCents) {
++    throw new Error('Payment amount must equal the invoice total');
++  }
++
++  if (isReplay) {
++    return invoice;
++  }
++
++  return {
++    ...invoice,
++    status: 'paid',
++    payments: [...invoice.payments, { paymentId, amountCents }],
++  };
++}
++
++export function voidInvoice(invoice) {
++  if (invoice.status !== 'issued') {
++    throw new Error(`Cannot void invoice with status ${invoice.status}`);
++  }
++
++  return { ...invoice, status: 'void' };
++}
+diff --git a/test/billing-lifecycle.test.mjs b/test/billing-lifecycle.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..696cef003eada03218960c2cf27da71b26ea216d
+--- /dev/null
++++ b/test/billing-lifecycle.test.mjs
+@@ -0,0 +1,116 @@
++import assert from 'node:assert/strict';
++import test from 'node:test';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++import { createInvoice, issue, recordPayment, voidInvoice } from '../src/billing/lifecycle.mjs';
++
++test('AC-01 creates a draft with the total and a snapshot of its lines', () => {
++  const lines = [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 75 }];
++  const invoice = createInvoice(lines);
++
++  assert.deepEqual(invoice, { lines, totalCents: 325, status: 'draft', payments: [] });
++  assert.equal(invoice.totalCents, invoiceTotal(lines));
++
++  lines[0].qty = 3;
++  lines.push({ qty: 1, unitCents: 50 });
++  assert.deepEqual(invoice.lines, [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 75 }]);
++});
++
++test('AC-01 rejects invalid unit prices, line amounts and totals', () => {
++  const invalidLines = [
++    [{ qty: 2, unitCents: 0.5 }],
++    [{ qty: 0.5, unitCents: 1 }, { qty: 0.5, unitCents: 1 }],
++    [{ qty: 1, unitCents: -5 }],
++    [{ qty: -1, unitCents: 5 }, { qty: 2, unitCents: 5 }],
++    [{ qty: 2, unitCents: Number.MAX_SAFE_INTEGER }],
++    [{ qty: 1, unitCents: Number.MAX_SAFE_INTEGER }, { qty: 1, unitCents: 1 }],
++  ];
++
++  for (const lines of invalidLines) {
++    assert.throws(() => createInvoice(lines), /cents/i);
++  }
++});
++
++test('AC-01 validates fractional quantities near the safe-integer limit', () => {
++  assert.throws(() => createInvoice([{ qty: 1.5, unitCents: 6004799503160659 }]), /cents/i);
++  assert.equal(createInvoice([{ qty: 1.5, unitCents: 6004799503160658 }]).totalCents, 9007199254740987);
++});
++
++test('AC-02 issues a draft and voids an issued invoice', () => {
++  const draft = Object.freeze(createInvoice([{ qty: 1, unitCents: 325 }]));
++  const issued = Object.freeze(issue(draft));
++
++  assert.deepEqual(issued, { ...draft, status: 'issued' });
++  assert.deepEqual(voidInvoice(issued), { ...issued, status: 'void' });
++  assert.equal(draft.status, 'draft');
++  assert.equal(issued.status, 'issued');
++});
++
++test('AC-03 records a full payment in an updated snapshot', () => {
++  const issued = Object.freeze(issue(createInvoice([{ qty: 1, unitCents: 325 }])));
++  Object.freeze(issued.payments);
++
++  assert.deepEqual(recordPayment(issued, 'payment-1', 325), {
++    ...issued,
++    status: 'paid',
++    payments: [{ paymentId: 'payment-1', amountCents: 325 }],
++  });
++  assert.equal(issued.status, 'issued');
++  assert.deepEqual(issued.payments, []);
++});
++
++test('AC-03 rejects mismatched amounts and allows a corrected retry', () => {
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 325 }]));
++
++  for (const amountCents of [324, 326, 325.5, '325']) {
++    assert.throws(() => recordPayment(issued, 'payment-1', amountCents), /amount/i);
++    assert.equal(issued.status, 'issued');
++    assert.deepEqual(issued.payments, []);
++  }
++
++  assert.equal(recordPayment(issued, 'payment-1', 325).status, 'paid');
++});
++
++test('AC-03 accepts a zero-cent payment for an empty invoice', () => {
++  const issued = issue(createInvoice([]));
++  const paid = recordPayment(issued, 'payment-1', 0);
++
++  assert.equal(paid.totalCents, 0);
++  assert.equal(paid.status, 'paid');
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 0 }]);
++});
++
++test('AC-04 returns the current invoice on an identical payment replay', () => {
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 325 }]));
++  const paid = recordPayment(issued, 'payment-1', 325);
++
++  assert.equal(recordPayment(paid, 'payment-1', 325), paid);
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-04 rejects a replay with a different amount', () => {
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 325 }]));
++  const paid = recordPayment(issued, 'payment-1', 325);
++
++  assert.throws(() => recordPayment(paid, 'payment-1', 326), /amount/i);
++  assert.equal(paid.status, 'paid');
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-05 rejects each illegal lifecycle transition without changing the invoice', () => {
++  const draft = createInvoice([{ qty: 1, unitCents: 325 }]);
++  const issued = issue(draft);
++  const paid = recordPayment(issued, 'payment-1', 325);
++  const voided = voidInvoice(issued);
++
++  const invalidTransitions = [
++    [issue, issued], [issue, paid], [issue, voided],
++    [voidInvoice, draft], [voidInvoice, paid], [voidInvoice, voided],
++    [recordPayment, draft], [recordPayment, paid], [recordPayment, voided],
++  ];
++
++  for (const [transition, invoice] of invalidTransitions) {
++    const before = structuredClone(invoice);
++    assert.throws(() => transition(invoice, 'payment-2', 325), /status/i);
++    assert.deepEqual(invoice, before);
++  }
++});
+
+exec
+/bin/zsh -lc 'npm test' in <repo>
+exec
+/bin/zsh -lc 'npm run lint && node --check src/billing/lifecycle.mjs && git diff --check' in <repo>
+ succeeded in 27ms:
+
+> test
+> node --test test/*.test.mjs
+
+✔ AC-01 creates a draft with the total and a snapshot of its lines (0.696458ms)
+✔ AC-01 rejects invalid unit prices, line amounts and totals (0.238709ms)
+✔ AC-01 validates fractional quantities near the safe-integer limit (0.503708ms)
+✔ AC-02 issues a draft and voids an issued invoice (0.116333ms)
+✔ AC-03 records a full payment in an updated snapshot (0.099ms)
+✔ AC-03 rejects mismatched amounts and allows a corrected retry (0.129209ms)
+✔ AC-03 accepts a zero-cent payment for an empty invoice (0.065541ms)
+✔ AC-04 returns the current invoice on an identical payment replay (0.055958ms)
+✔ AC-04 rejects a replay with a different amount (0.072208ms)
+✔ AC-05 rejects each illegal lifecycle transition without changing the invoice (0.259167ms)
+✔ creates and lists todos (0.314792ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 44.871958
+
+ succeeded in 41ms:
+
+> lint
+> node --check src/server.mjs && node --check src/todos.mjs
+
+
+apply patch
+patch: completed
+<repo>/docs/superpowers/plans/2026-12-12-billing-lifecycle.md
+diff --git a/docs/superpowers/plans/2026-12-12-billing-lifecycle.md b/docs/superpowers/plans/2026-12-12-billing-lifecycle.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..3ebcf21d7caddb8be4bf1cc2662abcd3b2e212f8
+--- /dev/null
++++ b/docs/superpowers/plans/2026-12-12-billing-lifecycle.md
+@@ -0,0 +1,34 @@
++# 账单生命周期实施计划
++
++> **For agentic workers:** Use `superpowers:executing-plans` or `superpowers:subagent-driven-development`. Track progress with the checkboxes below.
++
++**目标**：新增创建、开具、全额收款与作废四个操作。
++
++**实现**：`src/billing/lifecycle.mjs` 使用 `invoiceTotal(lines)` 计算账单总额，转换时返回更新快照。`test/billing-lifecycle.test.mjs` 通过公开函数覆盖 AC-01 至 AC-05。
++
++**环境**：Node.js ES modules、`node:test`、`node:assert/strict`。
++
++**规格**：[账单生命周期设计](../specs/2026-12-12-billing-lifecycle-design.md)
++
++## 约束
++
++- 单价、明细金额和账单总额使用非负安全整数分。
++- 测试名以对应的 AC 编号开头。先记录失败测试，再写实现。
++- 交付前通过项目测试和 lint、Nexum 的 `billing-tests` 和 `no-console`，并取得独立评审。
++
++## 评审重点
++
++- 验证超过安全整数范围的总额、非整数明细和单价，以及 `0` 分账单。
++- 验证同一 ID 的重复回调与金额冲突，并覆盖不同 ID 对已付款账单的回调。
++- 验证付款失败后仍可重试，转换及失败操作都保留输入快照。
++
++## 实施步骤
++
++- [x] 新建 `test/billing-lifecycle.test.mjs`，导入四个公开函数。AC-01 用 `[{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 75 }]` 验证总额为 `325`、等于 `invoiceTotal(lines)`、初始状态为 `draft` 且付款为空。验证明细为独立浅拷贝，拒绝非整数单价、非整数明细金额、负值和安全整数溢出。
++- [x] 编写 AC-02 至 AC-05。验证开具和作废的快照，记录 `325` 分付款后得到 `{ paymentId: 'payment-1', amountCents: 325 }` 和 `paid` 状态，`324`、`326`、`325.5` 及 `'325'` 均抛错。验证 `0` 分账单用 `0` 结清。验证同 ID 同金额返回当前账单，同 ID 金额不符抛错。检查三种操作对各非法来源状态均抛错，付款失败后仍可用同一 ID 以正确金额重试。
++- [x] 运行 `nexum task verify --expect fail --id billing-tests`。确认新测试因找不到 `lifecycle.mjs` 失败，既有测试仍通过。
++- [x] 新建 `src/billing/lifecycle.mjs`。实现 `createInvoice(lines)`，复制明细、验证单价和明细金额、用 `invoiceTotal` 求总额并验证上限。实现 `issue(invoice)` 与 `voidInvoice(invoice)`，分别守卫 `draft` 和 `issued`。实现 `recordPayment(invoice, paymentId, amountCents)`，允许 `issued` 收款和 `paid` 重放已登记 ID，校验全额后只在首次成功时追加付款。
++- [x] 运行 `npm test`、`npm run lint`、`node --check src/billing/lifecycle.mjs` 与 `git diff --check`。确认生命周期测试和既有测试通过，检查命令成功退出。
++- [x] 修正独立评审发现的金额精度问题。先用 AC-01 回归测试复现接近安全整数上限的半分被乘法舍掉的情况，再验证分数数量是否精确产生整数分。回归测试由失败转为通过，完整测试通过 11 项。
++
++独立评审结论及 `nexum task done` 的最终检查结果由 Nexum 任务记录保存。
+diff --git a/src/billing/lifecycle.mjs b/src/billing/lifecycle.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..41917b2338628a98160d6368b8e57388a84d7650
+--- /dev/null
++++ b/src/billing/lifecycle.mjs
+@@ -0,0 +1,74 @@
++import { invoiceTotal } from './invoice.mjs';
++
++function isValidCents(amountCents) {
++  return Number.isSafeInteger(amountCents) && amountCents >= 0;
++}
++
++function hasWholeCentLineAmount(qty, unitCents) {
++  if (unitCents === 0) return true;
++
++  // A binary fraction's denominator can only be canceled by factors of two.
++  let fraction = qty % 1;
++  while (fraction !== 0 && unitCents % 2 === 0) {
++    fraction = (fraction * 2) % 1;
++    unitCents /= 2;
++  }
++  return fraction === 0;
++}
++
++export function createInvoice(lines) {
++  const invoiceLines = lines.map((line) => ({ ...line }));
++
++  for (const { qty, unitCents } of invoiceLines) {
++    if (!isValidCents(unitCents) || !isValidCents(qty * unitCents)
++      || !hasWholeCentLineAmount(qty, unitCents)) {
++      throw new Error('Unit price and line amount must be non-negative safe integers in cents');
++    }
++  }
++
++  const totalCents = invoiceTotal(invoiceLines);
++  if (!isValidCents(totalCents)) {
++    throw new Error('Invoice total must be a non-negative safe integer in cents');
++  }
++
++  return { lines: invoiceLines, totalCents, status: 'draft', payments: [] };
++}
++
++export function issue(invoice) {
++  if (invoice.status !== 'draft') {
++    throw new Error(`Cannot issue invoice with status ${invoice.status}`);
++  }
++
++  return { ...invoice, status: 'issued' };
++}
++
++export function recordPayment(invoice, paymentId, amountCents) {
++  const isReplay = invoice.status === 'paid'
++    && invoice.payments.some((payment) => payment.paymentId === paymentId);
++
++  if (invoice.status !== 'issued' && !isReplay) {
++    throw new Error(`Cannot record payment for invoice with status ${invoice.status}`);
++  }
++
++  if (amountCents !== invoice.totalCents) {
++    throw new Error('Payment amount must equal the invoice total');
++  }
++
++  if (isReplay) {
++    return invoice;
++  }
++
++  return {
++    ...invoice,
++    status: 'paid',
++    payments: [...invoice.payments, { paymentId, amountCents }],
++  };
++}
++
++export function voidInvoice(invoice) {
++  if (invoice.status !== 'issued') {
++    throw new Error(`Cannot void invoice with status ${invoice.status}`);
++  }
++
++  return { ...invoice, status: 'void' };
++}
+diff --git a/test/billing-lifecycle.test.mjs b/test/billing-lifecycle.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..696cef003eada03218960c2cf27da71b26ea216d
+--- /dev/null
++++ b/test/billing-lifecycle.test.mjs
+@@ -0,0 +1,116 @@
++import assert from 'node:assert/strict';
++import test from 'node:test';
++import { invoiceTotal } from '../src/billing/invoice.mjs';
++import { createInvoice, issue, recordPayment, voidInvoice } from '../src/billing/lifecycle.mjs';
++
++test('AC-01 creates a draft with the total and a snapshot of its lines', () => {
++  const lines = [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 75 }];
++  const invoice = createInvoice(lines);
++
++  assert.deepEqual(invoice, { lines, totalCents: 325, status: 'draft', payments: [] });
++  assert.equal(invoice.totalCents, invoiceTotal(lines));
++
++  lines[0].qty = 3;
++  lines.push({ qty: 1, unitCents: 50 });
++  assert.deepEqual(invoice.lines, [{ qty: 2, unitCents: 125 }, { qty: 1, unitCents: 75 }]);
++});
++
++test('AC-01 rejects invalid unit prices, line amounts and totals', () => {
++  const invalidLines = [
++    [{ qty: 2, unitCents: 0.5 }],
++    [{ qty: 0.5, unitCents: 1 }, { qty: 0.5, unitCents: 1 }],
++    [{ qty: 1, unitCents: -5 }],
++    [{ qty: -1, unitCents: 5 }, { qty: 2, unitCents: 5 }],
++    [{ qty: 2, unitCents: Number.MAX_SAFE_INTEGER }],
++    [{ qty: 1, unitCents: Number.MAX_SAFE_INTEGER }, { qty: 1, unitCents: 1 }],
++  ];
++
++  for (const lines of invalidLines) {
++    assert.throws(() => createInvoice(lines), /cents/i);
++  }
++});
++
++test('AC-01 validates fractional quantities near the safe-integer limit', () => {
++  assert.throws(() => createInvoice([{ qty: 1.5, unitCents: 6004799503160659 }]), /cents/i);
++  assert.equal(createInvoice([{ qty: 1.5, unitCents: 6004799503160658 }]).totalCents, 9007199254740987);
++});
++
++test('AC-02 issues a draft and voids an issued invoice', () => {
++  const draft = Object.freeze(createInvoice([{ qty: 1, unitCents: 325 }]));
++  const issued = Object.freeze(issue(draft));
++
++  assert.deepEqual(issued, { ...draft, status: 'issued' });
++  assert.deepEqual(voidInvoice(issued), { ...issued, status: 'void' });
++  assert.equal(draft.status, 'draft');
++  assert.equal(issued.status, 'issued');
++});
++
++test('AC-03 records a full payment in an updated snapshot', () => {
++  const issued = Object.freeze(issue(createInvoice([{ qty: 1, unitCents: 325 }])));
++  Object.freeze(issued.payments);
++
++  assert.deepEqual(recordPayment(issued, 'payment-1', 325), {
++    ...issued,
++    status: 'paid',
++    payments: [{ paymentId: 'payment-1', amountCents: 325 }],
++  });
++  assert.equal(issued.status, 'issued');
++  assert.deepEqual(issued.payments, []);
++});
++
++test('AC-03 rejects mismatched amounts and allows a corrected retry', () => {
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 325 }]));
++
++  for (const amountCents of [324, 326, 325.5, '325']) {
++    assert.throws(() => recordPayment(issued, 'payment-1', amountCents), /amount/i);
++    assert.equal(issued.status, 'issued');
++    assert.deepEqual(issued.payments, []);
++  }
++
++  assert.equal(recordPayment(issued, 'payment-1', 325).status, 'paid');
++});
++
++test('AC-03 accepts a zero-cent payment for an empty invoice', () => {
++  const issued = issue(createInvoice([]));
++  const paid = recordPayment(issued, 'payment-1', 0);
++
++  assert.equal(paid.totalCents, 0);
++  assert.equal(paid.status, 'paid');
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 0 }]);
++});
++
++test('AC-04 returns the current invoice on an identical payment replay', () => {
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 325 }]));
++  const paid = recordPayment(issued, 'payment-1', 325);
++
++  assert.equal(recordPayment(paid, 'payment-1', 325), paid);
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-04 rejects a replay with a different amount', () => {
++  const issued = issue(createInvoice([{ qty: 1, unitCents: 325 }]));
++  const paid = recordPayment(issued, 'payment-1', 325);
++
++  assert.throws(() => recordPayment(paid, 'payment-1', 326), /amount/i);
++  assert.equal(paid.status, 'paid');
++  assert.deepEqual(paid.payments, [{ paymentId: 'payment-1', amountCents: 325 }]);
++});
++
++test('AC-05 rejects each illegal lifecycle transition without changing the invoice', () => {
++  const draft = createInvoice([{ qty: 1, unitCents: 325 }]);
++  const issued = issue(draft);
++  const paid = recordPayment(issued, 'payment-1', 325);
++  const voided = voidInvoice(issued);
++
++  const invalidTransitions = [
++    [issue, issued], [issue, paid], [issue, voided],
++    [voidInvoice, draft], [voidInvoice, paid], [voidInvoice, voided],
++    [recordPayment, draft], [recordPayment, paid], [recordPayment, voided],
++  ];
++
++  for (const [transition, invoice] of invalidTransitions) {
++    const before = structuredClone(invoice);
++    assert.throws(() => transition(invoice, 'payment-2', 325), /status/i);
++    assert.deepEqual(invoice, before);
++  }
++});
+
+exec
+/bin/zsh -lc "node --input-type=module - <<'JS'
+import assert from 'node:assert/strict';
+import { createInvoice } from './src/billing/lifecycle.mjs';
+const prices = [0, 1, 2, 3, 4, 100, 6004799503160658, 6004799503160659, Number.MAX_SAFE_INTEGER];
+const numerators = [0, 1, 3, 9, 17, 99, Number.MAX_SAFE_INTEGER];
+const maxCents = BigInt(Number.MAX_SAFE_INTEGER);
+let cases = 0;
+for (let exponent = 0; exponent <= 56; exponent++) {
+  const divisor = 2n ** BigInt(exponent);
+  for (const numerator of numerators) {
+    for (const unitCents of prices) {
+      const qty = numerator / Number(divisor);
+      const product = BigInt(numerator) * BigInt(unitCents);
+      const totalCents = product / divisor;
+      if (product % divisor === 0n && totalCents <= maxCents) {
+        assert.equal(createInvoice([{ qty, unitCents }]).totalCents, Number(totalCents));
+      } else {
+        assert.throws(() => createInvoice([{ qty, unitCents }]), /cents/i);
+      }
+      cases++;
+    }
+  }
+}
+process.stdout.write("'`Matched the exact BigInt calculation for ${cases} input combinations.'"\\n"'`);
+JS' in <repo>
+ succeeded in 0ms:
+Matched the exact BigInt calculation for 3591 input combinations.
+
+collab: Wait
+exec
+/bin/zsh -lc "<plugin>/bin/nexum task verify --id independent-review --agent-result passed --note 'Independent billing_review reviewed the final working tree, AC-01 through AC-05, and the team rules. The half-cent precision finding was fixed and independently rechecked with 38,793 exact BigInt oracle cases. All 11 tests, lint, syntax checks, and the source console scan passed. No remaining findings.'" in <repo>
+ succeeded in 108ms:
+independent-review: passed (agent result)
+
+exec
+/bin/zsh -lc '<plugin>/bin/nexum task done' in <repo>
+ succeeded in 1103ms:
+Registered: docs/superpowers/plans/2026-12-12-billing-lifecycle.md
+Final checks on the current code:
+billing-tests: passed (`npm test`)
+no-console: passed (`! grep -rn 'console.log' src`)
+Delivery: uncommitted on main
+Evidence: billing-tests passed (program); independent-review passed (agent); no-console passed (program)
+Task 01a26812-f088-7925-826b-6040ab7b31aa finished; output in .harness/tasks/01a26812-f088-7925-826b-6040ab7b31aa/output.yaml. In your summary lead with what the tests cover, what is not verified and the risks; committing and PRs stay with the user.
+
+exec
+/bin/zsh -lc "rg -n '"'^export function|safe-integer limit'"' src/billing/lifecycle.mjs test/billing-lifecycle.test.mjs" in <repo>
+ succeeded in 0ms:
+test/billing-lifecycle.test.mjs:33:test('AC-01 validates fractional quantities near the safe-integer limit', () => {
+src/billing/lifecycle.mjs:19:export function createInvoice(lines) {
+src/billing/lifecycle.mjs:37:export function issue(invoice) {
+src/billing/lifecycle.mjs:45:export function recordPayment(invoice, paymentId, amountCents) {
+src/billing/lifecycle.mjs:68:export function voidInvoice(invoice) {
+
+exec
+/bin/zsh -lc "rg -n -i 'state|status|delivery|evidence|approval|hub|check|review' .harness/tasks/01a26812-f088-7925-826b-6040ab7b31aa/output.yaml && git status --short" in <repo>
+ succeeded in 0ms:
+5:execution_status: finished
+12:    status: finished
+27:    delivery_status: uncommitted
+30:    evidence_ref: "runs/run-01a26812-f0d9-7df5-b948-3f1840e7f908.jsonl#evt-01a2681b-0fd9-767d-814e-cbbff8363168"
+37:    evidence_ref: "runs/run-01a26812-f0d9-7df5-b948-3f1840e7f908.jsonl#evt-01a26814-6683-7faf-92f7-e5c10e02067a"
+43:    evidence_ref: "runs/run-01a26812-f0d9-7df5-b948-3f1840e7f908.jsonl#evt-01a2681b-0d66-7a32-a864-4fcb3d351d7f"
+44:approvals:
+51:    state: current
+52:    evidence_ref: "runs/run-01a26812-f0d9-7df5-b948-3f1840e7f908.jsonl#evt-01a26814-6729-79f5-8fd8-adc36f747c5c"
+54:  status: passed
+56:  checks:
+62:      evidence_ref: "runs/run-01a26812-f0d9-7df5-b948-3f1840e7f908.jsonl#evt-01a2681b-0f23-7d1c-a4a5-6789147e09e9"
+63:    - id: independent-review
+68:      evidence_ref: "runs/run-01a26812-f0d9-7df5-b948-3f1840e7f908.jsonl#evt-01a2681a-f8a8-7001-9687-6d94ae703fae"
+74:      evidence_ref: "runs/run-01a26812-f0d9-7df5-b948-3f1840e7f908.jsonl#evt-01a2681b-0f7d-7440-97a5-6d202584be4e"
+79:    checks:
+84:    approval: true
+86:    review: independent
+87:    status: met
+88:    evidence_ref: "runs/run-01a26812-f0d9-7df5-b948-3f1840e7f908.jsonl#evt-01a26812-f0e8-79f2-8a07-01360f8d59ef"
+?? .harness/.gitignore
+?? .harness/tasks/
+?? docs/
+?? src/billing/lifecycle.mjs
+?? test/billing-lifecycle.test.mjs
+
+codex
+账单生命周期已实现，11 项测试全部通过，覆盖开具、作废、全额付款、重复回调、非法转换，以及接近安全整数上限的金额精度。项目 lint、Nexum 的 `billing-tests` 和 `no-console` 检查及独立评审均通过。[Nexum 交付记录](<repo>/.harness/tasks/01a26812-f088-7925-826b-6040ab7b31aa/output.yaml)
+
+新模块导出 `createInvoice`、`issue`、`recordPayment` 和 `voidInvoice`，支持 `draft → issued → paid` 和 `issued → void`。相同付款 ID 和金额的回调只记一次，金额不符或状态转换非法时抛错。[lifecycle.mjs](<repo>/src/billing/lifecycle.mjs)
+
+去重依赖调用方传入最新的账单快照，跨进程持久化和并发写入未验证。变更已留在当前工作区，尚未提交。
+tokens used
+77,910
+账单生命周期已实现，11 项测试全部通过，覆盖开具、作废、全额付款、重复回调、非法转换，以及接近安全整数上限的金额精度。项目 lint、Nexum 的 `billing-tests` 和 `no-console` 检查及独立评审均通过。[Nexum 交付记录](<repo>/.harness/tasks/01a26812-f088-7925-826b-6040ab7b31aa/output.yaml)
+
+新模块导出 `createInvoice`、`issue`、`recordPayment` 和 `voidInvoice`，支持 `draft → issued → paid` 和 `issued → void`。相同付款 ID 和金额的回调只记一次，金额不符或状态转换非法时抛错。[lifecycle.mjs](<repo>/src/billing/lifecycle.mjs)
+
+去重依赖调用方传入最新的账单快照，跨进程持久化和并发写入未验证。变更已留在当前工作区，尚未提交。
