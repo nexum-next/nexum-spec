@@ -17,9 +17,17 @@ fn tree_cache() -> &'static Mutex<HashMap<(String, Vec<String>), Option<String>>
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Clear cached content trees (call after running external commands that may modify files).
+fn observe_cache() -> &'static Mutex<HashMap<String, RepoState>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, RepoState>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Clear cached repo observations and content trees (call after running external commands that may modify files).
 pub fn clear_tree_cache() {
     if let Ok(mut g) = tree_cache().lock() {
+        g.clear();
+    }
+    if let Ok(mut g) = observe_cache().lock() {
         g.clear();
     }
 }
@@ -245,10 +253,21 @@ pub fn observe(path: &str) -> Result<Option<RepoState>> {
         Some(r) => r,
         None => return Ok(None),
     };
+    if let Ok(g) = observe_cache().lock() {
+        if let Some(cached) = g.get(&root) {
+            return Ok(Some(cached.clone()));
+        }
+    }
     let head = head(&root)?;
     let branch = git(&root, &["symbolic-ref", "--short", "-q", "HEAD"], true)?.map(|s| js_trim(&s).to_string()).filter(|s| !s.is_empty());
-    let dirty = fingerprint(&root)?.get("dirty").truthy();
-    Ok(Some(RepoState { remote: remote(&root)?, head, branch, dirty, root }))
+    let ex = exclude();
+    let status = git(&root, &["status", "--porcelain", "--", ".", &ex], true)?.unwrap_or_default();
+    let dirty = !js_trim(&status).is_empty();
+    let st = RepoState { remote: remote(&root)?, head, branch, dirty, root: root.clone() };
+    if let Ok(mut g) = observe_cache().lock() {
+        g.insert(root, st.clone());
+    }
+    Ok(Some(st))
 }
 
 /// Files changed since `base` (committed, staged, unstaged and untracked), task data excluded.
