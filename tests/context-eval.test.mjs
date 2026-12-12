@@ -309,3 +309,33 @@ test('native Rust nexum hook injects context once per session (deduplicated) wit
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, '');
 });
+
+test('standard Lite task (no high-risk policy match) still runs repo config checks and baseline diff-scoped probes', () => {
+  const root = tmpdir('nexum-lite-baseline-');
+  const app = makeRepo(path.join(root, 'app'), {
+    files: {
+      'src/legacy.js': 'export const legacy = () => { console.log("old debt"); return 1; };\n',
+      'src/todos.js': 'export const list = () => [];\n',
+    },
+  });
+  write(app, '.harness/config.yaml', 'version: 1\nchecks:\n  unit-tests: "node -e \'process.exit(0)\'"\n');
+  gitq(app, 'add', '-A');
+  gitq(app, 'commit', '-qm', 'baseline app with legacy debt');
+
+  // Edit low-risk file cleanly -> built-in Starter Pack routes to Lite, runs repo check + baseline no-console probe
+  write(app, '.harness/specs/2026-12-12-todos.md', '# Todos filter\n- AC-01: filter works\n');
+  write(app, 'src/todos.js', 'export const list = (done) => (done === undefined ? [] : []);\n');
+  let r = runCli(app, ['eval', '--strict', '--markdown']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /### Nexum Delivery Evidence — ✅ VERIFIED/);
+  assert.match(r.out, /\*\*SDD\*\*: `lite`/);
+  assert.match(r.out, /\*\*Assurance\*\*: `program` \(`passed`\)/);
+  assert.match(r.out, /\| `unit-tests` \| program \| ✅ passed \| ✅ current \|/);
+  assert.match(r.out, /\| `no-console` \| program \| ✅ passed \| ✅ current \|/);
+
+  // Adding console.log to the low-risk Lite edit is immediately caught by baseline no-console probe!
+  write(app, 'src/todos.js', 'export const list = () => { console.log("debug"); return []; };\n');
+  r = runCli(app, ['eval', '--strict']);
+  assert.equal(r.code, 1, 'baseline no-console probe must catch new console.log in Lite task');
+  assert.match(r.out, /no-console: failed/);
+});

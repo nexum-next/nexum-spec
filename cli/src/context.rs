@@ -122,6 +122,18 @@ pub fn execute_raw(home: &str, paths: &[String], query: Option<&str>, diff: bool
             needs_review = true;
         }
     }
+    // Always include repository-local `.harness/config.yaml` checks and baseline portable probes
+    // so standard Lite tasks get real program-backed verification too.
+    for cid in assets::repo_check_ids(home) {
+        if !eval_checks.contains(&cid) {
+            eval_checks.push(cid);
+        }
+    }
+    for pid in assets::baseline_probe_ids(&policy, &repo_id, state.remote.as_deref()) {
+        if !eval_checks.contains(&pid) {
+            eval_checks.push(pid);
+        }
+    }
 
     // Collect L0 invariants within token budget (ASCII ~4 chars/token, non-ASCII ~1.5 chars/token).
     let estimate_tokens = |s: &str| -> usize {

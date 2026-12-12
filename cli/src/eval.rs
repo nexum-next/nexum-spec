@@ -142,11 +142,19 @@ pub fn render_markdown_summary(task: &store::Task, output: &Value, findings: &[V
         _ => format!("`builtin@{}`", eng.get("version").js_string()),
     };
     let policies = output.get("policy").as_arr().cloned().unwrap_or_default();
+    let checks = output.get("verification").get("checks").as_arr().cloned().unwrap_or_default();
     let warnings: Vec<&Value> = findings.iter().filter(|f| !f.get("level").is_str("info")).collect();
     let all_met = warnings.is_empty() && policies.iter().all(|p| p.get("status").is_str("met"));
     let pol_names: Vec<String> = policies.iter().map(|p| p.get("rule").js_string()).collect();
     let headline = if pol_names.is_empty() {
-        format!("### Nexum Delivery Evidence — {}", if all_met { "✅ VERIFIED" } else { "⚠️ OPEN ITEMS" })
+        let badge = if !warnings.is_empty() {
+            "⚠️ OPEN ITEMS"
+        } else if checks.is_empty() {
+            "ℹ️ RECORDED (no checks configured)"
+        } else {
+            "✅ VERIFIED"
+        };
+        format!("### Nexum Delivery Evidence — {badge}")
     } else {
         format!(
             "### Nexum Delivery Evidence — `policy: {}` {}",
@@ -168,7 +176,6 @@ pub fn render_markdown_summary(task: &store::Task, output: &Value, findings: &[V
         ));
     }
 
-    let checks = output.get("verification").get("checks").as_arr().cloned().unwrap_or_default();
     if !checks.is_empty() {
         lines.push(String::new());
         lines.push("| Check | Source | Result | Freshness |".into());
@@ -449,6 +456,18 @@ fn execute_eval(a: &EvalArgs) -> Result<(String, Obj, bool)> {
             if !required_ids.contains(&cid) {
                 required_ids.push(cid);
             }
+        }
+    }
+    // Always run repository-local `.harness/config.yaml` checks and baseline portable probes
+    // so standard Lite tasks (with no high-risk policy match) still produce real program evidence.
+    for cid in assets::repo_check_ids(&home) {
+        if !required_ids.contains(&cid) {
+            required_ids.push(cid);
+        }
+    }
+    for pid in assets::baseline_probe_ids(&policy, &rid, remote.as_deref()) {
+        if !required_ids.contains(&pid) {
+            required_ids.push(pid);
         }
     }
 
