@@ -95,7 +95,7 @@ jobs:
           git commit -m "release $tag: prebuilt nexum binaries"
           package="nexum-spec-$tag.zip"
           git archive --format=zip --prefix="nexum-spec-$tag/" --output="dist/$package" HEAD -- \
-            .agents .claude-plugin .codex-plugin bin contracts docs skills starter-pack templates \
+            .agents .claude-plugin .codex-plugin assets bin contracts docs skills starter-pack templates \
             package.json README.md CHANGELOG.md LICENSE examples/account-callback/make-backend.sh \
             ':(exclude)docs/internal'
           (cd dist && sha256sum "$package" > "$package.sha256")
@@ -103,6 +103,8 @@ jobs:
           unzip -q "dist/$package" -d "$smoke_dir"
           (cd "$smoke_dir/nexum-spec-$tag/bin" && sha256sum -c SHA256SUMS)
           "$smoke_dir/nexum-spec-$tag/bin/nexum" version | jq -e '.ok and .result.protocol == 1'
+          # Check the actual archive, including the listing assets referenced by the manifest.
+          (cd "$smoke_dir/nexum-spec-$tag" && jq -er '.interface.logo, .interface.composerIcon' .codex-plugin/plugin.json | while read -r icon; do test -s "$icon" || exit 1; done)
           git tag -a "$tag" -m "nexum-spec $tag"
           git push origin "refs/tags/$tag"
       - name: Create the GitHub release

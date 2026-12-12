@@ -8,11 +8,14 @@
   "homepage": "https://github.com/nexum-next/nexum-spec",
   "repository": "https://github.com/nexum-next/nexum-spec",
   "license": "MIT",
+  "requires_local_executor": true,
   "skills": "./skills/",
   "interface": {
     "displayName": "Nexum Spec",
-    "shortDescription": "Turn team rules into verified changes.",
-    "longDescription": "Use grill-with-rule to turn existing conventions into reviewable team assets. Use spec to develop with those assets and record artifacts and verification in Git. Nexum Spec guides and records; enforcement belongs to Nexum Coding Harness.",
+    "shortDescription": "Check code against team rules",
+    "longDescription": "Extract team rules from code and documentation, load the relevant rules before a change, and record check results in your Git repository. Requires local execution and Git. The plugin runs checks without enforcing merge approvals.",
+    "logo": "./assets/nexum-spec.svg",
+    "composerIcon": "./assets/nexum-spec.svg",
     "developerName": "Nexum",
     "category": "Developer Tools",
     "capabilities": [
