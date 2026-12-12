@@ -52,8 +52,9 @@ The Starter Kit: a new task model built on decisions D1–D8 of the technical de
   `ci` > `program` > `manual` > `agent`, or `none`), and gives each approval its artifacts and a
   `state` (`current`, `artifacts_changed`, `superseded`). `approval.recorded` adds `candidates`
   (tree and changed files at the decision). `check` reports `approval.stale`,
-  `verification.stale` and `policy.approval_late`; Policy obligations accept only current
-  evidence. Task data from pre-release builds stays readable: its `output.yaml` is reported as
+  `verification.stale` (also when the working tree now differs from the code a check ran on,
+  e.g. an edit after `finalize`) and `policy.approval_late`; Policy obligations accept only
+  current evidence. Task data from pre-release builds stays readable: its `output.yaml` is reported as
   `output.older_format` until `finalize` with `rebuild: true`.
 
 ## 0.1.0 — internal trial
