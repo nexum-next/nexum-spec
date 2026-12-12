@@ -5,7 +5,7 @@ description: Provide enterprise Context (locked team invariants, risk-tiered SDD
 
 # Nexum Context & Eval
 
-Nexum supplies **enterprise Context** and **deterministic Eval**; your SDD (Superpowers, Lite, or native workflow) owns 100% of how you design, plan, code, test, and review. Run Core as `<plugin>/bin/nexum` (`bin\nexum.cmd` on native Windows); the plugin root is two directories above this file.
+Nexum supplies **enterprise Context** and **deterministic Eval**; your SDD (Superpowers, Lite, or native workflow) owns 100% of how you design, plan, code, test, and review. Run Core as `<plugin>/bin/nexum` (`bin\nexum.cmd` on native Windows; the plugin root is two directories above this file, and `bin/nexum` auto-fetches & SHA-256 verifies the platform binary on first run if absent). If installed standalone via `npx skills add`, fall back to `~/.nexum-spec/bin/nexum` or `nexum` on `PATH`.
 
 Do **not** read `docs/protocol.md` or `contracts/`, and do **not** alter your SDD's native format or add extra compliance tables. Use only these two commands:
 
