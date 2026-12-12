@@ -29,3 +29,15 @@
    candidates). It builds and tests the binaries and creates the tag `vX.Y.Z` on a release
    commit that adds `bin/nexum-<target>` and `bin/SHA256SUMS`. The release also includes a plugin
    ZIP and its checksum. Never move a published tag.
+
+## Ecosystem Role & Protocol Boundaries
+
+- **License & audience**: Public MIT open-source repository (`nexum-next/nexum-spec`). Keep all
+  docs, examples, skills, and tests completely self-contained and free of private internal notes.
+- **Role split**: Nexum Spec **guides and records** (Spec Coding layer: 12 versioned JSON CLI
+  subcommands in Rust `cli/` -> `bin/nexum`, `skills/`, `starter-pack/`, and Draft 2020-12 JSON
+  Schemas under `contracts/`). Enterprise enforcement, independent approval gates, and multi-tenant
+  governance live in Nexum Coding Harness.
+- **Contract source of truth**: `contracts/{common,config,event,input,output,policy}.schema.json`
+  and `contracts/cli/*.schema.json` define protocol `v1` (`$id: https://nexum.dev/schemas/nexum-spec/v1/*`).
+  Any field semantic change requires a protocol version bump per `docs/compatibility.md`.
