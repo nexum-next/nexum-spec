@@ -348,6 +348,42 @@ pub fn repo_check_command(home: &str, id: &str) -> Option<String> {
     cfg.get("checks").get(id).as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
+/// List all check ids configured in `.harness/config.yaml` `checks:`.
+pub fn repo_check_ids(home: &str) -> Vec<String> {
+    let Ok(Some(cfg)) = read_config(home) else {
+        return Vec::new();
+    };
+    let Some(obj) = cfg.get("checks").as_obj() else {
+        return Vec::new();
+    };
+    obj.iter()
+        .filter(|(_, v)| v.as_str().is_some_and(|s| !s.trim().is_empty()))
+        .map(|(k, _)| k.clone())
+        .collect()
+}
+
+/// List portable probe ids in `policy.yaml` explicitly marked as baseline checks (`covers`
+/// includes `"baseline"`) for this repository.
+pub fn baseline_probe_ids(policy: &Value, repo_id: &str, remote: Option<&str>) -> Vec<String> {
+    let Some(probes) = policy.get("probes").as_arr() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for p in probes {
+        if !check_applies(p, repo_id, remote) {
+            continue;
+        }
+        let is_baseline = p.get("covers").as_arr().is_some_and(|a| a.iter().any(|x| x.is_str("baseline")));
+        if is_baseline {
+            let id = p.get("id").js_string();
+            if !id.is_empty() && !out.contains(&id) {
+                out.push(id);
+            }
+        }
+    }
+    out
+}
+
 /// Partition `.harness/config.yaml` waivers into `(active, expired)` relative to `now_iso()`.
 pub fn partition_waivers(home: &str) -> (Vec<Value>, Vec<Value>) {
     let mut active = Vec::new();
