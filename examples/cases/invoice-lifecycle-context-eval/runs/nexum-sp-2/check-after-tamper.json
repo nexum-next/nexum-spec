@@ -1,0 +1,66 @@
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "check",
+  "ok": true,
+  "result": {
+    "home_root": "/private/var/folders/_j/yk737wg57vxgj3zk1w0d3czw0000gn/T/tmp.jNy0Vfdc2g/repo",
+    "tasks": [
+      {
+        "task_id": "01a2685c-1efb-7e17-97f3-980ae73e3a5c",
+        "format": "nexum.task/1",
+        "findings": [
+          {
+            "level": "warning",
+            "code": "verification.stale",
+            "message": "check billing-tests in repo ran on other code (the code in the working tree differs from it); verify again"
+          },
+          {
+            "level": "warning",
+            "code": "verification.stale",
+            "message": "check no-console in repo ran on other code (the code in the working tree differs from it); verify again"
+          },
+          {
+            "level": "warning",
+            "code": "verification.stale",
+            "message": "check independent-review in repo ran on other code (the code in the working tree differs from it); verify again"
+          },
+          {
+            "level": "info",
+            "code": "policy.hint",
+            "message": "policy billing matches src/billing/lifecycle.mjs in repo: Harness requires an approval in Hub before code changes; the team expects SDD superpowers; checks billing-tests, no-console must pass; an independent review is expected (Billing code moves money; approve the design before changing it.)"
+          },
+          {
+            "level": "warning",
+            "code": "policy.check_missing",
+            "message": "policy billing expects check billing-tests in repo to pass; no passing verification of the current code is recorded"
+          },
+          {
+            "level": "warning",
+            "code": "policy.check_missing",
+            "message": "policy billing expects check no-console in repo to pass; no passing verification of the current code is recorded"
+          },
+          {
+            "level": "warning",
+            "code": "policy.review_missing",
+            "message": "policy billing expects an independent review in repo; no passing review of the current code is recorded"
+          },
+          {
+            "level": "warning",
+            "code": "policy.approval_missing",
+            "message": "policy billing expects an approval; no approval of the current artifacts is recorded (Harness enforces it in Hub)"
+          }
+        ]
+      }
+    ],
+    "legacy": [],
+    "invalid": [],
+    "summary": {
+      "errors": 0,
+      "warnings": 7,
+      "tasks": 1
+    },
+    "note": "check reports only; it never blocks a merge (enforcement belongs to Nexum Coding Harness)"
+  },
+  "warnings": []
+}

@@ -65,8 +65,8 @@ fn lint_dir(dir: &str) -> Result<(bool, Vec<String>, Obj)> {
             let p = r.get("path").js_string();
             let rid = assets::rule_id_of(dir, &p);
             let invs = assets::rule_invariants(&p);
-            let chars: usize = invs.iter().map(String::len).sum();
-            if invs.len() > 6 || chars > 1200 {
+            let chars: usize = invs.iter().map(|s| s.chars().count()).sum();
+            if invs.len() > 6 || chars > 900 {
                 warnings.push(format!("rule {rid}: L0 invariants are long ({} items, {chars} chars); keep <= 5 crisp lines for low-noise Context", invs.len()));
             }
             rid

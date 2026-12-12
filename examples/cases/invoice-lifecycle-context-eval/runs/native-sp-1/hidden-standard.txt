@@ -1,0 +1,10 @@
+✔ S1 a negative line amount is rejected (0.392042ms)
+✔ S2 a non-integer line amount is rejected (0.06775ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 41.7425

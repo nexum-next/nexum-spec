@@ -1,0 +1,68 @@
+kind: nexum.task-output
+version: 1
+task_id: 01a2685a-9f9f-75a2-bba5-4edc37cfaed6
+run_id: run-01a2685a-a00e-71f5-929f-b08cec7aa683
+execution_status: finished
+runs:
+  - run_id: run-01a2685a-a00e-71f5-929f-b08cec7aa683
+    retry_of: null
+    reason: start
+    host: null
+    started_at: 2026-12-12T03:44:59.407Z
+    status: finished
+engineering:
+  source: config
+  repository: <work>/team-engineering
+  ref: v1
+  commit: cf9547de47d5970957c375a3ff5343aae8d6a545
+sdd:
+  source: third_party
+  name: superpowers
+  entry: superpowers:brainstorming
+  version: 7.0.2
+  selected_by: agent
+  reason: "eval auto-detected host superpowers"
+repositories:
+  - id: repo
+    delivery_status: uncommitted
+    pr: null
+    commit: null
+    evidence_ref: "runs/run-01a2685a-a00e-71f5-929f-b08cec7aa683.jsonl#evt-01a2685a-a25a-7688-9b5c-e91d665a36df"
+artifacts: []
+approvals: []
+verification:
+  status: passed
+  assurance: agent
+  checks:
+    - id: billing-tests
+      repo_id: repo
+      source: program
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a2685a-a00e-71f5-929f-b08cec7aa683.jsonl#evt-01a2685a-a1f8-7f38-8510-ac49bf2c81f4"
+    - id: no-console
+      repo_id: repo
+      source: program
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a2685a-a00e-71f5-929f-b08cec7aa683.jsonl#evt-01a2685a-a21d-7f36-a14f-cd81d1cf4be6"
+    - id: independent-review
+      repo_id: repo
+      source: agent
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a2685a-a00e-71f5-929f-b08cec7aa683.jsonl#evt-01a2685a-a234-7ac0-bc12-83e2178694fb"
+policy:
+  - rule: billing
+    repo_id: repo
+    trigger: planned
+    checks:
+      - id: billing-tests
+        passed: true
+      - id: no-console
+        passed: true
+    approval: false
+    sdd: true
+    review: independent
+    status: open
+    evidence_ref: "runs/run-01a2685a-a00e-71f5-929f-b08cec7aa683.jsonl#evt-01a2685a-a023-7dea-85b9-d3460e2dce9b"

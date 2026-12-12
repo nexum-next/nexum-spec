@@ -1,28 +1,28 @@
 # Nexum Spec
 
-**在已打开的工程里，为一次研发任务装配团队规约和所选的研发方法（SDD），把产物、验证证据和关键过程写回 Git。**
+**为任意 SDD（Superpowers、Lite 或模型原生研发流）提供企业级 Context（锁定版本的团队规约与不变量）与确定性 Eval（便携探针、本地命令映射、防篡改交付证据）。**
 
-Nexum Spec 是 Codex 与 Claude Code 的插件，提供两个 Skill。
+Nexum Spec 是 Codex 与 Claude Code 的插件，把研发流程控制权 100% 交给你的 SDD，消除双控制器冲突，提供两个 Skill 与单一 Rust 二进制 Core：
 
 | Skill | 用途 |
 |---|---|
-| `grill-with-rule` | 从现有工程提炼规约。核对来源、问清冲突和例外，经确认写成团队资产草稿。 |
-| `spec` | 用团队规约和选定的研发方法完成任务，记录可追溯的验证证据。也可接入团队资产。 |
+| `grill-with-rule` | 从现有工程提炼规约。核对来源、问清冲突和例外，经确认写成带 L0 `invariants:` 的团队资产草稿。 |
+| `spec` | 在任意 SDD 或原生工作流前后接入企业 Context（`nexum context`）与确定性 Eval（`nexum eval`），零侵入写出防篡改证据。 |
 
-用 `spec` 做研发任务时，插件负责：
+核心能力（协议 v1）：
 
-- **装配**：读取团队工程资产仓库（规约 `rules/`、专业 Skills、SDD、Policy），每个任务记录所用的确切 commit；
-- **两种研发方法**：默认用官方 **Lite**（半页 spec、测试先行、不设审批关卡）；资金、鉴权、数据迁移、对外接口等高风险改动用 **Superpowers**（从宿主的官方插件市场安装，Nexum 不打包、不改写它，只负责路由和记录）。团队也可以在资产仓库里写自己的 SDD。无论用哪种方法，spec 都要逐条写出适用的团队规则，评审对照规则原文；
-- **记录事实**：产物、用户的确认、验证结果（命令、CI、人工、Agent 自述分开标记）、各仓交付状态，都以事件写入 `.harness/tasks/<任务>/runs/*.jsonl`，随 PR 提交；
-- **多仓**：前后端等多个仓库的一次任务，只在你确认的主仓记录，各仓各自交付，主仓归集，晚合入的仓库可以补录；
-- **只引导、不阻断**：Policy 给出提示，`check` 只出报告。需要审批门禁、受保护 CI 和合入控制时，在同一批仓库上启用 Nexum Coding Harness，任务数据原样可用。
+- **Context Engine（`nexum context`）**：无状态只读。按 `when.paths` 与 `when.keywords` 命中 `policy.yaml`，在预算内注入 L0 硬不变量、L1 规则/Skill 路径与 Eval 考卷清单，绝不注入流程控制指令；
+- **Eval & Summary Engine（`nexum eval` / `nexum summary --markdown`）**：原生执行跨平台便携探针（`probes:`：`regex_forbid` / `regex_require`）与本仓映射检查（`.harness/config.yaml` `checks:`），将证据绑定到可忽略纯文档（`tree_ignore`）的代码树哈希，Fail-closed 校验过期/未绑定证据与独立评审闭环，支持带审批人与到期日的 `waivers`，一键输出 PR Markdown 证据卡片；
+- **资产治理工具链（`nexum assets lint` / `nexum policy explain`）**：校验工程资产仓的 `policy.yaml`、探针正则、规则/Skill 引用与 L0 长度预算，预览路径/关键词命中的策略与检查；
+- **即插即用模板**：提供 [GitHub Actions PR 证据卡片模板](templates/github-actions/nexum-eval.yml) 与 [Claude Code Hook 模板](templates/hooks/claude-code-hooks.json)；
+- **只引导、不阻断**：`check` 永不阻断（D3）；需要强制审批门禁、受保护 CI 与多租户治理时，在同一批仓库上启用 Nexum Coding Harness，`.harness/tasks/<id>/` 任务数据原样可读。
 
-> English summary: Nexum Spec is a Codex / Claude Code plugin. For each task it assembles the
-> team's engineering assets (rules, skills, SDDs, policy) at a recorded commit, lets the agent
-> follow the chosen SDD (Lite by default, team or third-party SDDs welcome), and records
-> artifacts, verification evidence and per-repository delivery as append-only events under
-> `.harness/` in Git. It guides and records; enforcement belongs to Nexum Coding Harness. One
-> Rust binary, no Node.js or other runtime required.
+> English summary: Nexum Spec is a Codex / Claude Code plugin providing **Enterprise Context**
+> (`nexum context`) and **Deterministic Eval** (`nexum eval`, `nexum summary --markdown`) while
+> leaving 100% of workflow control to your SDD (Superpowers, Lite, or native workflow). It pins
+> team engineering assets at a Git commit, runs portable probes and repo-mapped checks, binds
+> append-only evidence under `.harness/` to a scoped Git content tree, and ships as one Rust
+> binary with no runtime required.
 
 ## 快速开始
 
@@ -76,7 +76,9 @@ Agent 会识别仓库、选用 SDD（默认 Lite）、写一页 spec、实现、
 - [快速开始](docs/quick-start.md)
 - [团队工程资产与 SDD](docs/engineering-assets.md) · [Policy（policy.yaml 草案）](docs/policy.md)
 - [配置参考](docs/configuration.md)
-- [Core 协议](docs/protocol.md) 与 [JSON Schemas](contracts/)；Agent 只用 `nexum task start | decide | verify | done` 五个动词命令（见协议文档的 Agent verbs 一节）
+- [Core 协议](docs/protocol.md) 与 [JSON Schemas](contracts/)；Agent 只需 `nexum context` 与 `nexum eval` 两个命令（同时兼容 `nexum summary` / `nexum assets lint` / `nexum policy explain`、`nexum task` 动词与 12 条 JSON 协议命令）
+- [真实对照评测案例](examples/cases/)（含 [第 4 轮 Context + Eval 3×3 评测](examples/cases/invoice-lifecycle-context-eval/)）
+- [GitHub Actions PR 卡片模板](templates/github-actions/nexum-eval.yml) · [Claude Code Hook 模板](templates/hooks/claude-code-hooks.json)
 - [与 Nexum Coding Harness 的关系](docs/harness-mapping.md)
 - [版本与兼容策略](docs/compatibility.md) · [隐私说明](docs/privacy.md)
 - [常见问题与排障](docs/troubleshooting.md)

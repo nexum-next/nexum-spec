@@ -119,9 +119,20 @@ pub fn execute_raw(home: &str, paths: &[String], query: Option<&str>, diff: bool
         }
     }
 
-    // Collect L0 invariants within token budget (~4 chars/token).
-    let max_chars = budget_tokens.saturating_mul(4);
-    let mut used_chars = 0usize;
+    // Collect L0 invariants within token budget (ASCII ~4 chars/token, non-ASCII ~1.5 chars/token).
+    let estimate_tokens = |s: &str| -> usize {
+        let mut ascii = 0usize;
+        let mut non_ascii = 0usize;
+        for ch in s.chars() {
+            if ch.is_ascii() {
+                ascii += 1;
+            } else {
+                non_ascii += 1;
+            }
+        }
+        (ascii + 3) / 4 + (non_ascii * 2 + 2) / 3 + 2
+    };
+    let mut used_tokens = 0usize;
     let mut truncated = false;
     let mut inv_groups: Vec<(String, String, Vec<String>)> = Vec::new();
     let mut ref_rules: Vec<String> = Vec::new();
@@ -143,11 +154,12 @@ pub fn execute_raw(home: &str, paths: &[String], query: Option<&str>, diff: bool
         let invs = assets::rule_invariants(&abs);
         let mut kept = Vec::new();
         for item in invs {
-            if used_chars + item.len() + 6 > max_chars {
+            let cost = estimate_tokens(&item);
+            if used_tokens + cost > budget_tokens {
                 truncated = true;
                 break;
             }
-            used_chars += item.len() + 6;
+            used_tokens += cost;
             kept.push(item);
         }
         if !kept.is_empty() {
