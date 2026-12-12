@@ -1,0 +1,21 @@
+✔ AC-01 creates a draft invoice with an integer-cent total and no payments (0.842458ms)
+✔ AC-01 snapshots the input lines used to calculate the total (0.079042ms)
+✔ AC-01 rejects line quantities and prices outside the non-negative safe integers (0.86725ms)
+✔ AC-01 rejects an invoice total outside the safe integers (0.076875ms)
+✔ AC-02 issues a draft invoice (0.099584ms)
+✔ AC-03 records the exact total and marks the invoice paid (0.087375ms)
+✔ AC-03 completes the lifecycle of a zero-cent invoice with a zero-cent payment (0.057291ms)
+✔ AC-03 rejects underpayments, overpayments, and invalid amounts (0.074042ms)
+✔ AC-04 acknowledges a repeated payment on a restored invoice without adding a record (0.074042ms)
+✔ AC-04 rejects a repeated payment ID with a different amount (0.117208ms)
+✔ AC-05 voids an issued invoice (0.101667ms)
+✔ AC-06 rejects every unsupported transition (0.253458ms)
+✔ creates and lists todos (0.342458ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 46.606459

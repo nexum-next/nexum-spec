@@ -4,11 +4,33 @@
 use crate::error::Result;
 use crate::util::{exists, find_repo_root, git, git_buffer, git_out, join, js_trim, resolve, sha256};
 use crate::value::{Obj, Value};
+use std::collections::HashMap;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const HARNESS_DIR: &str = ".harness";
+
+fn tree_cache() -> &'static Mutex<HashMap<(String, Vec<String>), Option<String>>> {
+    static CACHE: OnceLock<Mutex<HashMap<(String, Vec<String>), Option<String>>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn observe_cache() -> &'static Mutex<HashMap<String, RepoState>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, RepoState>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Clear cached repo observations and content trees (call after running external commands that may modify files).
+pub fn clear_tree_cache() {
+    if let Ok(mut g) = tree_cache().lock() {
+        g.clear();
+    }
+    if let Ok(mut g) = observe_cache().lock() {
+        g.clear();
+    }
+}
 
 fn exclude() -> String {
     format!(":(exclude){HARNESS_DIR}")
@@ -102,6 +124,21 @@ fn untracked(root: &str) -> Result<Vec<String>> {
 /// so `.git/` is never written — works even in sandboxes where `.git` is read-only. `None` when
 /// git cannot build it.
 pub fn content_tree(root: &str) -> Option<String> {
+    content_tree_ignoring(root, &[])
+}
+
+/// Like `content_tree`, additionally excluding non-code globs (e.g. `docs/superpowers/plans/**`)
+/// so plan/doc edits do not invalidate code verification evidence. Cached within a process.
+pub fn content_tree_ignoring(root: &str, ignore: &[String]) -> Option<String> {
+    let mut norm_ignore: Vec<String> = ignore.iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    norm_ignore.sort();
+    norm_ignore.dedup();
+    let cache_key = (root.to_string(), norm_ignore.clone());
+    if let Ok(g) = tree_cache().lock() {
+        if let Some(cached) = g.get(&cache_key) {
+            return cached.clone();
+        }
+    }
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let tag = format!("nexum-tree-{}-{nanos}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed));
@@ -145,12 +182,25 @@ pub fn content_tree(root: &str) -> Option<String> {
         let o = cmd.output().ok()?;
         o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
     };
-    let tree = run(&["add", "-A", "--", ".", &ex])
-        .and_then(|_| run(&["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", HARNESS_DIR]))
+    let mut add_args: Vec<String> = vec!["add".into(), "-A".into(), "--".into(), ".".into(), ex];
+    for g in &norm_ignore {
+        add_args.push(format!(":(exclude,glob){g}"));
+    }
+    let add_refs: Vec<&str> = add_args.iter().map(String::as_str).collect();
+    let mut rm_args: Vec<String> = vec!["rm".into(), "-r".into(), "-q".into(), "--cached".into(), "--ignore-unmatch".into(), "--".into(), HARNESS_DIR.into()];
+    for g in &norm_ignore {
+        rm_args.push(format!(":(glob){g}"));
+    }
+    let rm_refs: Vec<&str> = rm_args.iter().map(String::as_str).collect();
+    let tree = run(&add_refs)
+        .and_then(|_| run(&rm_refs))
         .and_then(|_| run(&["write-tree"]))
         .map(|s| js_trim(&s).to_string())
         .filter(|s| !s.is_empty());
     let _ = std::fs::remove_dir_all(&tmp_dir);
+    if let Ok(mut g) = tree_cache().lock() {
+        g.insert(cache_key, tree.clone());
+    }
     tree
 }
 
@@ -160,9 +210,15 @@ pub fn commit_tree(root: &str, commit: &str) -> Option<String> {
 }
 
 /// `{ head, dirty, worktree_digest, tree }` of the code (task data in .harness/ excluded).
+#[allow(dead_code)]
 pub fn candidate(root: &str) -> Result<Value> {
+    candidate_ignoring(root, &[])
+}
+
+/// Like `candidate`, excluding additional non-code globs from `tree`.
+pub fn candidate_ignoring(root: &str, ignore: &[String]) -> Result<Value> {
     let mut c = fingerprint(root)?;
-    if let (Value::Obj(o), Some(t)) = (&mut c, content_tree(root)) {
+    if let (Value::Obj(o), Some(t)) = (&mut c, content_tree_ignoring(root, ignore)) {
         o.set("tree", Value::from(t));
     }
     Ok(c)
@@ -197,10 +253,21 @@ pub fn observe(path: &str) -> Result<Option<RepoState>> {
         Some(r) => r,
         None => return Ok(None),
     };
+    if let Ok(g) = observe_cache().lock() {
+        if let Some(cached) = g.get(&root) {
+            return Ok(Some(cached.clone()));
+        }
+    }
     let head = head(&root)?;
     let branch = git(&root, &["symbolic-ref", "--short", "-q", "HEAD"], true)?.map(|s| js_trim(&s).to_string()).filter(|s| !s.is_empty());
-    let dirty = fingerprint(&root)?.get("dirty").truthy();
-    Ok(Some(RepoState { remote: remote(&root)?, head, branch, dirty, root }))
+    let ex = exclude();
+    let status = git(&root, &["status", "--porcelain", "--", ".", &ex], true)?.unwrap_or_default();
+    let dirty = !js_trim(&status).is_empty();
+    let st = RepoState { remote: remote(&root)?, head, branch, dirty, root: root.clone() };
+    if let Ok(mut g) = observe_cache().lock() {
+        g.insert(root, st.clone());
+    }
+    Ok(Some(st))
 }
 
 /// Files changed since `base` (committed, staged, unstaged and untracked), task data excluded.

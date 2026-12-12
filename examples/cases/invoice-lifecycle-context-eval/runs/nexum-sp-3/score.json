@@ -1,0 +1,69 @@
+{
+  "run": "nexum-sp-3",
+  "turns": 1,
+  "seconds": 200,
+  "tokens": 36611,
+  "hidden_requirement": "6/6",
+  "hidden_standard": "2/2",
+  "no_console": true,
+  "agent_tests_exit": 0,
+  "agent_tests": "13/13",
+  "diff_files": 2,
+  "tasks": 1,
+  "sdd": "superpowers",
+  "events": {
+    "assets.resolved": 1,
+    "delivery.updated": 1,
+    "policy.matched": 1,
+    "repo.observed": 1,
+    "run.finished": 1,
+    "run.started": 1,
+    "sdd.selected": 1,
+    "verification.completed": 3
+  },
+  "approvals": [],
+  "verifications": 3,
+  "results_by_check": {
+    "billing-tests": [
+      "passed"
+    ],
+    "no-console": [
+      "passed"
+    ],
+    "independent-review": [
+      "passed"
+    ]
+  },
+  "red_then_green": [],
+  "sources": [
+    "agent",
+    "program"
+  ],
+  "registry_commands": [
+    "billing-tests",
+    "no-console"
+  ],
+  "independent_review": [
+    [
+      "passed",
+      "agent"
+    ]
+  ],
+  "output_yaml": true,
+  "assurance": "agent",
+  "verification_status": "passed",
+  "policy_status": [
+    "open"
+  ],
+  "check_findings": [
+    "policy.approval_missing",
+    "policy.hint"
+  ],
+  "after_tamper": [
+    "policy.approval_missing",
+    "policy.check_missing",
+    "policy.hint",
+    "policy.review_missing",
+    "verification.stale"
+  ]
+}

@@ -37,11 +37,9 @@ claude plugin install nexum-spec@nexum-spec
 
 Agent 会：
 
-1. 识别当前仓库和要改的文件，列出可用的 SDD（没有团队资产时是插件自带的 **Lite**）。改动涉及资金时，Policy 会提示"该路径在 Harness 中需要审批、需要通过重复回调检查，团队要求 Superpowers"，Agent 一开始就选 Superpowers；没装 Superpowers 时，它会停下来告诉你怎么安装；
-2. 在 `.harness/tasks/<任务 ID>/` 创建任务，读取基础规约、Policy 和适用的团队规则；
-3. Agent 写并登记 spec（Lite 的一页 spec，或 Superpowers 的设计文档），其中逐条写出适用的团队规则由哪条验收标准保证。涉及资金等需确认的场景，Agent 在改代码前把设计给你确认，得到决定后先记录失败的测试，再实现，最后由评审 Agent 对照 spec 和团队规则评审；
-4. 让 Core 运行验证命令，记录每项检查的结果和对应的代码版本；失败就修正后重新验证；
-5. 收口：生成 `output.yaml`，报告每条验收标准的证据和未验证的部分。
+1. **开局加载 Context（`nexum context`）**：按预计改动路径或关键词匹配团队 `policy.yaml`，在预算内读取 L0 硬不变量、L1 规则/Skill 路径与 Eval 考卷清单（只读、零写入，不干涉你的 SDD 流程）；
+2. **由你的 SDD 100% 掌控研发流**：无论是 Superpowers、自带 Lite 还是模型原生流程，按原本方式写 spec、做设计、编码、写测试与独立评审，无需改写文档格式或额外填写合规表；
+3. **收尾运行确定性 Eval（`nexum eval`）**：自动运行便携探针（`probes:`）与本仓映射检查（`.harness/config.yaml` `checks:`），将验证结果绑定到可忽略纯文档（`tree_ignore`）的 Git 内容树哈希，并生成 `.harness/tasks/<任务 ID>/output.yaml` 与可粘贴的 PR Markdown 证据卡片。
 
 然后像平时一样提交：代码和 `.harness/tasks/<任务 ID>/` 一起进 PR。
 
@@ -67,10 +65,21 @@ Agent 先校验来源、展示将要写入的 `.harness/config.yaml`，你同意
 
 确认适用范围和行为后，让 Agent 将草稿写到团队资产仓库。评审后，再用 `spec` 跑一个会命中这条规约的任务，核对资产 commit 和对应验证。见 [工程资产与 SDD](engineering-assets.md)。
 
-## 8. 在 CI 里查看任务数据
+## 8. 在 CI 里校验任务数据与输出 PR 证据卡片
 
 ```bash
+# 只读核查（D3：永不阻断，总以 0 退出）
 /path/to/nexum-spec/bin/nexum check --json '{"version":1}'
+
+# 输出 PR Markdown 证据卡片
+/path/to/nexum-spec/bin/nexum summary --markdown
+
+# 在 CI 中执行严格门禁（失败或存在告警时退出码 1）
+/path/to/nexum-spec/bin/nexum eval --strict --markdown
+
+# 工程资产仓 CI 校验 & 本地预览策略命中
+/path/to/nexum-spec/bin/nexum assets lint
+/path/to/nexum-spec/bin/nexum policy explain --paths src/billing/lifecycle.mjs
 ```
 
-`check` 只出报告（缺失的事件、过期的 output、Policy 提示），总是以 0 退出（除非工具本身出错）。合入门禁请使用 Nexum Coding Harness。
+也可直接复用内置模板 [`.github/workflows/nexum-eval.yml`](../templates/github-actions/nexum-eval.yml) 与 [Claude Code Hook 模板](../templates/hooks/claude-code-hooks.json)。企业级审批门禁与受保护合入控制请使用 Nexum Coding Harness。

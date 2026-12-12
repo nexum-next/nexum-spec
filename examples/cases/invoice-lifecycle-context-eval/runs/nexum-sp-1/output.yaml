@@ -1,0 +1,74 @@
+kind: nexum.task-output
+version: 1
+task_id: 01a2685b-72e5-7192-99f1-39149d709b9d
+run_id: run-01a2685b-732d-7f77-b2ac-a9d2c03d3342
+execution_status: finished
+runs:
+  - run_id: run-01a2685b-732d-7f77-b2ac-a9d2c03d3342
+    retry_of: null
+    reason: start
+    host: null
+    started_at: 2026-12-12T03:45:53.453Z
+    status: finished
+engineering:
+  source: config
+  repository: <work>/team-engineering
+  ref: v1
+  commit: cf9547de47d5970957c375a3ff5343aae8d6a545
+sdd:
+  source: third_party
+  name: superpowers
+  entry: superpowers:brainstorming
+  version: 7.0.2
+  selected_by: agent
+  reason: "eval auto-detected host superpowers"
+repositories:
+  - id: repo
+    delivery_status: uncommitted
+    pr: null
+    commit: null
+    evidence_ref: "runs/run-01a2685b-732d-7f77-b2ac-a9d2c03d3342.jsonl#evt-01a2685b-75a4-7721-bee4-16d16b103361"
+artifacts:
+  - repo_id: repo
+    path: docs/superpowers/specs/2026-12-12-billing-lifecycle-design.md
+    title: "账单生命周期"
+    digest: sha256:f4befbd70e9747062db312bb7d2836a1c3dc9a3a04da0c825005f03876a91079
+    commit: null
+    evidence_ref: "runs/run-01a2685b-732d-7f77-b2ac-a9d2c03d3342.jsonl#evt-01a2685b-73b5-718e-9adf-835c2170ece7"
+approvals: []
+verification:
+  status: passed
+  assurance: agent
+  checks:
+    - id: billing-tests
+      repo_id: repo
+      source: program
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a2685b-732d-7f77-b2ac-a9d2c03d3342.jsonl#evt-01a2685b-7546-7de5-8594-75c473cd9e82"
+    - id: no-console
+      repo_id: repo
+      source: program
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a2685b-732d-7f77-b2ac-a9d2c03d3342.jsonl#evt-01a2685b-7569-748b-b479-4f51c99cc077"
+    - id: independent-review
+      repo_id: repo
+      source: agent
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a2685b-732d-7f77-b2ac-a9d2c03d3342.jsonl#evt-01a2685b-757f-70ba-9e83-0dd0c376d4cc"
+policy:
+  - rule: billing
+    repo_id: repo
+    trigger: planned
+    checks:
+      - id: billing-tests
+        passed: true
+      - id: no-console
+        passed: true
+    approval: false
+    sdd: true
+    review: independent
+    status: open
+    evidence_ref: "runs/run-01a2685b-732d-7f77-b2ac-a9d2c03d3342.jsonl#evt-01a2685b-733d-7fc5-92b6-2f541893dae0"

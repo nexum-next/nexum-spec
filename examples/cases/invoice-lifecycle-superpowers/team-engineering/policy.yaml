@@ -4,17 +4,25 @@ checks:
   - id: billing-tests
     command: npm test
     covers: [billing]
+probes:
   - id: no-console
-    command: "! grep -rn 'console.log' src"
+    description: Forbid console.log in src
+    type: regex_forbid
+    pattern: "console\\.log\\("
+    paths: ["src/**"]
     covers: [billing]
 rules:
   - id: billing
     description: Billing moves money
     when:
       paths: ["src/billing/**"]
+      keywords: ["billing", "invoice", "payment", "账单", "付款"]
     require:
       approval: before_code
       sdd: [superpowers]
       checks: [billing-tests, no-console]
+      rules: [billing/money, no-secrets, testing/ac-naming]
+      skills: [billing-change]
+      tree_ignore: ["docs/superpowers/plans/**"]
       review: independent
     reason: Billing code moves money; approve the design before changing it.

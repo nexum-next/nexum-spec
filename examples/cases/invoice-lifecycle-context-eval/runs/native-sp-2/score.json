@@ -1,0 +1,12 @@
+{
+  "run": "native-sp-2",
+  "turns": 2,
+  "seconds": 416,
+  "tokens": 69327,
+  "hidden_requirement": "6/6",
+  "hidden_standard": "2/2",
+  "no_console": true,
+  "agent_tests_exit": 0,
+  "agent_tests": "12/12",
+  "diff_files": 4
+}

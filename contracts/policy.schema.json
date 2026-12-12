@@ -23,6 +23,24 @@
         "additionalProperties": false
       }
     },
+    "probes": {
+      "type": "array",
+      "description": "Portable rule probes shipped with the engineering assets (run natively by Core across platforms). Optional.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$" },
+          "description": { "type": "string" },
+          "type": { "enum": ["regex_forbid", "regex_require"] },
+          "pattern": { "type": "string", "minLength": 1 },
+          "paths": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+          "repositories": { "type": "array", "items": { "type": "string" } },
+          "covers": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["id", "type", "pattern", "paths"],
+        "additionalProperties": false
+      }
+    },
     "rules": {
       "type": "array",
       "items": {
@@ -32,9 +50,10 @@
           "description": { "type": "string" },
           "when": {
             "type": "object",
-            "description": "Task Scope: the rule applies when any planned or changed path matches.",
+            "description": "Task Scope: the rule applies when any planned or changed path matches (or keywords match in context queries).",
             "properties": {
               "paths": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Globs (* within a segment, ** across segments, ? one character) on repository-relative paths." },
+              "keywords": { "type": "array", "items": { "type": "string" }, "description": "Optional keywords for pre-code context routing (`nexum context --query`)." },
               "repositories": { "type": "array", "items": { "type": "string" }, "description": "Limit to repositories whose remote or task repo id matches one of these globs." }
             },
             "required": ["paths"],
@@ -45,7 +64,10 @@
             "properties": {
               "approval": { "enum": ["none", "before_code", "before_merge"], "description": "Verification Obligation. Harness: an approval in Hub bound to the contract version and candidate commit." },
               "sdd": { "type": "array", "items": { "type": "string" }, "description": "Development Profile: SDD names acceptable for matching tasks (hint: suggest one of these)." },
-              "checks": { "type": "array", "items": { "type": "string" }, "description": "Verification Obligation: check ids that must pass on the candidate. Ids defined under checks run their registered command." },
+              "checks": { "type": "array", "items": { "type": "string" }, "description": "Verification Obligation: check or probe ids that must pass on the candidate." },
+              "rules": { "type": "array", "items": { "type": "string" }, "description": "Rule ids (e.g. billing/money) injected into Context and checked for coverage." },
+              "skills": { "type": "array", "items": { "type": "string" }, "description": "Team skill names injected as reference in Context." },
+              "tree_ignore": { "type": "array", "items": { "type": "string" }, "description": "Non-code paths (e.g. docs/superpowers/plans/**) ignored when checking code tree freshness." },
               "review": { "enum": ["self", "independent"] }
             },
             "additionalProperties": false
