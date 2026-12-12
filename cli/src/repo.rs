@@ -98,29 +98,51 @@ fn untracked(root: &str) -> Result<Vec<String>> {
 /// Git tree id of the working tree content (tracked and untracked, honouring .gitignore), task
 /// data in .harness/ excluded. Unlike `worktree_digest` it does not change when the same content
 /// is committed, so it tells whether evidence still describes the current code. Built in a
-/// temporary index; the repository's own index is never touched. `None` when git cannot build it.
+/// temporary index and temporary object directory (with the real `.git/objects` as an alternate),
+/// so `.git/` is never written — works even in sandboxes where `.git` is read-only. `None` when
+/// git cannot build it.
 pub fn content_tree(root: &str) -> Option<String> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let tmp = std::env::temp_dir().join(format!("nexum-index-{}-{nanos}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed)));
+    let tag = format!("nexum-tree-{}-{nanos}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed));
+    let tmp_dir = std::env::temp_dir().join(&tag);
+    let tmp_index = tmp_dir.join("index");
+    let tmp_objects = tmp_dir.join("objects");
+    if std::fs::create_dir_all(&tmp_objects).is_err() {
+        return None;
+    }
     // Start from the real index so unchanged files are not re-hashed.
     if let Some(real) = git(root, &["rev-parse", "--git-path", "index"], true).ok().flatten() {
         let real = js_trim(&real).to_string();
         let real = if std::path::Path::new(&real).is_absolute() { real } else { join(&[root, &real]) };
         if exists(&real) {
-            let _ = std::fs::copy(&real, &tmp);
+            let _ = std::fs::copy(&real, &tmp_index);
         }
     }
+    let real_objects = git(root, &["rev-parse", "--git-path", "objects"], true)
+        .ok()
+        .flatten()
+        .map(|s| js_trim(&s).to_string())
+        .filter(|s| !s.is_empty())
+        .map(|p| if std::path::Path::new(&p).is_absolute() { p } else { join(&[root, &p]) });
     let ex = exclude();
     let run = |args: &[&str]| -> Option<String> {
-        let o = Command::new("git")
-            .args(["-c", "advice.addEmbeddedRepo=false"])
+        let mut cmd = Command::new("git");
+        cmd.args(["-c", "advice.addEmbeddedRepo=false"])
             .args(args)
             .current_dir(root)
-            .env("GIT_INDEX_FILE", &tmp)
-            .stdin(Stdio::null())
-            .output()
-            .ok()?;
+            .env("GIT_INDEX_FILE", &tmp_index)
+            .env("GIT_OBJECT_DIRECTORY", &tmp_objects)
+            .stdin(Stdio::null());
+        if let Some(alt) = &real_objects {
+            let sep = if cfg!(windows) { ";" } else { ":" };
+            let combined = match std::env::var("GIT_ALTERNATE_OBJECT_DIRECTORIES") {
+                Ok(prev) if !prev.is_empty() => format!("{alt}{sep}{prev}"),
+                _ => alt.clone(),
+            };
+            cmd.env("GIT_ALTERNATE_OBJECT_DIRECTORIES", combined);
+        }
+        let o = cmd.output().ok()?;
         o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
     };
     let tree = run(&["add", "-A", "--", ".", &ex])
@@ -128,8 +150,7 @@ pub fn content_tree(root: &str) -> Option<String> {
         .and_then(|_| run(&["write-tree"]))
         .map(|s| js_trim(&s).to_string())
         .filter(|s| !s.is_empty());
-    let _ = std::fs::remove_file(&tmp);
-    let _ = std::fs::remove_file(tmp.with_extension("lock"));
+    let _ = std::fs::remove_dir_all(&tmp_dir);
     tree
 }
 

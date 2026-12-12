@@ -5,19 +5,22 @@ description: Run or resume a development task with Nexum Spec, or connect a repo
 
 # Spec
 
-Nexum Spec records a task's decisions and evidence for the team; the selected SDD (Lite or Superpowers) decides how you work. Use it for spec-driven changes or when the user asks for a task. Run Core as `<plugin>/bin/nexum` (`bin\nexum.cmd` on native Windows); the plugin root is two directories above this file. These commands are all you need, and their output says what to read and do next.
+Nexum Spec records a task's decisions and evidence for the team; the selected SDD (Lite or Superpowers) decides how you work. Run Core as `<plugin>/bin/nexum` (`bin\nexum.cmd` on native Windows); the plugin root is two directories above this file.
 
-1. **Start:** `nexum task start "<title>" --paths <files you expect to change>`. It picks the SDD from the team Policy (else Lite) and lists the Policy hints, the team rules and the required checks. Show the hints to the user. If it says the Policy expects Superpowers: pass `--sdd superpowers` when your host has the skill `superpowers:brainstorming`; otherwise tell the user how to install it and wait; if they decline, `--sdd lite --by user --reason "<why>"`.
-2. **Follow the SDD.** Read what start listed. The spec (Lite's `spec.md` in the task's artifacts directory, or Superpowers' design doc) has a **Team rules** section: each rule that applies, with the AC that proves it or why it does not apply. Reviewers get the rule files, not only the spec.
-3. **Decide:** when the user decides on the spec or design, `nexum task decide approved|changes_requested|rejected --by <their name>`. Artifacts are registered for you. If you later change what they approved, tell them and ask again.
-4. **Verify:** `nexum task verify` runs the checks the team registered; add `--expect fail` for the failing run before a change. Another command: `--id <check> --cmd "<command>"`. A review or self-check: `--id <check> --agent-result passed|failed --note "<who, what>"` (a reviewer subagent's verdict is `--id independent-review`). A person's check: `--manual-result passed|failed --by <name>`.
-5. **Done:** `nexum task done` reruns required checks the code changed under, records the delivery state and writes `output.yaml`. In your summary lead with what the tests cover, what is not verified and the risks.
+For single-repo tasks, use **only** the four verbs below (`start`, `decide`, `verify`, `done`). Do **not** read `docs/protocol.md` or `contracts/`, do **not** call `register` or `check` by hand, and do **not** call `resume` when continuing the same session.
 
-In a new session, `nexum task resume --task <id>`. Multi-repository tasks, setup and conversion use the JSON protocol (`docs/protocol.md`).
+1. **Start:** `nexum task start "<title>" --paths <files you expect to change>`. It picks Lite or installed Superpowers from the team Policy and lists the Policy hints, rules, team skills and required checks. Show the hints to the user. If it exits 3 (Superpowers not found in the host), tell the user how to install it and wait; if they decline, run `--sdd lite --by user --reason "<why>"`.
+2. **Follow the SDD.** Read the rules and team skills `start` listed. The spec (Lite's `spec.md` in the task's artifacts directory, or Superpowers' design doc) needs a **Team rules** section mapping each applicable rule to the AC that proves it or why it does not apply. Reviewers get the rule files, not only the spec. Ask the user to confirm the design directly — `decide` registers it for you.
+3. **Decide:** after the user decides on the spec or design, `nexum task decide approved|changes_requested|rejected --by <name>`. Artifacts are registered automatically. If you later change what they approved, ask again.
+4. **Verify:** run local tests and lint directly during TDD iterations. Call Core only for evidence milestones:
+   - First failing test before code: `nexum task verify --expect fail --id <test-check>`
+   - Independent review verdict: `nexum task verify --id independent-review --agent-result passed|failed --note "<who, what>"`
+   - Any extra ad-hoc check: `--id <check> --cmd "<command>"` or `--manual-result passed|failed --by <name>`.
+5. **Done:** `nexum task done` registers final artifacts, reruns every required registered check on the current code, records the delivery state and writes `output.yaml`. Lead your summary with what the tests cover, what is not verified and the risks.
 
 ## With Superpowers
 
-Keep its flow and files. Run `start` before brainstorming, in the checkout where the code will change (if the user wants an isolated worktree, create it first). `decide` when the user approves the design doc; `verify` for the failing and passing runs and the final checks; `done` after verification-before-completion. Its finishing step (merge, PR) stays with the user.
+Keep its flow and files. Run `start` before brainstorming in the checkout where code will change; `decide` after design approval; `verify --expect fail --id <test-check>` once for the failing test before code; `verify --id independent-review` after review; `done` after verification-before-completion. Committing and PRs stay with the user.
 
 ## Ground rules
 
@@ -26,6 +29,6 @@ Keep its flow and files. Run `start` before brainstorming, in the checkout where
 - A recorded decision is a record, not a sign-off.
 - Never write files in `.harness/tasks/` by hand.
 
-## Set up or convert
+## Other operations
 
-On an explicit request: `setup` previews the team Git source and changes (apply with `write: true` after the user confirms); without one, tasks use the bundled Starter Pack. `convert` migrates internal 0.1.0 tasks the same way. `check` reports on task data.
+Only in a brand-new session or machine: `nexum task resume --task <id>`. Multi-repository tasks, explicit `setup` and 0.1.0 `convert` use the JSON protocol (`docs/protocol.md`).

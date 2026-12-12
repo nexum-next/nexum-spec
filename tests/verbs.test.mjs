@@ -58,9 +58,10 @@ test('a whole task in four verbs: the Policy picks the SDD, artifacts and requir
   assert.equal(approval.by, 'alice');
   assert.equal(approval.artifacts.length, 1);
 
-  // verify without arguments runs the registered required check; the failing run is expected
+  // verify without arguments runs the registered required check; the failing run is expected and still shows why it failed
   r = task(backend, ['verify', '--expect', 'fail']);
   assert.match(r.out, /duplicate-callback: failed \(`sh test\/duplicate\.sh`\), as expected/);
+  assert.match(r.out, /duplicate-callback failed|duplicate/i);
   assert.match(r.out, /payment-review have no registered command/);
   write(backend, 'src/payments/callback.js', FIXED_CALLBACK);
   r = task(backend, ['verify']);
@@ -87,20 +88,23 @@ test('a whole task in four verbs: the Policy picks the SDD, artifacts and requir
   assert.match(r.out, /no open Nexum task/);
 });
 
-test('a Policy that names Superpowers: start stops until the agent confirms the host has it; the version comes from the host', () => {
+test('a Policy that names Superpowers: stops when absent, auto-selects with version when installed in host', () => {
   const backend = setup(POLICY.replace('sdd: [careful]', 'sdd: [superpowers]'));
+  const emptyCodexHome = tmpdir();
+  const emptyEnv = { CODEX_HOME: emptyCodexHome, CLAUDECODE: null };
+  let r = task(backend, ['start', 'callback', '--paths', 'src/payments/callback.js'], emptyEnv);
+  assert.equal(r.code, 3, r.out);
+  assert.match(r.out, /expects superpowers.*not found in the host plugin cache.*plugin install superpowers/s);
+  assert.ok(!fs.existsSync(path.join(backend, '.harness', 'tasks')), 'nothing created when absent');
+
   const codexHome = tmpdir();
   fs.mkdirSync(path.join(codexHome, 'plugins/cache/market/superpowers/7.0.2/.codex-plugin'), { recursive: true });
   fs.writeFileSync(path.join(codexHome, 'plugins/cache/market/superpowers/7.0.2/.codex-plugin/plugin.json'), '{"name":"superpowers","version":"7.0.2"}');
   const env = { CODEX_HOME: codexHome, CLAUDECODE: null };
-  let r = task(backend, ['start', 'callback', '--paths', 'src/payments/callback.js'], env);
-  assert.equal(r.code, 3, r.out);
-  assert.match(r.out, /expects superpowers.*--sdd superpowers.*plugin install superpowers/s);
-  assert.ok(!fs.existsSync(path.join(backend, '.harness', 'tasks')), 'nothing created');
-
-  r = task(backend, ['start', 'callback', '--paths', 'src/payments/callback.js', '--sdd', 'superpowers'], env);
+  r = task(backend, ['start', 'callback', '--paths', 'src/payments/callback.js'], env);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /Follow it: host skill superpowers:brainstorming/);
+  assert.match(r.out, /Team skills:/);
   const id = taskId(backend);
   const sel = events(backend, id).find((e) => e.type === 'sdd.selected').data;
   assert.deepEqual([sel.source, sel.name, sel.entry, sel.version], ['third_party', 'superpowers', 'superpowers:brainstorming', '7.0.2']);
@@ -112,6 +116,66 @@ test('a Policy that names Superpowers: start stops until the agent confirms the 
   // unchanged artifacts are not registered again
   r = task(backend, ['decide', 'approved', '--by', 'dev'], env);
   assert.doesNotMatch(r.out, /Registered:/);
+});
+
+test('sandbox resilience: unwritable user cache falls back cleanly, broken engineering source surfaces error, and read-only .git keeps content_tree', () => {
+  if (process.platform === 'win32') return;
+  const backend = setup();
+  const roCache = tmpdir('nexum-ro-cache-');
+  fs.chmodSync(roCache, 0o555);
+  try {
+    const env = { NEXUM_SPEC_CACHE: null, XDG_CACHE_HOME: roCache, HOME: roCache };
+    let r = task(backend, ['start', 'sandbox task', '--paths', 'src/payments/callback.js'], env);
+    assert.equal(r.code, 0, r.out);
+    const id = taskId(backend);
+
+    // Make .git read-only (as in Codex workspace-write sandbox) and verify + done still record content_tree
+    const gitDir = path.join(backend, '.git');
+    const chmodTree = (dir, mode) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) chmodTree(p, mode);
+        else fs.chmodSync(p, mode);
+      }
+      fs.chmodSync(dir, mode);
+    };
+    const restoreTree = (dir) => {
+      fs.chmodSync(dir, 0o755);
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) restoreTree(p);
+        else fs.chmodSync(p, 0o644);
+      }
+    };
+    write(backend, 'src/payments/callback.js', FIXED_CALLBACK);
+    chmodTree(gitDir, 0o555);
+    try {
+      r = task(backend, ['verify', '--id', 'duplicate-callback'], env);
+      assert.equal(r.code, 0, r.out);
+      r = task(backend, ['done'], env);
+      assert.equal(r.code, 0, r.out);
+      const ev = events(backend, id);
+      const ver = ev.filter((e) => e.type === 'verification.completed').pop();
+      assert.ok(ver?.data?.candidate?.tree, 'verification should record content_tree even with read-only .git');
+      // Tamper after done: check (even from an unsandboxed Harness run) must flag verification.stale
+      write(backend, 'src/payments/callback.js', FIXED_CALLBACK + '\n// tampered\n');
+      const chk = ok(backend, 'check', { task_id: id });
+      const codes = chk.tasks[0].findings.map((f) => f.code);
+      assert.ok(codes.includes('verification.stale'), `expected verification.stale, got ${codes}`);
+    } finally {
+      restoreTree(gitDir);
+    }
+  } finally {
+    fs.chmodSync(roCache, 0o755);
+  }
+
+  // Broken engineering source surfaces the real error instead of `unknown SDD "lite"`
+  const broken = setup();
+  write(broken, '.harness/config.yaml', 'version: 1\nengineering:\n  repository: ../does-not-exist\n  ref: v1\n');
+  const r = task(broken, ['start', 'broken eng', '--paths', 'src/payments/callback.js']);
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /cannot load team engineering assets/i);
+  assert.doesNotMatch(r.out, /unknown SDD "lite"/);
 });
 
 test('usage errors say what is missing', () => {

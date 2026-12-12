@@ -271,6 +271,9 @@ fn start(a: &Args) -> Result<Said> {
     let d = cmds::discover(&req(&home, Obj::new().with("planned_paths", Value::Arr(planned.clone()))))?;
     let mut s = Said::new();
     s.warnings.extend(d.warnings);
+    if let Some(err) = d.result.get("engineering").get("error").as_str() {
+        return Err(Error::Other(format!("cannot load team engineering assets: {err}")));
+    }
     let candidates = d.result.get("sdd").as_arr().cloned().unwrap_or_default();
     let suggestion = d.result.get("sdd_suggestion").clone();
     let by = a.one("by").unwrap_or_else(|| "agent".into());
@@ -285,14 +288,17 @@ fn start(a: &Args) -> Result<Said> {
                 ));
             };
             if suggestion.get("source").is_str("third_party") {
-                return Err(Error::Confirm(
-                    format!(
-                        "Policy {rules} expects {n}, which runs from the host's own installation. If the host lists the skill {}, run this again with --sdd {n}. Otherwise tell the user it is required and how to install it ({}); if they decline, use --sdd lite --by user --reason \"<why>\".",
-                        suggestion.get("entry").js_string(),
-                        suggestion.get("install").js_string()
-                    ),
-                    suggestion.clone(),
-                ));
+                let installed = n == "superpowers" && superpowers_version().is_some();
+                if !installed {
+                    return Err(Error::Confirm(
+                        format!(
+                            "Policy {rules} expects {n}, which runs from the host's own installation and was not found in the host plugin cache. If the host lists the skill {}, run this again with --sdd {n}. Otherwise tell the user it is required and how to install it ({}); if they decline, use --sdd lite --by user --reason \"<why>\".",
+                            suggestion.get("entry").js_string(),
+                            suggestion.get("install").js_string()
+                        ),
+                        suggestion.clone(),
+                    ));
+                }
             }
             (n, a.one("reason").unwrap_or_else(|| format!("Policy {rules} expects it")))
         }
@@ -334,6 +340,14 @@ fn start(a: &Args) -> Result<Said> {
             rules.join(", ")
         ));
     }
+    let skills: Vec<String> = assets_v
+        .get("skills")
+        .as_arr()
+        .map(|a| a.iter().map(|x| x.get("path").js_string()).filter(|p| !p.is_empty()).collect())
+        .unwrap_or_default();
+    if !skills.is_empty() {
+        s.say(format!("Team skills: read the ones that apply to this change: {}", skills.join(", ")));
+    }
     if !required.is_empty() {
         let policy = match assets_v.get("root").as_str() {
             Some(t) => assets::read_policy(t).unwrap_or(Value::Null),
@@ -351,7 +365,7 @@ fn start(a: &Args) -> Result<Said> {
         }
         s.say(line);
     }
-    s.say("Next: when the user decides on the spec or design, `nexum task decide approved --by <name>`; checks `nexum task verify`; at the end `nexum task done`.");
+    s.say("Next: write the spec/design doc and ask the user to confirm (do not call register or check manually); after they decide, `nexum task decide approved --by <name>` (local record; Harness enforces Hub sign-off); for the red test run `nexum task verify --expect fail --id <check>`; at the end `nexum task done`.");
     s.data = Obj::new().with("discover", d.result).with("prepare", p.result);
     Ok(s)
 }
@@ -408,7 +422,9 @@ fn required_checks(task: &store::Task) -> Result<(Vec<String>, Vec<String>)> {
 fn run_checks(home: &str, id: &str, checks: Vec<Value>, s: &mut Said, expect_fail: bool) -> Result<Value> {
     let v = cmds::verify(&req(home, Obj::new().with("task_id", id).with("checks", Value::Arr(checks))))?;
     s.warnings.extend(v.warnings);
-    for c in v.result.get("checks").as_arr().cloned().unwrap_or_default() {
+    let results = v.result.get("checks").as_arr().cloned().unwrap_or_default();
+    let any_failed = results.iter().any(|c| c.get("result").is_str("failed"));
+    for c in &results {
         let result = c.get("result").js_string();
         let how = match c.get("command").as_str() {
             Some(cmd) => format!("`{cmd}`"),
@@ -416,9 +432,13 @@ fn run_checks(home: &str, id: &str, checks: Vec<Value>, s: &mut Said, expect_fai
         };
         let mut line = format!("{}: {result} ({how})", c.get("id").js_string());
         if expect_fail {
-            line.push_str(if result == "failed" { ", as expected for the failing run before the change" } else { ", although a failing run was expected: it does not show the test fails without the change" });
+            if result == "failed" {
+                line.push_str(", as expected for the failing run before the change");
+            } else if !any_failed {
+                line.push_str(", although a failing run was expected: it does not show the test fails without the change");
+            }
         }
-        if result == "failed" && !expect_fail {
+        if result == "failed" {
             if let Some(t) = c.get("output_tail").as_str() {
                 let tail: Vec<&str> = t.lines().rev().take(8).collect();
                 line.push_str(&format!("\n  {}", tail.into_iter().rev().collect::<Vec<_>>().join("\n  ")));

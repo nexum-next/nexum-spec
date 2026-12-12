@@ -13,7 +13,7 @@ envelope instead; `nexum task help` lists the options):
 
 | Verb | What Core does |
 |---|---|
-| `nexum task start "<title>" --paths <file>…` | `discover` with the planned paths, then `prepare` with the SDD the Policy suggests (else Lite, or `--sdd`). A Policy that names a third-party method (Superpowers) stops with `confirmation_required` until the agent passes `--sdd`; Superpowers' version is read from the host's plugin cache. Prints the Policy hints, the files to read, the team rules and the required checks. |
+| `nexum task start "<title>" --paths <file>…` | `discover` with the planned paths, then `prepare` with the SDD the Policy suggests (else Lite, or `--sdd`). When Policy names Superpowers, Core checks the host plugin cache and selects it automatically with its version; if not found, stops with `confirmation_required` and install instructions. Prints the Policy hints, the files to read, team rules, team skills and required checks. |
 | `nexum task decide approved\|changes_requested\|rejected --by <name>` | Registers new or changed artifacts (the task's `artifacts/` directory, `docs/superpowers/specs\|plans/*.md` changed in the task, `--artifact` files), then records `approval.recorded`. |
 | `nexum task verify` | Runs every check the matched Policy rules require that the registry defines. `--id` with `--cmd`, `--agent-result` or `--manual-result` records one other check; `--expect fail` marks the failing run before a change in the text output. |
 | `nexum task done` | Registers changed artifacts, reruns required registered checks whose tree differs from the working tree, records `delivery.updated` (`uncommitted`, `committed` or `unchanged`), `finalize`s and prints the evidence and the `check` warnings. |

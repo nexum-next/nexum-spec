@@ -10,12 +10,7 @@ use crate::util::{basename, exists, glob_match, io_err, join, js_trim, mkdir_p, 
 use crate::value::{Obj, Value};
 use crate::yaml::parse_yaml;
 
-pub fn cache_dir() -> String {
-    if let Ok(d) = std::env::var("NEXUM_SPEC_CACHE") {
-        if !d.is_empty() {
-            return resolve(&[&d]);
-        }
-    }
+fn preferred_cache_dir() -> String {
     if let Ok(d) = std::env::var("XDG_CACHE_HOME") {
         if !d.is_empty() {
             return join(&[&d, "nexum-spec"]);
@@ -28,6 +23,58 @@ pub fn cache_dir() -> String {
     }
     let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
     join(&[&home, ".cache", "nexum-spec"])
+}
+
+fn dir_writable(dir: &str) -> bool {
+    let probe_dir = join(&[dir, "locks"]);
+    if mkdir_p(&probe_dir).is_err() {
+        return false;
+    }
+    let probe = join(&[&probe_dir, &format!(".probe-{}", std::process::id())]);
+    match std::fs::File::create(&probe) {
+        Ok(_) => {
+            let _ = std::fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// Writable cache directory for engineering assets. Respects `NEXUM_SPEC_CACHE` verbatim;
+/// otherwise prefers the user cache (`$XDG_CACHE_HOME/nexum-spec` or `~/.cache/nexum-spec`) and
+/// falls back to the temp directory or `<home>/.harness/local/cache` when a sandbox blocks writes
+/// to the user's home directory.
+pub fn cache_dir_for(home: &str) -> String {
+    if let Ok(d) = std::env::var("NEXUM_SPEC_CACHE") {
+        if !d.is_empty() {
+            return resolve(&[&d]);
+        }
+    }
+    let preferred = preferred_cache_dir();
+    if dir_writable(&preferred) {
+        return preferred;
+    }
+    let tmp = std::env::temp_dir().to_string_lossy().replace('\\', "/");
+    let tmp_cache = join(&[&tmp, "nexum-spec-cache"]);
+    if dir_writable(&tmp_cache) {
+        return tmp_cache;
+    }
+    #[cfg(unix)]
+    {
+        let uid = unsafe { libc::geteuid() };
+        let fallback_tmp = format!("/tmp/nexum-spec-cache-{uid}");
+        if dir_writable(&fallback_tmp) {
+            return fallback_tmp;
+        }
+    }
+    if !home.is_empty() {
+        let _ = crate::store::ensure_gitignore(home);
+        let local = join(&[home, ".harness", "local", "cache"]);
+        if dir_writable(&local) {
+            return local;
+        }
+    }
+    preferred
 }
 
 pub fn starter_pack_dir() -> Result<String> {
@@ -65,8 +112,8 @@ pub fn fetch_location(repository: &str, home: &str) -> Result<String> {
     Ok(resolve(&[home, &p]))
 }
 
-fn cache_lock(key: &str) -> Result<crate::store::Lock> {
-    let lock_path = join(&[&cache_dir(), "locks", &format!("{key}.lock")]);
+fn cache_lock(base: &str, key: &str) -> Result<crate::store::Lock> {
+    let lock_path = join(&[base, "locks", &format!("{key}.lock")]);
     crate::store::acquire_lock(&lock_path, &format!("engineering cache {key}"))
 }
 
@@ -90,8 +137,8 @@ pub struct Resolved {
 pub fn resolve_source(repository: &str, rf: Option<&str>, home: &str) -> Result<Resolved> {
     let location = fetch_location(repository, home)?;
     let key = &sha256(remote_key(&location).as_bytes())["sha256:".len()..][..16];
-    let _lock = cache_lock(key)?;
-    let base = cache_dir();
+    let base = cache_dir_for(home);
+    let _lock = cache_lock(&base, key)?;
     let repos = join(&[&base, "repos"]);
     mkdir_p(&repos).map_err(|e| io_err(e, "mkdir", &repos))?;
     let bare = join(&[&repos, &format!("{key}.git")]);
@@ -139,7 +186,7 @@ pub fn resolve_source(repository: &str, rf: Option<&str>, home: &str) -> Result<
             rf.unwrap_or("(default branch)")
         )));
     }
-    let tree = tree_for(&bare, key, &commit)?;
+    let tree = tree_for(&base, &bare, key, &commit)?;
     Ok(Resolved { commit, tree, offline })
 }
 
@@ -147,23 +194,31 @@ pub fn resolve_source(repository: &str, rf: Option<&str>, home: &str) -> Result<
 pub fn cached_tree(repository: &str, commit: &str, home: &str) -> Result<Option<String>> {
     let location = fetch_location(repository, home)?;
     let key = &sha256(remote_key(&location).as_bytes())["sha256:".len()..][..16];
-    let dir = join(&[&cache_dir(), "trees", key, commit]);
+    let base = cache_dir_for(home);
+    let dir = join(&[&base, "trees", key, commit]);
     if exists(&join(&[&dir, ".nexum-complete"])) {
         return Ok(Some(dir));
     }
-    let _lock = cache_lock(key)?;
+    // Also check a read-only preferred user cache when running in a sandboxed fallback cache.
+    if std::env::var("NEXUM_SPEC_CACHE").ok().filter(|s| !s.is_empty()).is_none() {
+        let pref = join(&[&preferred_cache_dir(), "trees", key, commit]);
+        if pref != dir && exists(&join(&[&pref, ".nexum-complete"])) {
+            return Ok(Some(pref));
+        }
+    }
+    let _lock = cache_lock(&base, key)?;
     if exists(&join(&[&dir, ".nexum-complete"])) {
         return Ok(Some(dir));
     }
-    let bare = join(&[&cache_dir(), "repos", &format!("{key}.git")]);
+    let bare = join(&[&base, "repos", &format!("{key}.git")]);
     if exists(&join(&[&bare, "HEAD"])) && git_in(&bare, &["cat-file", "-e", &format!("{commit}^{{commit}}")], &[]).map(|o| o.status.success()).unwrap_or(false) {
-        return Ok(Some(tree_for(&bare, key, commit)?));
+        return Ok(Some(tree_for(&base, &bare, key, commit)?));
     }
     Ok(None)
 }
 
-fn tree_for(bare: &str, key: &str, commit: &str) -> Result<String> {
-    let dir = join(&[&cache_dir(), "trees", key, commit]);
+fn tree_for(base: &str, bare: &str, key: &str, commit: &str) -> Result<String> {
+    let dir = join(&[base, "trees", key, commit]);
     if exists(&join(&[&dir, ".nexum-complete"])) {
         return Ok(dir);
     }
