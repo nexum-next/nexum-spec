@@ -9,8 +9,8 @@ Lite keeps the useful part of spec-driven development and drops the ceremony: on
 no plan file, no approval gate, no worktrees or subagent orchestration. The human reviews the
 result. Reply in the user's language.
 
-The Nexum entry skill tells you how each **Record** step below maps to a Core call (register,
-verify, record). If you run Lite without Nexum, keep the same steps and report the records in
+The Nexum entry skill tells you how each **Record** step below maps to a Nexum command (decide,
+verify, done). If you run Lite without Nexum, keep the same steps and report the records in
 your final message.
 
 ## 1. Understand (one pass)
@@ -32,7 +32,7 @@ and fill it in: goal, scope (paths), acceptance criteria `AC-01…` written so a
 them, how each AC is verified, the team rules that apply (each requirement: the AC that proves it, or why
 it does not apply), and 1–3 plan steps. Half a page is enough.
 
-**Record:** register `spec.md` as an artifact.
+**Record:** nothing to do; Nexum registers `spec.md` from the artifacts directory.
 
 ## 3. Implement
 

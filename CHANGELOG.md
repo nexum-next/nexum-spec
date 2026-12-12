@@ -44,6 +44,13 @@ The Starter Kit: a new task model built on decisions D1–D8 of the technical de
   its obligations (`met` or `open`). `discover` takes `planned_paths` too and returns the matching
   rules and the SDD they ask for (`sdd_suggestion`; for `superpowers`, the host entry and how to
   install it), so the agent picks the method before `prepare` instead of switching on `resume`.
+- Agent verbs: `nexum task start | decide | verify | done | resume` with short options and a few
+  lines of text, on top of the same commands and events. Core finds the task, registers changed
+  artifacts (including Superpowers' design docs and plans), runs the registered checks the Policy
+  requires, reruns them at `done` when the code changed, records the delivery state and reads
+  Superpowers' version from the host. The `spec` Skill uses only these verbs (7.4 KB → 3.3 KB):
+  in the invoice case agents made 16–25 JSON calls and read the protocol and schemas 14–34
+  times per task.
 - Two entry Skills: `spec` runs tasks and handles setup and conversion. `grill-with-rule`
   turns evidence and confirmed engineering decisions into team asset drafts.
 - Release downloads include one installable plugin ZIP and its SHA-256 checksum.
