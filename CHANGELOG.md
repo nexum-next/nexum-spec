@@ -44,6 +44,16 @@ The Starter Kit: a new task model built on decisions D1–D8 of the technical de
   its obligations (`met` or `open`). `discover` takes `planned_paths` too and returns the matching
   rules and the SDD they ask for (`sdd_suggestion`; for `superpowers`, the host entry and how to
   install it), so the agent picks the method before `prepare` instead of switching on `resume`.
+- **Context & Eval architecture (SDD-first, zero dual-controller)**: `nexum context` (stateless
+  L0 hard-invariant injection with token budget and keyword+path routing), `nexum eval` (portable
+  `probes:` + central/repo-mapped checks + scoped code tree via `tree_ignore` + `--strict` CI
+  mode), `nexum summary --markdown` (PR Delivery Evidence Card), `nexum assets lint`, and
+  `nexum policy explain`. `.harness/config.yaml` adds optional `checks:` (repository-local command
+  mappings for abstract team check ids) and time-bounded `waivers:`. `check` now fails closed on
+  missing code tree snapshots (`verification.unverified_tree`) and enforces `require.review:
+  independent` (`policy.review_missing`). Ships ready-to-use templates for GitHub Actions PR
+  evidence cards (`templates/github-actions/nexum-eval.yml`) and Claude Code lifecycle Hooks
+  (`templates/hooks/claude-code-hooks.json`).
 - Agent verbs: `nexum task start | decide | verify | done | resume` with short options and a few
   lines of text, on top of the same commands and events. Core finds the task, registers changed
   artifacts (including Superpowers' design docs and plans), auto-selects host-installed Superpowers

@@ -1,3 +1,13 @@
+---
+id: billing/money
+title: Money is non-negative integer cents
+invariants:
+  - All amounts, unit prices and totals are non-negative safe integers in cents (reject negative or fractional values).
+  - Never use floating point for money; percentages use integer basis points (1000 = 10%).
+  - Compute percentages as Math.round(amountCents * bps / 10000) once per subtotal; cap discounts at subtotal.
+  - Field and parameter names end in Cents (unitCents, totalCents, discountCents).
+---
+
 # Money is integer cents, rounded once
 
 All amounts are integers in the smallest currency unit (cents). Never use floating point for

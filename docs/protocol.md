@@ -5,6 +5,19 @@ Coding Harness call it the same way: one subcommand per call, a JSON request in,
 response out. Harness generates its TypeScript types from the JSON Schemas in
 [`contracts/`](../contracts) and never imports Core source (decision D1).
 
+## Context & Eval (SDD-first interface)
+
+Nexum hands workflow control to the host SDD (Superpowers, Lite, or native model) and supplies
+enterprise **Context** (input) and deterministic **Eval** (output):
+
+| Command | What Core does |
+|---|---|
+| `nexum context [--paths <file>…] [--query <text>] [--diff] [--budget <tokens>]` | Stateless, read-only. Matches `policy.yaml` rules by paths and keywords, prints L0 hard invariants (from rule frontmatter `invariants:`), L1 reference paths, and the Eval gate checklist. Zero workflow control instructions. |
+| `nexum eval [--paths <file>…] [--review passed\|failed --note <text>] [--markdown] [--strict]` | Runs portable `probes:` plus registered / repo-mapped checks (`.harness/config.yaml` `checks:`), binds evidence to the scoped code tree (honoring `tree_ignore`), updates `.harness/tasks/<id>/output.yaml`, runs Fail-closed `check`, and prints results or a PR Markdown card. `--strict` exits 1 on failures or warnings (for CI gates). |
+| `nexum summary [--task <id>] [--markdown]` | Renders the PR Delivery Evidence Markdown card for the latest or named task. |
+| `nexum assets lint [<dir>]` | Validates an engineering asset repository (`policy.yaml`, probe regexes, rule/skill references, L0 invariant budget). |
+| `nexum policy explain --paths <file>… [--query <text>]` | Previews matched policies, L0 invariants, resolved checks/probes and active waivers. |
+
 ## Agent verbs
 
 Coding agents use five short commands instead of the JSON requests below. They call the same

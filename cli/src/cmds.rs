@@ -1259,6 +1259,22 @@ fn tail(bytes: &[u8], lines: usize) -> String {
     all[all.len().saturating_sub(lines)..].join("\n")
 }
 
+fn task_tree_ignore(task: &Task) -> Vec<String> {
+    let Ok(policy) = task_policy(task) else {
+        return Vec::new();
+    };
+    let matched: Vec<String> = task
+        .events
+        .iter()
+        .filter(|e| e.get("type").is_str("policy.matched"))
+        .map(|e| e.get("data").get("rule").js_string())
+        .collect();
+    if matched.is_empty() {
+        return Vec::new();
+    }
+    assets::tree_ignore_for_rules(&policy, &matched)
+}
+
 pub fn verify(req: &Request) -> Result<Out> {
     req.allow(&["task_id", "run_id", "checks", "paths"])?;
     let (home, id, _lock, mut task) = open_for_write(req)?;
@@ -1266,9 +1282,11 @@ pub fn verify(req: &Request) -> Result<Out> {
     let loc = locate(&task, &req.strings("paths")?)?;
     let checks = req.get("checks").as_arr().cloned().filter(|a| !a.is_empty()).ok_or_else(|| Error::Usage("checks must be a non-empty list".into()))?;
     let policy = task_policy(&task);
-    // validate everything before running anything; a check given by id alone runs the command
-    // the team registered for it (policy.yaml `checks:`)
-    let mut resolved: Vec<(Value, Option<&'static str>)> = Vec::new();
+    let tree_ignore = task_tree_ignore(&task);
+    // validate everything before running anything; a check given by id alone runs its portable
+    // probe (`probes:`), central registry command (`checks:`), or repository command mapping
+    // (`.harness/config.yaml` `checks:`).
+    let mut resolved: Vec<(Value, Option<&'static str>, Option<Value>)> = Vec::new();
     for c in &checks {
         allow_keys(c, "checks[]", &["id", "repo_id", "command", "timeout_s", "ci", "manual", "agent"])?;
         let cid = c.get("id").as_str().filter(|s| !s.is_empty()).map(String::from).ok_or_else(|| Error::Usage("checks[].id is required".into()))?;
@@ -1277,57 +1295,100 @@ pub fn verify(req: &Request) -> Result<Out> {
             return not_found(format!("repository {rid} is not part of this task"));
         }
         let remote = loc.iter().find(|l| l.id == rid).and_then(|l| l.remote.clone());
+        let probe = match &policy {
+            Ok(p) => assets::registered_probe(p, &cid, &rid, remote.as_deref()),
+            Err(_) => None,
+        };
         let registered = match &policy {
             Ok(p) => assets::registered_check(p, &cid, &rid, remote.as_deref()).map_err(Error::Usage)?,
             Err(_) => None,
         };
+        let repo_cmd = located_root(&loc, &rid).ok().and_then(|r| assets::repo_check_command(r, &cid));
         let n = ["command", "ci", "manual", "agent"].iter().filter(|k| !c.get(k).is_nullish()).count();
         let mut c = c.clone();
-        let source = match (n, &registered) {
-            (0, Some(entry)) => {
+        let (source, run_probe) = match (n, &probe, &registered, &repo_cmd) {
+            (0, Some(pr), _, _) => (Some("registry"), Some(pr.clone())),
+            (0, None, Some(entry), _) => {
                 if let Value::Obj(o) = &mut c {
                     o.set("command", entry.get("command").clone());
                 }
-                Some("registry")
+                (Some("registry"), None)
             }
-            (0, None) => {
+            (0, None, None, Some(cmd)) => {
+                if let Value::Obj(o) = &mut c {
+                    o.set("command", Value::from(cmd.as_str()));
+                }
+                (Some("registry"), None)
+            }
+            (0, None, None, None) => {
                 let why = match &policy {
                     Err(e) => format!(" (the team Policy could not be read: {e})"),
                     Ok(_) => String::new(),
                 };
                 return usage(format!("check {cid}: the team Policy registers no command for it; give one of command, ci, manual, agent{why}"));
             }
-            (1, _) if !c.get("command").is_nullish() => Some("agent"),
-            (1, _) => None,
+            (1, _, _, _) if !c.get("command").is_nullish() => (Some("agent"), None),
+            (1, _, _, _) => (None, None),
             _ => return usage(format!("check {cid}: give at most one of command, ci, manual, agent")),
         };
-        if !c.get("command").is_nullish() {
+        if !c.get("command").is_nullish() || run_probe.is_some() {
             located_root(&loc, &rid)?;
         }
-        resolved.push((c, source));
+        resolved.push((c, source, run_probe));
     }
     let logs = join(&[&store::local_dir(&home), "logs", &id, &run_id]);
     let mut results = Vec::new();
     let mut events = Vec::new();
-    for (c, command_source) in &resolved {
+    for (c, command_source, probe_def) in &resolved {
         let cid = c.get("id").js_string();
         let rid = c.get("repo_id").as_str().map(String::from).unwrap_or_else(|| task.input.get("home_repo").js_string());
         let root = located_root(&loc, &rid).ok().map(String::from);
         let mut data = Obj::new().with("check_id", cid.as_str()).with("repo_id", rid.as_str());
         let mut shown = Obj::new().with("id", cid.as_str()).with("repo_id", rid.as_str());
-        if let Value::Str(command) = c.get("command") {
+        if let Some(pr) = probe_def {
+            let root = root.clone().unwrap();
+            let started = Instant::now();
+            let (passed, out_text) = assets::run_probe(pr, &root)?;
+            let duration = started.elapsed().as_millis() as i64;
+            let result = if passed { "passed" } else { "failed" };
+            let out_bytes = out_text.as_bytes();
+            mkdir_p(&logs).map_err(|e| io_err(e, "mkdir", &logs))?;
+            let safe: String = cid.chars().map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' { ch } else { '_' }).collect();
+            let next_seq = task.events.iter().filter(|e| e.get("run_id").is_str(&run_id)).count() + 1;
+            let log_path = join(&[&logs, &format!("{next_seq:04}-{safe}.log")]);
+            std::fs::write(&log_path, out_bytes).map_err(|e| io_err(e, "write", &log_path))?;
+            let cand = repo::candidate_ignoring(&root, &tree_ignore)?;
+            let desc = format!("probe:{}:{}", pr.get("type").js_string(), pr.get("pattern").js_string());
+            data.set("check_source", Value::from("program"));
+            data.set("result", Value::from(result));
+            data.set("exit_code", Value::from(if passed { 0i64 } else { 1i64 }));
+            data.set("signal", Value::Null);
+            data.set("duration_ms", Value::from(duration));
+            data.set("command_digest", Value::from(sha256(desc.as_bytes())));
+            data.set("command_source", Value::from("registry"));
+            data.set("output_digest", Value::from(sha256(out_bytes)));
+            data.set("candidate", cand);
+            shown.set("command", Value::from(desc));
+            shown.set("command_source", Value::from("registry"));
+            shown.set("result", Value::from(result));
+            shown.set("exit_code", Value::from(if passed { 0i64 } else { 1i64 }));
+            shown.set("duration_ms", Value::from(duration));
+            shown.set("log", Value::from(log_path));
+            shown.set("output_tail", Value::from(tail(out_bytes, 30)));
+        } else if let Value::Str(command) = c.get("command") {
             let root = root.clone().unwrap();
             let secs = c.get("timeout_s").as_num_or(1800.0);
             let started = Instant::now();
             let r = run_shell(command, &root, Duration::from_secs_f64(secs.max(1.0)));
             let duration = started.elapsed().as_millis() as i64;
+            repo::clear_tree_cache();
             let result = if !r.spawned { "error" } else if r.code == Some(0) { "passed" } else { "failed" };
             mkdir_p(&logs).map_err(|e| io_err(e, "mkdir", &logs))?;
             let safe: String = cid.chars().map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' { ch } else { '_' }).collect();
             let next_seq = task.events.iter().filter(|e| e.get("run_id").is_str(&run_id)).count() + 1;
             let log_path = join(&[&logs, &format!("{next_seq:04}-{safe}.log")]);
             std::fs::write(&log_path, &r.output).map_err(|e| io_err(e, "write", &log_path))?;
-            let cand = repo::candidate(&root)?;
+            let cand = repo::candidate_ignoring(&root, &tree_ignore)?;
             data.set("check_source", Value::from("program"));
             data.set("result", Value::from(result));
             data.set("exit_code", Value::from(r.code.map(|x| x as i64)));
@@ -1360,7 +1421,7 @@ pub fn verify(req: &Request) -> Result<Out> {
                 return usage(format!("check {cid}: manual.by is required"));
             }
             let mut cand = match &root {
-                Some(r) => repo::candidate(r)?,
+                Some(r) => repo::candidate_ignoring(r, &tree_ignore)?,
                 None => Value::Null,
             };
             // A CI result describes the commit CI built, not this working tree.
@@ -1991,10 +2052,11 @@ pub fn finalize(req: &Request) -> Result<Out> {
             return usage("status must be finished, failed or abandoned");
         }
         let loc = locate(&task, &req.strings("paths")?)?;
+        let tree_ignore = task_tree_ignore(&task);
         for l in &loc {
             match &l.state {
                 Some(s) => {
-                    let cand = repo::candidate(&s.root)?;
+                    let cand = repo::candidate_ignoring(&s.root, &tree_ignore)?;
                     let mut obs = Obj::new()
                         .with("repo_id", l.id.as_str())
                         .with("head", cand.get("head").clone())
@@ -2149,9 +2211,10 @@ fn check_task(task: &Task, paths: &[String]) -> Result<Vec<Value>> {
     }
     // Compare each check with the code as it is now, not only with later records: a change made
     // after the last Core call (or after finalize) leaves no event, but must not keep old evidence
-    // current. check records nothing.
+    // current. check records nothing. Missing tree snapshots fail closed (verification.unverified_tree).
+    let tree_ignore = task_tree_ignore(task);
     let live: Vec<(String, String)> =
-        loc.iter().filter_map(|l| l.state.as_ref().and_then(|s| repo::content_tree(&s.root)).map(|t| (l.id.clone(), t))).collect();
+        loc.iter().filter_map(|l| l.state.as_ref().and_then(|s| repo::content_tree_ignoring(&s.root, &tree_ignore)).map(|t| (l.id.clone(), t))).collect();
     let mut output = output;
     if let Some(Value::Arr(checks)) = output.as_obj_mut().and_then(|o| o.get_mut("verification")).and_then(|v| v.as_obj_mut()).and_then(|o| o.get_mut("checks")) {
         for c in checks.iter_mut() {
@@ -2166,10 +2229,24 @@ fn check_task(task: &Task, paths: &[String]) -> Result<Vec<Value>> {
                 .rev()
                 .find(|e| e.get("type").is_str("verification.completed") && e.get("data").get("repo_id").is_str(&rid) && e.get("data").get("check_id").is_str(&cid))
                 .and_then(|e| e.get("data").get("candidate").get("tree").as_str().map(String::from));
-            if ran_on.is_some_and(|t| t != *now) {
-                if let Some(o) = c.as_obj_mut() {
-                    o.set("current", Value::Bool(false));
-                    o.set("changed_since", Value::from("working tree"));
+            match ran_on {
+                Some(ref t) if t == now => {
+                    if let Some(o) = c.as_obj_mut() {
+                        o.set("current", Value::Bool(true));
+                    }
+                }
+                Some(_) => {
+                    if let Some(o) = c.as_obj_mut() {
+                        o.set("current", Value::Bool(false));
+                        o.set("changed_since", Value::from("working tree"));
+                    }
+                }
+                None => {
+                    f.push(finding(
+                        "warning",
+                        "verification.unverified_tree",
+                        format!("check {cid} in {rid} recorded no code tree snapshot; freshness cannot be verified"),
+                    ));
                 }
             }
         }
@@ -2179,6 +2256,22 @@ fn check_task(task: &Task, paths: &[String]) -> Result<Vec<Value>> {
             let when = if c.get("changed_since").is_str("working tree") { "the code in the working tree differs from it" } else { "the code has changed since" };
             f.push(finding("warning", "verification.stale", format!("check {} in {} ran on other code ({when}); verify again", c.get("id").js_string(), c.get("repo_id").js_string())));
         }
+    }
+    let (active_waivers, expired_waivers) = assets::partition_waivers(&task.home);
+    for w in &expired_waivers {
+        f.push(finding(
+            "warning",
+            "waiver.expired",
+            format!("waiver for {} expired on {} (approved by {})", w.get("id").js_string(), w.get("expires_at").js_string(), w.get("approved_by").js_string()),
+        ));
+    }
+    let is_waived = |target: &str| active_waivers.iter().any(|w| w.get("id").is_str(target));
+    for w in &active_waivers {
+        f.push(finding(
+            "info",
+            "waiver.active",
+            format!("waiver active for {} until {} (by {}: {})", w.get("id").js_string(), w.get("expires_at").js_string(), w.get("approved_by").js_string(), w.get("reason").js_string()),
+        ));
     }
     // policy obligations (hints only, D3)
     let eng = task.engineering();
@@ -2197,31 +2290,53 @@ fn check_task(task: &Task, paths: &[String]) -> Result<Vec<Value>> {
             for h in assets::policy_hints(&policy, &changed) {
                 f.push(finding("info", "policy.hint", h.get("message").js_string()));
                 let hint_repo = h.get("repo_id").js_string();
+                let rule = h.get("rule").js_string();
+                let rule_waived = is_waived(&rule);
                 let req = h.get("require");
                 for c in req.get("checks").as_arr().cloned().unwrap_or_default() {
                     let cid = c.js_string();
+                    if rule_waived || is_waived(&cid) {
+                        continue;
+                    }
                     let passed = output.get("verification").get("checks").as_arr().is_some_and(|a| {
                         a.iter().any(|x| {
-                            x.get("id").is_str(&cid) && x.get("repo_id").is_str(&hint_repo) && x.get("result").is_str("passed") && !matches!(x.get("current"), Value::Bool(false))
+                            x.get("id").is_str(&cid) && x.get("repo_id").is_str(&hint_repo) && x.get("result").is_str("passed") && matches!(x.get("current"), Value::Bool(true))
                         })
                     });
                     if !passed {
-                        f.push(finding("warning", "policy.check_missing", format!("policy {} expects check {cid} in {hint_repo} to pass; no passing verification of the current code is recorded", h.get("rule").js_string())));
+                        f.push(finding("warning", "policy.check_missing", format!("policy {rule} expects check {cid} in {hint_repo} to pass; no passing verification of the current code is recorded")));
+                    }
+                }
+                if req.get("review").is_str("independent") && !rule_waived && !is_waived("independent-review") {
+                    let reviewed = output.get("verification").get("checks").as_arr().is_some_and(|a| {
+                        a.iter().any(|x| {
+                            let id = x.get("id").js_string();
+                            (id == "independent-review" || id.ends_with("-review"))
+                                && x.get("repo_id").is_str(&hint_repo)
+                                && x.get("result").is_str("passed")
+                                && matches!(x.get("current"), Value::Bool(true))
+                        })
+                    });
+                    if !reviewed {
+                        f.push(finding(
+                            "warning",
+                            "policy.review_missing",
+                            format!("policy {rule} expects an independent review in {hint_repo}; no passing review of the current code is recorded"),
+                        ));
                     }
                 }
                 let has_approved = output
                     .get("approvals")
                     .as_arr()
                     .is_some_and(|a| a.iter().any(|x| x.get("decision").is_str("approved") && x.get("state").is_str("current")));
-                let rule = h.get("rule").js_string();
-                if matches!(req.get("approval").as_str(), Some("before_code") | Some("before_merge")) && !has_approved {
+                if matches!(req.get("approval").as_str(), Some("before_code") | Some("before_merge")) && !has_approved && !rule_waived {
                     f.push(finding("warning", "policy.approval_missing", format!("policy {rule} expects an approval; no approval of the current artifacts is recorded (Harness enforces it in Hub)")));
                 }
-                if req.get("approval").is_str("before_code") && approved_only_after_code(task, &policy, &loc, &hint_repo, &rule) {
+                if req.get("approval").is_str("before_code") && !rule_waived && approved_only_after_code(task, &policy, &loc, &hint_repo, &rule) {
                     f.push(finding("warning", "policy.approval_late", format!("policy {rule} expects an approval before code changes; every approval was recorded after files it covers in {hint_repo} had changed")));
                 }
                 let sdd_name = task.sdd().get("name").js_string();
-                if assets::sdd_mismatch(&h, &sdd_name) {
+                if assets::sdd_mismatch(&h, &sdd_name) && !rule_waived {
                     let accepted: Vec<String> = req.get("sdd").as_arr().cloned().unwrap_or_default().iter().map(|x| x.js_string()).collect();
                     f.push(finding("warning", "policy.sdd_mismatch", format!("policy {rule} expects SDD {}; the task uses {sdd_name}", accepted.join(" or "))));
                 }

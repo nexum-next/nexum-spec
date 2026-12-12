@@ -14,6 +14,26 @@
       },
       "required": ["repository"],
       "additionalProperties": false
+    },
+    "checks": {
+      "type": "object",
+      "description": "Repository-local commands implementing abstract check ids named by team Policy.",
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
+    "waivers": {
+      "type": "array",
+      "description": "Time-bounded exceptions for specific Policy rules or checks.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "reason": { "type": "string", "minLength": 1 },
+          "approved_by": { "type": "string", "minLength": 1 },
+          "expires_at": { "type": "string", "minLength": 1 }
+        },
+        "required": ["id", "reason", "approved_by", "expires_at"],
+        "additionalProperties": false
+      }
     }
   },
   "required": ["version"],

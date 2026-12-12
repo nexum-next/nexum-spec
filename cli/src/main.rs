@@ -3,8 +3,11 @@
 
 mod assets;
 mod cmds;
+mod context;
 mod error;
+mod eval;
 mod ids;
+mod lint;
 mod proto;
 mod repo;
 #[allow(dead_code)]
@@ -39,15 +42,21 @@ fn run(command: &str, args: &[String]) -> (String, i32) {
     if command.is_empty() || command == "help" || command == "--help" || command == "-h" {
         let r = value::Value::Obj(
             value::Obj::new()
-                .with("usage", "nexum <command> [--input FILE | --input - | --json TEXT]; for agents: nexum task start|decide|verify|done|resume (nexum task help)")
+                .with("usage", "nexum context|eval|summary | assets lint | policy explain | task start|decide|verify|done|resume | <json-command> [--json TEXT]")
                 .with("commands", value::Value::from(COMMANDS.iter().map(|s| s.to_string()).collect::<Vec<_>>()))
                 .with("protocol", 1i64)
                 .with("docs", "docs/protocol.md, contracts/"),
         );
         return (proto::ok_response("help", r, &[]), 0);
     }
-    if command == "task" {
-        return verbs::run(args);
+    match command {
+        "context" => return context::run(args),
+        "eval" => return eval::run_eval(args),
+        "summary" => return eval::run_summary(args),
+        "assets" => return lint::run_assets(args),
+        "policy" => return lint::run_policy(args),
+        "task" => return verbs::run(args),
+        _ => {}
     }
     if !COMMANDS.contains(&command) {
         let e = Error::Usage(format!("unknown command {command:?} (commands: {})", COMMANDS.join(", ")));

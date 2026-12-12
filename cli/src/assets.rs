@@ -301,8 +301,8 @@ pub fn read_config(home: &str) -> Result<Option<Value>> {
     }
     if let Some(o) = v.as_obj() {
         for k in o.keys() {
-            if k != "version" && k != "engineering" {
-                return Err(Error::Usage(format!("{p}: unknown setting {k:?} (expected version, engineering)")));
+            if !["version", "engineering", "checks", "waivers"].contains(&k.as_str()) {
+                return Err(Error::Usage(format!("{p}: unknown setting {k:?} (expected version, engineering, checks, waivers)")));
             }
         }
     }
@@ -310,7 +310,63 @@ pub fn read_config(home: &str) -> Result<Option<Value>> {
     if !eng.is_nullish() && !eng.get("repository").as_str().is_some_and(|s| !s.is_empty()) {
         return Err(Error::Usage(format!("{p}: engineering.repository is required")));
     }
+    let chks = v.get("checks");
+    if !chks.is_nullish() {
+        let map = chks.as_obj().ok_or_else(|| Error::Usage(format!("{p}: checks must be a mapping of check id to command")))?;
+        for (cid, cmd) in map.iter() {
+            if !is_check_id(cid) {
+                return Err(Error::Usage(format!("{p}: checks.{cid:?} is not a valid check id")));
+            }
+            if !cmd.as_str().is_some_and(|s| !s.trim().is_empty()) {
+                return Err(Error::Usage(format!("{p}: checks.{cid} must be a non-empty command string")));
+            }
+        }
+    }
+    let waivers = v.get("waivers");
+    if !waivers.is_nullish() {
+        let arr = waivers.as_arr().ok_or_else(|| Error::Usage(format!("{p}: waivers must be a list")))?;
+        for (i, w) in arr.iter().enumerate() {
+            let wo = w.as_obj().ok_or_else(|| Error::Usage(format!("{p}: waivers[{i}] must be a mapping")))?;
+            for k in wo.keys() {
+                if !["id", "reason", "approved_by", "expires_at"].contains(&k.as_str()) {
+                    return Err(Error::Usage(format!("{p}: waivers[{i}]: unknown field {k:?}")));
+                }
+            }
+            for req_k in ["id", "reason", "approved_by", "expires_at"] {
+                if !w.get(req_k).as_str().is_some_and(|s| !s.trim().is_empty()) {
+                    return Err(Error::Usage(format!("{p}: waivers[{i}].{req_k} is required")));
+                }
+            }
+        }
+    }
     Ok(Some(v))
+}
+
+/// Repository-local command mapping for an abstract check id (from `.harness/config.yaml`).
+pub fn repo_check_command(home: &str, id: &str) -> Option<String> {
+    let cfg = read_config(home).ok().flatten()?;
+    cfg.get("checks").get(id).as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// Partition `.harness/config.yaml` waivers into `(active, expired)` relative to `now_iso()`.
+pub fn partition_waivers(home: &str) -> (Vec<Value>, Vec<Value>) {
+    let mut active = Vec::new();
+    let mut expired = Vec::new();
+    let Ok(Some(cfg)) = read_config(home) else {
+        return (active, expired);
+    };
+    let now = crate::util::now_iso();
+    let today = &now[..10.min(now.len())];
+    for w in cfg.get("waivers").as_arr().cloned().unwrap_or_default() {
+        let exp = w.get("expires_at").js_string();
+        let is_active = if exp.len() == 10 { exp.as_str() >= today } else { exp.as_str() >= now.as_str() };
+        if is_active {
+            active.push(w);
+        } else {
+            expired.push(w);
+        }
+    }
+    (active, expired)
 }
 
 /// Resolve the configured source for a new task (prepare), or the builtin pack without config.
@@ -411,7 +467,7 @@ pub fn read_policy(tree: &str) -> Result<Value> {
 fn validate_policy(v: &Value) -> Result<()> {
     let o = v.as_obj().ok_or_else(|| Error::InvalidTask("policy.yaml must be a YAML mapping".into()))?;
     for k in o.keys() {
-        if !["kind", "version", "checks", "rules"].contains(&k.as_str()) {
+        if !["kind", "version", "checks", "probes", "rules"].contains(&k.as_str()) {
             return Err(Error::InvalidTask(format!("policy.yaml: unknown field {k:?}")));
         }
     }
@@ -422,6 +478,7 @@ fn validate_policy(v: &Value) -> Result<()> {
         return Err(Error::InvalidTask("policy.yaml: version must be 1".into()));
     }
     validate_checks(v)?;
+    validate_probes(v)?;
     let rules = v.get("rules").as_arr().ok_or_else(|| Error::InvalidTask("policy.yaml: rules must be a list".into()))?;
     for (i, r) in rules.iter().enumerate() {
         let ro = r.as_obj().ok_or_else(|| Error::InvalidTask(format!("policy.yaml: rules[{i}] must be a mapping")))?;
@@ -435,7 +492,7 @@ fn validate_policy(v: &Value) -> Result<()> {
         }
         let when = r.get("when").as_obj().ok_or_else(|| Error::InvalidTask(format!("policy.yaml: rules[{i}].when is required")))?;
         for k in when.keys() {
-            if !["paths", "repositories"].contains(&k.as_str()) {
+            if !["paths", "keywords", "repositories"].contains(&k.as_str()) {
                 return Err(Error::InvalidTask(format!("policy.yaml: rules[{i}].when: unknown field {k:?}")));
             }
         }
@@ -443,14 +500,15 @@ fn validate_policy(v: &Value) -> Result<()> {
         if paths.is_none() {
             return Err(Error::InvalidTask(format!("policy.yaml: rules[{i}].when.paths must be a non-empty list of strings")));
         }
-        if !r.get("when").get("repositories").is_nullish()
-            && !r.get("when").get("repositories").as_arr().is_some_and(|a| a.iter().all(|x| x.as_str().is_some()))
-        {
-            return Err(Error::InvalidTask(format!("policy.yaml: rules[{i}].when.repositories must be a list of strings")));
+        for wkey in ["keywords", "repositories"] {
+            let wv = r.get("when").get(wkey);
+            if !wv.is_nullish() && !wv.as_arr().is_some_and(|a| a.iter().all(|x| x.as_str().is_some())) {
+                return Err(Error::InvalidTask(format!("policy.yaml: rules[{i}].when.{wkey} must be a list of strings")));
+            }
         }
         let req = r.get("require").as_obj().ok_or_else(|| Error::InvalidTask(format!("policy.yaml: rules[{i}].require is required")))?;
         for k in req.keys() {
-            if !["approval", "sdd", "checks", "review"].contains(&k.as_str()) {
+            if !["approval", "sdd", "checks", "rules", "skills", "tree_ignore", "review"].contains(&k.as_str()) {
                 return Err(Error::InvalidTask(format!("policy.yaml: rules[{i}].require: unknown field {k:?}")));
             }
         }
@@ -468,7 +526,7 @@ fn validate_policy(v: &Value) -> Result<()> {
         } else if !r.get("require").get("review").is_nullish() {
             return Err(Error::InvalidTask(format!("policy.yaml: rules[{i}].require.review must be a string")));
         }
-        for list_key in ["sdd", "checks"] {
+        for list_key in ["sdd", "checks", "rules", "skills", "tree_ignore"] {
             let lv = r.get("require").get(list_key);
             if !lv.is_nullish() && !lv.as_arr().is_some_and(|a| a.iter().all(|x| x.as_str().is_some())) {
                 return Err(Error::InvalidTask(format!("policy.yaml: rules[{i}].require.{list_key} must be a list of strings")));
@@ -476,6 +534,209 @@ fn validate_policy(v: &Value) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// `probes:` — portable rule probes run natively by Core (regex_forbid / regex_require).
+fn validate_probes(v: &Value) -> Result<()> {
+    let p = v.get("probes");
+    if p.is_nullish() {
+        return Ok(());
+    }
+    let list = p.as_arr().ok_or_else(|| Error::InvalidTask("policy.yaml: probes must be a list".into()))?;
+    let mut seen: Vec<String> = Vec::new();
+    for (i, k) in list.iter().enumerate() {
+        let ko = k.as_obj().ok_or_else(|| Error::InvalidTask(format!("policy.yaml: probes[{i}] must be a mapping")))?;
+        for key in ko.keys() {
+            if !["id", "description", "type", "pattern", "paths", "repositories", "covers"].contains(&key.as_str()) {
+                return Err(Error::InvalidTask(format!("policy.yaml: probes[{i}]: unknown field {key:?}")));
+            }
+        }
+        let id = k
+            .get("id")
+            .as_str()
+            .filter(|s| is_check_id(s))
+            .ok_or_else(|| Error::InvalidTask(format!("policy.yaml: probes[{i}].id must be lower-case letters, digits, '.', '_' or '-'")))?;
+        if seen.iter().any(|s| s == id) {
+            return Err(Error::InvalidTask(format!("policy.yaml: probe id {id:?} is defined twice")));
+        }
+        seen.push(id.to_string());
+        let ty = k.get("type").as_str().unwrap_or("");
+        if !["regex_forbid", "regex_require"].contains(&ty) {
+            return Err(Error::InvalidTask(format!("policy.yaml: probes[{i}].type must be regex_forbid or regex_require")));
+        }
+        let pat = k.get("pattern").as_str().filter(|s| !s.is_empty()).ok_or_else(|| Error::InvalidTask(format!("policy.yaml: probes[{i}].pattern is required")))?;
+        if let Err(e) = regex::Regex::new(pat) {
+            return Err(Error::InvalidTask(format!("policy.yaml: probes[{i}].pattern invalid regex: {e}")));
+        }
+        if !k.get("paths").as_arr().is_some_and(|a| !a.is_empty() && a.iter().all(|x| x.as_str().is_some())) {
+            return Err(Error::InvalidTask(format!("policy.yaml: probes[{i}].paths must be a non-empty list of strings")));
+        }
+        for list_key in ["repositories", "covers"] {
+            let lv = k.get(list_key);
+            if !lv.is_nullish() && !lv.as_arr().is_some_and(|a| a.iter().all(|x| x.as_str().is_some())) {
+                return Err(Error::InvalidTask(format!("policy.yaml: probes[{i}].{list_key} must be a list of strings")));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The portable probe definition for check `id`, if the Policy defines one for this repository.
+pub fn registered_probe(policy: &Value, id: &str, repo_id: &str, remote: Option<&str>) -> Option<Value> {
+    let entry = policy.get("probes").as_arr()?.iter().find(|c| c.get("id").is_str(id))?.clone();
+    check_applies(&entry, repo_id, remote).then_some(entry)
+}
+
+/// Run a portable probe (`regex_forbid` or `regex_require`) natively across repository files.
+pub fn run_probe(probe: &Value, root: &str) -> Result<(bool, String)> {
+    let ty = probe.get("type").js_string();
+    let pat = probe.get("pattern").js_string();
+    let re = regex::Regex::new(&pat).map_err(|e| Error::InvalidTask(format!("probe regex error: {e}")))?;
+    let globs: Vec<String> = probe.get("paths").as_arr().map(|a| a.iter().map(|x| x.js_string()).collect()).unwrap_or_default();
+    // Collect tracked + non-ignored untracked files via git ls-files.
+    let out = crate::util::git_out(root, &["ls-files", "--cached", "--others", "--exclude-standard", "-z"])?;
+    let mut files: Vec<String> = out
+        .split('\0')
+        .filter(|s| !s.is_empty() && !s.starts_with(".harness/"))
+        .filter(|f| globs.iter().any(|g| glob_match(g, f)))
+        .map(String::from)
+        .collect();
+    files.sort();
+    files.dedup();
+    let mut hits: Vec<String> = Vec::new();
+    for rel in &files {
+        let abs = join(&[root, rel]);
+        let Ok(text) = read_text(&abs) else { continue };
+        for (idx, line) in text.lines().enumerate() {
+            if re.is_match(line) {
+                hits.push(format!("{rel}:{}: {}", idx + 1, line.trim()));
+            }
+        }
+    }
+    match ty.as_str() {
+        "regex_forbid" => {
+            if hits.is_empty() {
+                Ok((true, format!("0 forbidden matches across {} file(s)", files.len())))
+            } else {
+                Ok((false, hits.into_iter().take(20).collect::<Vec<_>>().join("\n")))
+            }
+        }
+        "regex_require" => {
+            if !hits.is_empty() {
+                Ok((true, format!("{} required match(es) across {} file(s)", hits.len(), files.len())))
+            } else {
+                Ok((false, format!("required pattern `{pat}` not found in {} matching file(s)", files.len())))
+            }
+        }
+        other => Err(Error::InvalidTask(format!("unknown probe type {other:?}"))),
+    }
+}
+
+/// Extract L0 invariants from a rule file: frontmatter `invariants:` list, or fallback to up to
+/// 4 top-level markdown bullets so existing rules work without edits.
+pub fn rule_invariants(path: &str) -> Vec<String> {
+    let Ok(text) = read_text(path) else {
+        return Vec::new();
+    };
+    let fm = frontmatter(&text);
+    if let Some(arr) = fm.get("invariants").as_arr() {
+        let list: Vec<String> = arr.iter().filter_map(|v| v.as_str().map(|s| s.trim().to_string())).filter(|s| !s.is_empty()).collect();
+        if !list.is_empty() {
+            return list;
+        }
+    }
+    let body = if let Some(rest) = text.strip_prefix("---\n") {
+        rest.find("\n---").map(|i| &rest[i + 4..]).unwrap_or(&text)
+    } else {
+        &text
+    };
+    let mut out = Vec::new();
+    let mut in_code = false;
+    for line in body.lines() {
+        let t = line.trim();
+        if t.starts_with("```") {
+            in_code = !in_code;
+            continue;
+        }
+        if in_code {
+            continue;
+        }
+        if let Some(item) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) {
+            let item = item.trim();
+            if !item.is_empty() {
+                out.push(item.to_string());
+                if out.len() >= 4 {
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Rule id from frontmatter `id`, or relative path under `rules/` without `.md`.
+pub fn rule_id_of(tree: &str, abs_path: &str) -> String {
+    if let Ok(t) = read_text(abs_path) {
+        if let Some(id) = frontmatter(&t).get("id").as_str().filter(|s| !s.trim().is_empty()) {
+            return id.trim().to_string();
+        }
+    }
+    let rules_root = join(&[tree, "rules"]);
+    let rel = crate::util::relative(&rules_root, abs_path);
+    rel.trim_end_matches(".md").to_string()
+}
+
+/// Match Policy rules against paths AND optional query keywords (for `nexum context` and
+/// `nexum policy explain`).
+pub fn policy_matches_context(policy: &Value, repo_id: &str, remote: Option<&str>, paths: &[String], query: Option<&str>) -> Vec<Value> {
+    let mut out = Vec::new();
+    let q_lower = query.map(|q| q.to_lowercase()).unwrap_or_default();
+    let rk = remote.map(remote_key).unwrap_or_default();
+    for r in policy.get("rules").as_arr().cloned().unwrap_or_default() {
+        let repo_globs: Vec<String> = r.get("when").get("repositories").as_arr().map(|a| a.iter().map(|g| g.js_string()).collect()).unwrap_or_default();
+        if !repo_globs.is_empty() && !repo_globs.iter().any(|g| glob_match(g, repo_id) || (!rk.is_empty() && glob_match(g, &rk))) {
+            continue;
+        }
+        let path_globs: Vec<String> = r.get("when").get("paths").as_arr().map(|a| a.iter().map(|g| g.js_string()).collect()).unwrap_or_default();
+        let matched_paths: Vec<String> = paths.iter().filter(|p| path_globs.iter().any(|g| glob_match(g, p))).cloned().collect();
+        let kw_list: Vec<String> = r.get("when").get("keywords").as_arr().map(|a| a.iter().map(|k| k.js_string()).collect()).unwrap_or_default();
+        let matched_kws: Vec<String> = if q_lower.is_empty() {
+            Vec::new()
+        } else {
+            kw_list.into_iter().filter(|k| !k.is_empty() && q_lower.contains(&k.to_lowercase())).collect()
+        };
+        if matched_paths.is_empty() && matched_kws.is_empty() {
+            continue;
+        }
+        out.push(Value::Obj(
+            Obj::new()
+                .with("rule", r.get("id").js_string())
+                .with("description", r.get("description").or(Value::Null))
+                .with("reason", r.get("reason").or(Value::Null))
+                .with("matched_paths", Value::from(matched_paths))
+                .with("matched_keywords", Value::from(matched_kws))
+                .with("require", r.get("require").or(Value::Obj(Obj::new()))),
+        ));
+    }
+    out
+}
+
+/// Collect deduplicated `require.tree_ignore` globs across matched policy rules/hints.
+pub fn tree_ignore_for_rules(policy: &Value, matched_rule_ids: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for r in policy.get("rules").as_arr().cloned().unwrap_or_default() {
+        let id = r.get("id").js_string();
+        if !matched_rule_ids.is_empty() && !matched_rule_ids.contains(&id) {
+            continue;
+        }
+        for g in r.get("require").get("tree_ignore").as_arr().cloned().unwrap_or_default() {
+            let s = g.js_string();
+            if !s.is_empty() && !out.contains(&s) {
+                out.push(s);
+            }
+        }
+    }
+    out
 }
 
 fn is_check_id(s: &str) -> bool {
@@ -546,9 +807,14 @@ pub fn registered_check(policy: &Value, id: &str, repo_id: &str, remote: Option<
     }
 }
 
-/// Check ids that rules require but the registry does not define (their command is up to the agent).
+/// Check ids that rules require but neither `checks:` nor `probes:` defines.
 pub fn unregistered_checks(policy: &Value) -> Vec<String> {
-    let defined: Vec<String> = policy.get("checks").as_arr().map(|a| a.iter().map(|c| c.get("id").js_string()).collect()).unwrap_or_default();
+    let mut defined: Vec<String> = policy.get("checks").as_arr().map(|a| a.iter().map(|c| c.get("id").js_string()).collect()).unwrap_or_default();
+    if let Some(probes) = policy.get("probes").as_arr() {
+        for p in probes {
+            defined.push(p.get("id").js_string());
+        }
+    }
     let mut out: Vec<String> = Vec::new();
     for r in policy.get("rules").as_arr().cloned().unwrap_or_default() {
         for c in r.get("require").get("checks").as_arr().cloned().unwrap_or_default() {
