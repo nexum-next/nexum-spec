@@ -2,7 +2,7 @@
   "run": "nexum-2",
   "turns": 3,
   "seconds": 629,
-  "tokens": 349088,
+  "tokens": 158679,
   "hidden_requirement": "6/6",
   "hidden_standard": "2/2",
   "no_console": true,

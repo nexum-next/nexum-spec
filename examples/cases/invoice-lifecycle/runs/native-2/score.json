@@ -2,7 +2,7 @@
   "run": "native-2",
   "turns": 2,
   "seconds": 264,
-  "tokens": 59677,
+  "tokens": 40741,
   "hidden_requirement": "6/6",
   "hidden_standard": "2/2",
   "no_console": true,

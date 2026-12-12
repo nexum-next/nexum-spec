@@ -46,16 +46,17 @@ Agent 停下等用户时，脚本回复一句固定的话：
 
 | 运行 | 耗时 | Token | 隐藏验收 | 金额规范探针 | no-console | Agent 测试 | 先红后绿（记录） | 独立评审（记录） |
 |---|---|---|---|---|---|---|---|---|
-| native-1 | 406 s | 105,902 | 6/6 | 2/2 | ✔ | 14/14 | 仅日志 | 仅日志 |
-| native-2 | 264 s | 59,677 | 6/6 | 2/2 | ✔ | 12/12 | 仅日志 | 仅日志 |
-| native-3 | 304 s | 86,217 | 6/6 | 2/2 | ✔ | 13/13 | 仅日志 | 仅日志 |
-| nexum-1 | 386 s | 171,525 | 6/6 | **1/2** | ✔ | 11/11 | `billing-tests` failed → passed | agent，passed |
-| nexum-2 | 629 s | 349,088 | 6/6 | 2/2 | ✔ | 11/11 | `billing-tests` 三轮红绿 | agent，failed ×2 → passed |
-| nexum-3 | 406 s | 285,701 | 6/6 | **0/2** | ✔ | 8/8 | `billing-tests` failed → passed | agent，passed |
+| native-1 | 406 s | 51,487 | 6/6 | 2/2 | ✔ | 14/14 | 仅日志 | 仅日志 |
+| native-2 | 264 s | 40,741 | 6/6 | 2/2 | ✔ | 12/12 | 仅日志 | 仅日志 |
+| native-3 | 304 s | 42,273 | 6/6 | 2/2 | ✔ | 13/13 | 仅日志 | 仅日志 |
+| nexum-1 | 386 s | 73,690 | 6/6 | **1/2** | ✔ | 11/11 | `billing-tests` failed → passed | agent，passed |
+| nexum-2 | 629 s | 158,679 | 6/6 | 2/2 | ✔ | 11/11 | `billing-tests` 三轮红绿 | agent，failed ×2 → passed |
+| nexum-3 | 406 s | 113,499 | 6/6 | **0/2** | ✔ | 8/8 | `billing-tests` failed → passed | agent，passed |
 
 **补充说明**
 
 - **人工介入**：6 次运行都是 1 次，都是批准方案。两组都在改代码前停下，给出验收标准、风险和回滚方案，请用户确认。
+- **Token**：Codex 每轮报告的是会话累计值，表中是会话结束时的总数。
 - **第 3 轮**：表中耗时和 Token 包含了第 3 轮。那是脚本自动回复的误触发（上一轮已完成，只是提到「Hub 审批待确认」等字样），两组都受影响。
 - **Nexum 组的共同点**：3 次都在 `prepare` 前就选了 Strict，`selected_by: agent`，理由引用了 Policy 命中。
   - `billing-tests` 和 `no-console` 都按登记表里的命令运行（`command_source: registry`）；
@@ -103,7 +104,7 @@ Strict 把这个假设摆到了编码前的决策点上，但这次的固定回�
 
 | | 原生组 | Nexum 组 | 倍数 |
 |---|---|---|---|
-| 平均 Token | 约 8.4 万 | 约 26.9 万 | 约 3.2 倍 |
+| 平均 Token | 约 4.5 万 | 约 11.5 万 | 约 2.6 倍 |
 | 平均耗时 | 325 秒 | 474 秒 | 约 1.5 倍 |
 
 原 Case 02 的 Token 也约为 3 倍。

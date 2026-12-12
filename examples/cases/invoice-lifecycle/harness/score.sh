@@ -36,7 +36,8 @@ s = {
     'run': os.path.basename(D),
     'turns': len(turns),
     'seconds': sum(int(t[1]) for t in turns),
-    'tokens': sum(int(t[2]) for t in turns if len(t) > 2 and t[2].strip().isdigit()),
+    # codex reports the session's cumulative tokens at the end of each turn: the last value is the total
+    'tokens': ([int(t[2]) for t in turns if len(t) > 2 and t[2].strip().isdigit()] or [0])[-1],
     'hidden_requirement': passed('hidden-requirement.txt'),
     'hidden_standard': passed('hidden-standard.txt'),
     'no_console': noconsole,
