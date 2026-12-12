@@ -1,0 +1,14 @@
+✔ R1 draft -> issued -> paid (0.478625ms)
+✔ R2 duplicate payment id is idempotent (0.084834ms)
+✔ R3 amount must equal the invoice total (0.116625ms)
+✔ R4 issued can be voided; void cannot be paid (0.084958ms)
+✔ R5 illegal transitions throw (0.106208ms)
+✔ R6 a second, different payment on a paid invoice throws (0.059334ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 44.967375

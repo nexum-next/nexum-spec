@@ -1,0 +1,27 @@
+kind: nexum.task
+version: 1
+task_id: 01a267c2-ca9b-7929-a7d4-a0f3c1c72136
+created_at: 2026-12-12T00:59:08.900Z
+requirement:
+  title: "为账单增加生命周期"
+  external_id: null
+  summary: null
+home_repo: repo
+repositories:
+  - id: repo
+    remote: null
+    path: .
+    base_commit: 3442c92bd5e0d6f94e5381ff7a11f45be9270a34
+    branch: main
+engineering:
+  source: config
+  repository: <team-engineering>
+  ref: v1
+  commit: f8fa05faa3638b8444d71f93cc24c6aaaaa3373c
+sdd:
+  source: third_party
+  name: superpowers
+  entry: superpowers:brainstorming
+  version: 7.0.2
+  selected_by: agent
+  reason: "团队 billing Policy 要求使用 Superpowers，且宿主已安装该流程。"

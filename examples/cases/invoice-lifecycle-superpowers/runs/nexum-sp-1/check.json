@@ -1,0 +1,31 @@
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "check",
+  "ok": true,
+  "result": {
+    "home_root": "<repo>",
+    "tasks": [
+      {
+        "task_id": "01a267c2-c8bc-7c57-8b02-60b02a721f66",
+        "format": "nexum.task/1",
+        "findings": [
+          {
+            "level": "info",
+            "code": "policy.hint",
+            "message": "policy billing matches src/billing/lifecycle.mjs in repo: Harness requires an approval in Hub before code changes; the team expects SDD superpowers; checks billing-tests, no-console must pass; an independent review is expected (Billing code moves money; approve the design before changing it.)"
+          }
+        ]
+      }
+    ],
+    "legacy": [],
+    "invalid": [],
+    "summary": {
+      "errors": 0,
+      "warnings": 0,
+      "tasks": 1
+    },
+    "note": "check reports only; it never blocks a merge (enforcement belongs to Nexum Coding Harness)"
+  },
+  "warnings": []
+}

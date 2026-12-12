@@ -1,0 +1,100 @@
+kind: nexum.task-output
+version: 1
+task_id: 01a267c2-ca9b-7929-a7d4-a0f3c1c72136
+run_id: run-01a267c2-caf2-76ad-9fb1-18718c875c09
+execution_status: finished
+runs:
+  - run_id: run-01a267c2-caf2-76ad-9fb1-18718c875c09
+    retry_of: null
+    reason: start
+    host: null
+    started_at: 2026-12-12T00:59:08.914Z
+    status: finished
+engineering:
+  source: config
+  repository: <team-engineering>
+  ref: v1
+  commit: f8fa05faa3638b8444d71f93cc24c6aaaaa3373c
+sdd:
+  source: third_party
+  name: superpowers
+  entry: superpowers:brainstorming
+  version: 7.0.2
+  selected_by: agent
+  reason: "团队 billing Policy 要求使用 Superpowers，且宿主已安装该流程。"
+repositories:
+  - id: repo
+    delivery_status: uncommitted
+    pr: null
+    commit: null
+    evidence_ref: "runs/run-01a267c2-caf2-76ad-9fb1-18718c875c09.jsonl#evt-01a267c7-ead7-7d3c-aaea-aa2bdd6a12e6"
+artifacts:
+  - repo_id: repo
+    path: docs/superpowers/specs/2026-12-12-invoice-lifecycle-design.md
+    title: "账单生命周期设计"
+    digest: sha256:689f24cb2100f37395c2edcfd64d040382d10aeb53ad51e1dde34693a8a47aed
+    commit: null
+    evidence_ref: "runs/run-01a267c2-caf2-76ad-9fb1-18718c875c09.jsonl#evt-01a267c3-a18b-7790-85b4-b81d87bb291e"
+  - repo_id: repo
+    path: docs/superpowers/plans/2026-12-12-invoice-lifecycle.md
+    title: "账单生命周期实施计划"
+    digest: sha256:eb083c369823de1108ba7df5bb74ecff7eb57adaea7c91a8e8381e1c798e2bd5
+    commit: null
+    evidence_ref: "runs/run-01a267c2-caf2-76ad-9fb1-18718c875c09.jsonl#evt-01a267c5-2534-73c9-b16b-67f1fceeddc3"
+approvals:
+  - decision: approved
+    by: dev
+    artifacts:
+      - repo_id: repo
+        path: docs/superpowers/specs/2026-12-12-invoice-lifecycle-design.md
+        digest: sha256:689f24cb2100f37395c2edcfd64d040382d10aeb53ad51e1dde34693a8a47aed
+    state: current
+    evidence_ref: "runs/run-01a267c2-caf2-76ad-9fb1-18718c875c09.jsonl#evt-01a267c4-6884-7028-a61f-805d2e36cedc"
+verification:
+  status: passed
+  assurance: agent
+  checks:
+    - id: billing-tests
+      repo_id: repo
+      source: program
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a267c2-caf2-76ad-9fb1-18718c875c09.jsonl#evt-01a267c7-0e52-7155-a6f7-d3dcfa5d8b2c"
+    - id: no-console
+      repo_id: repo
+      source: program
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a267c2-caf2-76ad-9fb1-18718c875c09.jsonl#evt-01a267c7-0e8c-7f7e-90be-3f57c557659c"
+    - id: lint
+      repo_id: repo
+      source: program
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a267c2-caf2-76ad-9fb1-18718c875c09.jsonl#evt-01a267c7-0f4b-7fd6-b56c-9c3b5931b11d"
+    - id: lifecycle-syntax
+      repo_id: repo
+      source: program
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a267c2-caf2-76ad-9fb1-18718c875c09.jsonl#evt-01a267c7-0fa5-7d4f-8de8-9e404f1e10f1"
+    - id: independent-review
+      repo_id: repo
+      source: agent
+      result: passed
+      current: true
+      evidence_ref: "runs/run-01a267c2-caf2-76ad-9fb1-18718c875c09.jsonl#evt-01a267c8-3bd6-76cb-9aa5-9d91eb8432e0"
+policy:
+  - rule: billing
+    repo_id: repo
+    trigger: planned
+    checks:
+      - id: billing-tests
+        passed: true
+      - id: no-console
+        passed: true
+    approval: true
+    sdd: true
+    review: independent
+    status: met
+    evidence_ref: "runs/run-01a267c2-caf2-76ad-9fb1-18718c875c09.jsonl#evt-01a267c2-cb05-769e-a0b5-c5e990ad4e67"

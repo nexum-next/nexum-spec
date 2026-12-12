@@ -1,0 +1,19 @@
+✔ AC-01 creates a draft with its own invoice lines and a 300-cent total (0.728084ms)
+✔ AC-02 issues a draft and records one full payment (0.117958ms)
+✔ AC-03 returns the paid invoice on an exact retry and rejects a conflicting amount (0.221625ms)
+✔ AC-04 rejects underpayment, overpayment and a string amount before accepting the full amount (0.095083ms)
+✔ AC-05 voids issued invoices and rejects transitions outside the lifecycle (0.156208ms)
+✔ AC-06 rejects amounts outside the supported integer cents range (0.121ms)
+✔ AC-06 rejects a large half-cent subtotal even if Number rounds it to integer cents (0.071083ms)
+✔ AC-06 accepts fractional quantities whose exact subtotals are whole cents (0.053333ms)
+✔ AC-06 preserves the exact total when large line amounts cancel out (0.061209ms)
+✔ AC-06 accepts an exact zero-cent payment for a zero-cent invoice (0.090667ms)
+✔ creates and lists todos (0.3495ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 44.961083

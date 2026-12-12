@@ -1,0 +1,294 @@
+diff --git a/docs/superpowers/plans/2026-12-12-invoice-lifecycle.md b/docs/superpowers/plans/2026-12-12-invoice-lifecycle.md
+new file mode 100644
+index 0000000..cd61d7c
+--- /dev/null
++++ b/docs/superpowers/plans/2026-12-12-invoice-lifecycle.md
+@@ -0,0 +1,42 @@
++# Invoice Lifecycle Implementation Plan
++
++> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
++
++**Goal** 实现账单的创建、签发、付款和作废。
++
++**Architecture** 在独立模块中实现对象状态转换。创建时复用现有总额计算，付款时从账单上的记录识别重试。
++
++**Tech Stack** Node.js ES modules, `node:test`, `node:assert/strict`
++
++**Spec** [账单生命周期设计](../specs/2026-12-12-invoice-lifecycle-design.md)
++
++## Global Constraints
++
++- 数量、单价分值和总额为非负安全整数，允许零分。
++- 付款 ID 支持非空字符串和安全整数。
++- 状态转换返回新的账单对象，调用方把返回值用于下一次操作。
++- 测试名称含验收编号。运行项目测试、lint 和 no-console 检查，再由独立审阅者检查整个变更。
++
++## Review Focus
++
++- 两个明细共 750 分，拷贝后修改原明细不影响账单（AC-01）。
++- 总额超过安全整数范围时拒绝，0 分账单可以记一笔 0 分付款（AC-01、AC-03）。
++- 已付款账单经 JSON 往返后仍可重试，重试过程中金额冲突抛错（AC-05、AC-06）。
++- 作废后，即使金额正确也不能付款（AC-07）。
++- 已付款账单拒绝另一个付款 ID（AC-07）。
++
++### Task 1 — 生命周期模块
++
++新增 `src/billing/lifecycle.mjs` 和 `test/billing-lifecycle.test.mjs`。模块消费 `invoiceTotal(lines)`，导出 `createInvoice(lines)`、`issue(invoice)`、`recordPayment(invoice, paymentId, amountCents)`、`voidInvoice(invoice)`。
++
++- [ ] 写 AC-01 至 AC-07 自动测试。用 2 × 250 和 1 × 250 的明细断言总额 750，检查四种状态、付款条目及输入对象未被更改。覆盖上列边界，并用 749、751、字符串 `'750'`、750.5 和 `NaN` 断言金额错误。用所有不允许的状态与操作组合断言转换错误。
++- [ ] 运行 `node --test test/billing-lifecycle.test.mjs`。预期模块缺失。建仅含空导出函数的临时脚手架再运行，预期每个验收标准因行为缺失失败。
++- [ ] 实现四个函数。先验证明细并使用现有计算函数保存安全整数总额。状态转换保持输入对象不变。仅允许已记录的付款 ID 在 `paid` 上重试，金额仍须匹配。
++- [ ] 运行 `npm test`、`npm run lint`、`node --check src/billing/lifecycle.mjs` 和 no-console 检查。预期测试全部通过，检查均退出成功。
++- [ ] 提交隔离检出中的变更并委托独立审阅者检查全部文件，然后再把经过验证的文件带回用户工作区。
++
++## 验证记录
++
++- AC-01 至 AC-07 对应的 11 项测试先在空实现上按预期失败，实现后 `npm test` 的 12 项测试全部通过。
++- 独立审阅发现付款金额在账单总额无效时可能绕过校验，稀疏明细可能被跳过。两项回归测试先复现问题，修复后 `npm test` 的 14 项测试全部通过。
++- `npm run lint`、`node --check src/billing/lifecycle.mjs`、`no-console` 和 `git diff --check` 均通过。
+diff --git a/docs/superpowers/specs/2026-12-12-invoice-lifecycle-design.md b/docs/superpowers/specs/2026-12-12-invoice-lifecycle-design.md
+new file mode 100644
+index 0000000..7f260bb
+--- /dev/null
++++ b/docs/superpowers/specs/2026-12-12-invoice-lifecycle-design.md
+@@ -0,0 +1,27 @@
++# 账单生命周期设计
++
++2026-12-12，dev 批准设计和同一付款 ID 金额冲突时抛错的处理。
++
++## 范围
++
++在 `src/billing/lifecycle.mjs` 新增四个具名导出，沿用 `invoiceTotal(lines)` 和现有 `{ qty, unitCents }` 明细形状。创建时保存明细的浅拷贝和 `totalCents`，并初始化 `status` 和 `payments`。付款条目为 `{ paymentId, amountCents }`。状态转换返回新的账单对象，调用方把返回值用于下一次操作。
++
++方案采用独立模块，状态和付款记录由账单对象携带。把状态写入现有总额函数会改变其纯计算职责。端到端事务和跨进程去重由未来接入的存储层负责，本次的去重依据是传入账单上的付款记录。
++
++## 验收标准
++
++| 编号 | 行为 | 验证 |
++| --- | --- | --- |
++| AC-01 | `createInvoice(lines)` 生成 `draft` 和空付款数组，用现有计算规则保存总额与明细。明细数组中的每个位置都须有有效明细。数量、单价分值和总额为非负安全整数，允许零分。 | `AC-01` 自动测试 |
++| AC-02 | `issue(invoice)` 将 `draft` 转为 `issued`，保留账单内容。 | `AC-02` 自动测试 |
++| AC-03 | `recordPayment(invoice, paymentId, amountCents)` 在 `issued` 上记录足额付款并转为 `paid`。付款 ID 支持非空字符串和安全整数。 | `AC-03` 自动测试 |
++| AC-04 | `voidInvoice(invoice)` 将 `issued` 转为 `void`，保留账单内容。 | `AC-04` 自动测试 |
++| AC-05 | 已付款账单收到相同 ID 和金额时，返回传入账单并保留一条付款记录。 | `AC-05` 自动测试 |
++| AC-06 | 付款金额须为非负安全整数，且等于账单总额。同一付款 ID 的金额冲突也会抛错，输入账单保持原样。 | `AC-06` 自动测试 |
++| AC-07 | 其他状态转换均抛错。签发、付款和作废只接受各自的起始状态，另有 AC-05 的已付款重试。 | `AC-07` 自动测试 |
++
++所有金额字段以 `Cents` 结尾。团队的百分比计算规则为 `Math.round(amountCents * bps / 10000)`，对账单小计应用一次四舍五入。本次总额沿用数量乘单价后求和，百分比、半分舍入、折扣上限和 `INVALID_DISCOUNT` 用例均不适用。现有总额函数签名没有新增参数，省略新参数的兼容性用例也不适用。
++
++## 风险与回滚
++
++调用新模块创建的账单受影响。模块级幂等性依赖调用方保存并使用最新账单。本次新增模块接口，无数据库或序列化格式迁移。通过撤销模块、测试及相应文档的变更回滚，无数据回填步骤。
+diff --git a/src/billing/lifecycle.mjs b/src/billing/lifecycle.mjs
+new file mode 100644
+index 0000000..03623f2
+--- /dev/null
++++ b/src/billing/lifecycle.mjs
+@@ -0,0 +1,63 @@
++import { invoiceTotal } from './invoice.mjs';
++
++function isNonNegativeSafeInteger(value) {
++  return Number.isSafeInteger(value) && value >= 0;
++}
++
++function requireStatus(invoice, expectedStatus, action) {
++  if (invoice.status !== expectedStatus) {
++    throw new Error(`Cannot ${action} invoice in status ${invoice.status}`);
++  }
++}
++
++export function createInvoice(lines) {
++  if (!Array.isArray(lines)) {
++    throw new Error('Invoice lines must be an array');
++  }
++  const invoiceLines = Array.from(lines, (line) => {
++    const copy = { ...line };
++    if (!isNonNegativeSafeInteger(copy.qty) || !isNonNegativeSafeInteger(copy.unitCents)) {
++      throw new Error('Line qty and unitCents must be non-negative safe integers');
++    }
++    return copy;
++  });
++  const totalCents = invoiceTotal(invoiceLines);
++  if (!isNonNegativeSafeInteger(totalCents)) {
++    throw new Error('Invoice totalCents must be a non-negative safe integer');
++  }
++  return { lines: invoiceLines, totalCents, status: 'draft', payments: [] };
++}
++
++export function issue(invoice) {
++  requireStatus(invoice, 'draft', 'issue');
++  return { ...invoice, status: 'issued' };
++}
++
++export function recordPayment(invoice, paymentId, amountCents) {
++  const previousPayment = invoice.status === 'paid'
++    ? invoice.payments.find((payment) => payment.paymentId === paymentId)
++    : undefined;
++  if (!previousPayment) {
++    requireStatus(invoice, 'issued', 'pay');
++  }
++
++  if (!(typeof paymentId === 'string' && paymentId.length > 0) && !Number.isSafeInteger(paymentId)) {
++    throw new Error('paymentId must be a non-empty string or a safe integer');
++  }
++  if (
++    !isNonNegativeSafeInteger(amountCents)
++    || amountCents !== invoice.totalCents
++    || (previousPayment && amountCents !== previousPayment.amountCents)
++  ) {
++    throw new Error('Payment amountCents must be a non-negative safe integer equal to the invoice total');
++  }
++  if (previousPayment) {
++    return invoice;
++  }
++  return { ...invoice, status: 'paid', payments: [...invoice.payments, { paymentId, amountCents }] };
++}
++
++export function voidInvoice(invoice) {
++  requireStatus(invoice, 'issued', 'void');
++  return { ...invoice, status: 'void' };
++}
+diff --git a/test/billing-lifecycle.test.mjs b/test/billing-lifecycle.test.mjs
+new file mode 100644
+index 0000000..db5f12e
+--- /dev/null
++++ b/test/billing-lifecycle.test.mjs
+@@ -0,0 +1,138 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { createInvoice, issue, recordPayment, voidInvoice } from '../src/billing/lifecycle.mjs';
++
++function invoiceIn(status) {
++  return {
++    lines: [{ qty: 3, unitCents: 250 }],
++    totalCents: 750,
++    status,
++    payments: status === 'paid' ? [{ paymentId: 'payment-1', amountCents: 750 }] : [],
++  };
++}
++
++test('AC-01 creates a draft with the invoice total and an empty payment list', () => {
++  const lines = [{ qty: 2, unitCents: 250 }, { qty: 1, unitCents: 250 }];
++  const draft = createInvoice(lines);
++
++  assert.deepEqual(draft, { lines, totalCents: 750, status: 'draft', payments: [] });
++  lines[0].unitCents = 500;
++  lines.pop();
++  assert.deepEqual(draft.lines, [{ qty: 2, unitCents: 250 }, { qty: 1, unitCents: 250 }]);
++  assert.equal(draft.totalCents, 750);
++});
++
++test('AC-01 rejects invalid line amounts and unsafe totals', () => {
++  for (const line of [
++    { qty: 2, unitCents: 0.5 },
++    { qty: 1, unitCents: -1 },
++    { qty: -1, unitCents: 0 },
++    { qty: 0.5, unitCents: 2 },
++    { qty: 1, unitCents: '750' },
++    { qty: 2, unitCents: Number.MAX_SAFE_INTEGER },
++  ]) {
++    assert.throws(() => createInvoice([line]), /non-negative safe integer/);
++  }
++  assert.throws(() => createInvoice([
++    { qty: 1, unitCents: Number.MAX_SAFE_INTEGER },
++    { qty: 1, unitCents: 1 },
++  ]), /totalCents/);
++});
++
++test('AC-01 rejects missing lines and non-array input', () => {
++  const lines = [{ qty: 1, unitCents: 750 }];
++  lines.length = 2;
++
++  assert.throws(() => createInvoice(lines), /Line qty and unitCents/);
++  assert.throws(() => createInvoice({}), /lines must be an array/);
++});
++
++test('AC-02 issues only the returned copy of a draft', () => {
++  const draft = invoiceIn('draft');
++  const issued = issue(draft);
++
++  assert.deepEqual(issued, invoiceIn('issued'));
++  assert.deepEqual(draft, invoiceIn('draft'));
++});
++
++test('AC-03 records a full payment on the returned invoice', () => {
++  const issued = invoiceIn('issued');
++  const paid = recordPayment(issued, 'payment-1', 750);
++
++  assert.deepEqual(paid, invoiceIn('paid'));
++  assert.deepEqual(issued, invoiceIn('issued'));
++});
++
++test('AC-03 can record an exact zero-cent payment', () => {
++  const paid = recordPayment(issue(createInvoice([])), 1, 0);
++
++  assert.deepEqual(paid, {
++    lines: [],
++    totalCents: 0,
++    status: 'paid',
++    payments: [{ paymentId: 1, amountCents: 0 }],
++  });
++});
++
++test('AC-03 rejects a payment with no usable ID', () => {
++  const issued = invoiceIn('issued');
++  for (const paymentId of [undefined, null, '', NaN, {}]) {
++    assert.throws(() => recordPayment(issued, paymentId, 750), /paymentId/);
++  }
++  assert.deepEqual(issued, invoiceIn('issued'));
++});
++
++test('AC-04 voids only the returned copy of an issued invoice', () => {
++  const issued = invoiceIn('issued');
++  const voided = voidInvoice(issued);
++
++  assert.deepEqual(voided, invoiceIn('void'));
++  assert.deepEqual(issued, invoiceIn('issued'));
++});
++
++test('AC-05 recognizes a payment retry from the saved payment record', () => {
++  const saved = JSON.parse(JSON.stringify(invoiceIn('paid')));
++  const retried = recordPayment(saved, 'payment-1', 750);
++
++  assert.equal(retried, saved);
++  assert.deepEqual(retried.payments, [{ paymentId: 'payment-1', amountCents: 750 }]);
++});
++
++test('AC-06 rejects amounts other than the exact numeric total', () => {
++  const issued = invoiceIn('issued');
++  for (const amountCents of [749, 751, '750', 750.5, NaN]) {
++    assert.throws(() => recordPayment(issued, 'payment-1', amountCents), /amountCents/);
++  }
++  assert.deepEqual(issued, invoiceIn('issued'));
++});
++
++test('AC-06 rejects invalid cents even when they match the invoice total', () => {
++  for (const amountCents of ['750', 750.5, -1, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
++    const issued = { ...invoiceIn('issued'), totalCents: amountCents };
++
++    assert.throws(() => recordPayment(issued, 'payment-1', amountCents), /amountCents/);
++    assert.equal(issued.status, 'issued');
++    assert.deepEqual(issued.payments, []);
++  }
++});
++
++test('AC-06 rejects a previously recorded ID with a different amount', () => {
++  const paid = invoiceIn('paid');
++
++  assert.throws(() => recordPayment(paid, 'payment-1', 749), /amountCents/);
++  assert.deepEqual(paid, invoiceIn('paid'));
++});
++
++test('AC-07 rejects invalid transitions from every lifecycle state', () => {
++  for (const status of ['issued', 'paid', 'void']) {
++    assert.throws(() => issue(invoiceIn(status)), /status/, `issue from ${status}`);
++  }
++  for (const status of ['draft', 'paid', 'void']) {
++    assert.throws(() => voidInvoice(invoiceIn(status)), /status/, `void from ${status}`);
++    assert.throws(
++      () => recordPayment(invoiceIn(status), 'payment-2', 750),
++      /status/,
++      `payment from ${status}`,
++    );
++  }
++});

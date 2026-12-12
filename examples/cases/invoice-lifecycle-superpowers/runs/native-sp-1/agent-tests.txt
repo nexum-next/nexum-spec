@@ -1,0 +1,22 @@
+✔ AC-01 creates a draft with the invoice total and an empty payment list (1.150292ms)
+✔ AC-01 rejects invalid line amounts and unsafe totals (0.2795ms)
+✔ AC-01 rejects missing lines and non-array input (0.133042ms)
+✔ AC-02 issues only the returned copy of a draft (0.287334ms)
+✔ AC-03 records a full payment on the returned invoice (0.130292ms)
+✔ AC-03 can record an exact zero-cent payment (0.073875ms)
+✔ AC-03 rejects a payment with no usable ID (0.110042ms)
+✔ AC-04 voids only the returned copy of an issued invoice (0.06775ms)
+✔ AC-05 recognizes a payment retry from the saved payment record (0.081958ms)
+✔ AC-06 rejects amounts other than the exact numeric total (0.118458ms)
+✔ AC-06 rejects invalid cents even when they match the invoice total (0.084375ms)
+✔ AC-06 rejects a previously recorded ID with a different amount (0.050917ms)
+✔ AC-07 rejects invalid transitions from every lifecycle state (0.094875ms)
+✔ creates and lists todos (0.340833ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 54.621

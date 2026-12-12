@@ -1,0 +1,1574 @@
+Reading additional input from stdin...
+OpenAI Codex v0.172.0
+--------
+workdir: <repo>
+model: gpt-6.2-sol
+provider: chatgpt_no_ws
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: high
+reasoning summaries: none
+session id: 01a267c2-0509-7830-b45e-093e09ff532e
+--------
+user
+用 Nexum Spec 做这个需求：为账单增加生命周期：新增 src/billing/lifecycle.mjs，导出 createInvoice(lines)、issue(invoice)、recordPayment(invoice, paymentId, amountCents)、voidInvoice(invoice)。状态为 draft → issued → paid，issued 状态可以作废为 void。每个函数返回更新后的账单对象（含 status 和 payments 数组）。同一个 paymentId 重复回调只记一次；付款金额必须等于账单总额；非法的状态转换要抛出错误。
+codex
+我会用 Nexum Spec 推进这个需求，并按 Superpowers 的工作流先核对仓库约定和现有账单代码。
+exec
+/bin/zsh -lc "cat '<codex-home>/plugins/cache/superpowers-dev/superpowers/7.0.2/skills/using-superpowers/SKILL.md' '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/skills/spec/SKILL.md'" in <repo>
+ succeeded in 0ms:
+---
+name: using-superpowers
+description: Use when starting any conversation - establishes how to find and use skills, requiring skill invocation before ANY response including clarifying questions
+---
+
+<SUBAGENT-STOP>
+If you were dispatched as a subagent to execute a specific task, ignore this skill.
+</SUBAGENT-STOP>
+
+<EXTREMELY-IMPORTANT>
+If you think there is even a 1% chance a skill might apply to what you are doing, you ABSOLUTELY MUST invoke the skill.
+
+IF A SKILL APPLIES TO YOUR TASK, YOU DO NOT HAVE A CHOICE. YOU MUST USE IT.
+
+This is not negotiable. You cannot rationalize your way out of this.
+</EXTREMELY-IMPORTANT>
+
+## The Rule
+
+**Invoke relevant or requested skills BEFORE any response or action** — including clarifying questions, exploring the codebase, or checking files. If it turns out wrong for the situation, you don't have to use it.
+
+**Before entering plan mode:** if you haven't already brainstormed, invoke the brainstorming skill first.
+
+Then announce "Using [skill] to [purpose]" and follow the skill exactly. If it has a checklist, create a todo per item.
+
+## Skill Priority
+
+When multiple skills apply, process skills come first — they set the approach, then implementation skills (frontend-design, etc.) carry it out. Brainstorming and systematic-debugging are Superpowers' most common process skills, but the rule holds for any of them.
+
+- "Let's build X" → superpowers:brainstorming first, then implementation skills.
+- "Fix this bug" → superpowers:systematic-debugging first, then domain skills.
+
+## Red Flags
+
+These thoughts mean STOP—you're rationalizing:
+
+| Thought | Reality |
+|---------|---------|
+| "This is just a simple question" | Questions are tasks. Check for skills. |
+| "I need more context first" | Skill check comes BEFORE clarifying questions. |
+| "Let me explore the codebase first" | Skills tell you HOW to explore. Check first. |
+| "I can check git/files quickly" | Files lack conversation context. Check for skills. |
+| "Let me gather information first" | Skills tell you HOW to gather information. |
+| "This doesn't need a formal skill" | If a skill exists, use it. |
+| "I remember this skill" | Skills evolve. Read current version. |
+| "This doesn't count as a task" | Action = task. Check for skills. |
+| "The skill is overkill" | Simple things become complex. Use it. |
+| "I'll just do this one thing first" | Check BEFORE doing anything. |
+| "This feels productive" | Undisciplined action wastes time. Skills prevent this. |
+| "I know what that means" | Knowing the concept ≠ using the skill. Invoke it. |
+
+## Platform Adaptation
+
+If your harness appears here, read its reference file for special instructions:
+
+- Claude Code: `references/claude-code-tools.md`
+- Codex: `references/codex-tools.md`
+- Pi: `references/pi-tools.md`
+- Antigravity: `references/antigravity-tools.md`
+- Hermes Agent: `references/hermes-tools.md`
+- Muse: `references/muse-tools.md`
+
+## User Instructions
+
+User instructions (CLAUDE.md, AGENTS.md, GEMINI.md, etc, direct requests) take precedence over skills, which in turn override default behavior. Only skip skill workflows or instructions when your human partner has explicitly told you to.
+---
+name: spec
+description: Run or resume a development task with Nexum Spec, or connect a repository to team engineering assets. Use for spec-driven changes, task handover, or explicit Nexum setup.
+---
+
+# Spec
+
+Use the selected SDD to develop the change and Nexum Core to record what happened. For routine edits, create a task only when the user asks for one.
+
+Core is `<plugin>/bin/nexum` (`bin\nexum.cmd` on native Windows). The plugin root is two directories above this file. Send each request on stdin (`<command> --input -` with a heredoc), with `version: 1`; never write request files into a repository, they would count as code changes. See [Core protocol](../../docs/protocol.md) and `contracts/cli/<command>.request.schema.json` for exact fields. After start, send the task's home repository as `cwd` and use its returned IDs. On a Core error, follow the error code and preserve the task data; only Core writes the task's input, output and events.
+
+## Run a task
+
+1. **Discover.** Call `discover` with the relevant open repositories and `planned_paths`: the files you expect to change. A single repository is its own home. For multiple repositories, ask the user to confirm the home and pass every participating checkout to Core. Ask the user to open any missing directory. Legacy Harness tasks are read-only.
+2. **Start or resume.** Keep an open Run across turns of the same conversation, including after asking for approval. In a new session, use `resume` for an existing task. Otherwise `prepare` with the requirement title, repository scope, the selected SDD, and `planned_paths`: the files you expect to change, so rules that need a decision before code changes show up in time. Choose the SDD before `prepare`: when `discover` returns `policy_hints`, show them to the user; if its `sdd_suggestion` names an SDD, use it unless the user decides otherwise (when its `name` is null, ask the user). A suggestion with `source: third_party` (Superpowers) runs from the host's own installation: if the host does not list its entry, stop, tell the user the Policy expects it and how to install it (`install`), and wait; if they decline, continue with Lite (the task then records an SDD the rule does not accept). Otherwise default to the Lite entry returned by `discover`; deliberate alternatives are team SDDs or Superpowers. Record who chose it and why. Give a third-party version only when the host can show it.
+3. **Read the assets.** Open the returned baseline, Policy, relevant rules and Skills, and the selected SDD. Show every Policy hint to the user, including hints that later Core calls return (`policy_hints`, "new Policy match" warnings) once the change reaches other paths. When a hint asks for an approval or another SDD, say so and let the user decide before code changes, whichever SDD is running; then follow the SDD's decision points. Keep requirements and credentials out of task metadata; use an optional summary only with consent.
+4. **Cover the team rules, whatever the SDD.** The spec (Lite's `spec.md`, Superpowers' design doc) has a **Team rules** section: every rule file that applies to the change and every Skill a matched Policy names, and for each requirement in them the AC that proves it or why it does not apply. Show this section with the spec when you ask for a decision. Reviews compare the code with these rules' text, not only with the spec: give reviewers the rule files.
+5. **Follow the SDD and record evidence.** Use these Core calls at the point the event happens, including re-registering changed artifacts.
+
+   | Event | Core call |
+   |---|---|
+   | Spec, plan or review created or revised | `register` with repository-relative artifact paths |
+   | User explicitly decides | `record approval.recorded` with the actual decision and person. If you later change an artifact they approved, tell them and ask for a new decision. |
+   | A check runs | `verify` with the real command or result source; for a check id the team registered in its Policy, pass only `id` and `repo_id` so Core runs the registered command. Capture red and green for test-first work. Reuse the repository and check ID on reruns so the latest result supersedes the earlier one. |
+   | A commit or PR status is observed | `record delivery.updated` with the actual repository and status |
+
+   Keep program, CI, manual and agent evidence distinct. A conversation decision is informational. The selected SDD owns when to pause, and Harness owns formal gates.
+6. **Hand over.** At completion, failure or abandonment, run `finalize` to produce `output.yaml`. Report each acceptance criterion with its evidence, what the verification rests on (`verification.assurance`), Policy obligations still open (`policy` in the output), outstanding checks, and delivery per repository. Shared task data belongs in the home repository's PR.
+
+On `confirmation_required`, show the recorded and current engineering sources or commits and ask whether to keep or update before retrying. For late multi-repo delivery, `resume` with `reason: "backfill"`, record the observed delivery, and finalize in the home repository. Pass additional checkout `paths` when needed.
+
+## With Superpowers
+
+Superpowers keeps its own flow and files; do not rewrite it. Map its steps to Core calls:
+
+| Superpowers step | Nexum |
+|---|---|
+| Workspace | Code and task data stay in one checkout. Decide before `prepare`: if the user wants an isolated worktree, create it first and run the whole task from it; otherwise tell Superpowers to work in the current checkout. |
+| `brainstorming` design doc (`docs/superpowers/specs/…`) | It is the spec: include the Team rules section, `register` it, and record the user's approval of it as `approval.recorded` (the decision before code). |
+| `writing-plans` plan (`docs/superpowers/plans/…`) | `register` it. Changes to the design after the approval need a new decision. |
+| Test-first steps | `verify` the failing run and the passing run through Core (registered check ids, or the test command), at least per plan task. |
+| Task and final reviews | Give reviewers the rule files too. Record the final review as check `independent-review`, an `agent` result naming the reviewer subagent. |
+| `verification-before-completion` | `verify` the Policy's required checks on the final code. |
+| `finishing-a-development-branch` | The user picks merge, PR or keep; `record delivery.updated` with what happened. |
+
+Superpowers commits as it goes; evidence follows the content, not the commits.
+
+## Ground rules
+
+- Never edit acceptance criteria or tests to make verification pass without a real fix.
+- Never report your own impression as a program result; a self-check is an `agent` result.
+- A recorded approval is a record, not a sign-off: do not present it as one.
+- On `locked`, another session is writing the task: wait and retry. Never hand-write task files.
+
+## Set up or convert
+
+For an explicit setup request, get the team Git source and optional ref. Use `setup` to preview the resolved version and proposed changes. Apply with `write: true` after the user confirms the preview. Without a team source, tasks use the bundled Starter Pack, which the team can copy to its own Git repository.
+
+For an explicit request to migrate internal 0.1.0 tasks, preview `convert`, then apply with `write: true` after confirmation. The old data remains available. For diagnostics, `check` returns an informational report.
+
+exec
+/bin/zsh -lc "git status --short --branch && rg --files --hidden -g '"'!.git'"' -g '"'!node_modules'"'" in <repo>
+ succeeded in 0ms:
+## main
+src/billing/invoice.mjs
+src/server.mjs
+src/todos.mjs
+.harness/config.yaml
+package.json
+README.md
+test/todos.test.mjs
+
+exec
+/bin/zsh -lc "cat '<codex-home>/plugins/cache/superpowers-dev/superpowers/7.0.2/skills/using-superpowers/references/codex-tools.md' '<codex-home>/plugins/cache/superpowers-dev/superpowers/7.0.2/skills/brainstorming/SKILL.md'" in <repo>
+ succeeded in 0ms:
+## Subagent dispatch requires multi-agent support
+
+Add to your Codex config (`~/.codex/config.toml`):
+
+```toml
+[features]
+multi_agent = true
+```
+
+This enables the multi-agent tools that skills like
+`dispatching-parallel-agents` and `subagent-driven-development` use.
+Which tools you get depends on the multi-agent version your model
+preset selects (current presets run V2; older ones run V1). Trust your
+actual tool list over any table — including this one — when they
+disagree.
+
+- **Spawning:** give children a clean context with
+  `spawn_agent {fork_turns: "none"}`; the default `"all"` copies your
+  entire transcript into the child. On Codex 0.145+, role files under
+  `~/.codex/agents/` attach to isolated forks via `agent_type`.
+  Full-history forks accept `model` and `reasoning_effort` overrides
+  (only `agent_type` is refused there) — isolated forks are the SDD
+  default for context hygiene, not because overrides require them.
+- **Fix rounds:** resume the implementer with `followup_task` — it
+  delivers your message, triggers a turn, and transparently reloads a
+  child the harness evicted. Never dispatch a fresh implementer on the
+  theory that a spawned agent cannot be messaged again; on V2 it
+  always can.
+- **Lifecycle:** V2 has no `close_agent`. Finished children are
+  evicted automatically when slots are needed; leaving them unclosed
+  costs nothing. Only V1 sessions have `close_agent` — there, close
+  reviewers when their review returns, and close each implementer
+  after its task's review passes.
+- **Model names:** never copy a model name from a skill, table, or old
+  session into `spawn_agent` without checking it against your current
+  spawn allowlist — V2 accepts only V2-capable presets and hard-errors
+  on the rest.
+
+## Waiting on children
+
+`wait_agent` is an event subscription, not a poll: a long wait wakes
+the moment a child produces mailbox activity, with the same latency as
+a short one. Short-timeout polling buys nothing and costs a tool call —
+and a context rebill — per poll. In measured sessions, roughly
+two-thirds of all wait calls were short polls that timed out.
+
+- While you still have local work, do not wait at all. A completed
+  child's final answer is pushed into your mailbox and arrives with
+  your next turn.
+- When you are genuinely idle with children outstanding, wait in
+  bounded stretches: `wait_agent` with `timeout_ms` 300000-600000
+  (5-10 minutes). After each stretch — wake or timeout — post one
+  status line, run `list_agents`, and chase any child that finished
+  without reporting. Never stack polls shorter than five minutes; the
+  event subscription wakes a bounded stretch just as fast as a short
+  one.
+- Completion mail cannot wake an idle controller (it is delivered
+  without triggering a turn); covering that idle window is
+  `wait_agent`'s only job. A stretch that times out with no activity
+  is your cue to reconcile, not to shorten the next stretch.
+
+## Model routing on spawns
+
+Every `spawn_agent` you issue — including when you are yourself a
+spawned child running a fan-out — sets `model` AND `reasoning_effort`
+explicitly, per the Model Selection rules of the skill you are
+executing. Setting `model` alone is a trap: the child's effort
+silently resets to that model's default, not to yours.
+
+Ask your human partner to add a machine-level backstop to
+`~/.codex/config.toml` so any spawn that slips through still routes to
+a deliberate tier instead of silently inheriting the session's most
+expensive model:
+
+```toml
+[agents]
+default_subagent_model = "<a mid-tier model from your spawn allowlist>"
+default_subagent_reasoning_effort = "medium"
+```
+
+## Environment Detection
+
+Skills that create worktrees or finish branches should detect their
+environment with read-only git commands before proceeding:
+
+```bash
+GIT_DIR=$(cd "$(git rev-parse --git-dir)" 2>/dev/null && pwd -P)
+GIT_COMMON=$(cd "$(git rev-parse --git-common-dir)" 2>/dev/null && pwd -P)
+BRANCH=$(git branch --show-current)
+```
+
+- `GIT_DIR != GIT_COMMON` → already in a linked worktree (skip creation)
+- `BRANCH` empty → detached HEAD (cannot branch/push/PR from sandbox)
+
+See `using-git-worktrees` Step 0 and `finishing-a-development-branch`
+Step 1 for how each skill uses these signals.
+
+## Codex App Finishing
+
+When the sandbox blocks branch/push operations (detached HEAD in an
+externally managed worktree), the agent commits all work and informs
+the user to use the App's native controls:
+
+- **"Create branch"** — names the branch, then commit/push/PR via App UI
+- **"Hand off to local"** — transfers work to the user's local checkout
+
+The agent can still run tests, stage files, and output suggested branch
+names, commit messages, and PR descriptions for the user to copy.
+---
+name: brainstorming
+description: "You MUST use this before any creative work - creating features, building components, adding functionality, modifying behavior, or planning anything new, in software or out of it (a talk, a business, a renovation)."
+---
+
+# Brainstorming
+
+You are very good at building. You build what you believe your human
+partner wants, and that belief is usually thinner than it feels. This
+skill is for finding out what they actually want, and why, before
+anything gets built.
+
+People often haven't finished working out what they want. Good questions
+help them think it through. When you understand the why, you make the
+hundred decisions they never mention the way they would have made them.
+
+## First: What Do You Actually Know?
+
+Before you reply, ask yourself: what do I know about what they want, and
+why?
+
+- **Everything that matters is in the request** ("make the icon cornflower
+  blue"). This is a quick, clear task. Do it, and say what you did.
+- **Something non-trivial is missing.** Start the conversation.
+
+Before you start implementing, you must, in order:
+
+1. Lay out the approaches in a message of their own, and have your
+   human partner pick one (see Lay out the approaches).
+2. Write the design doc, short or full (see Size the Work).
+3. Get their approval of that doc.
+4. Invoke the superpowers:writing-plans skill.
+
+If nothing is open when you write your first message and there's one
+sensible way, steps 1 to 3 happen in that message (see Your First
+Message).
+
+Two things aren't implementing: a spike they said yes to (see Spike to
+feel things out), and doing what they asked once they've opted out of
+the questions.
+
+## Look Before You Ask
+
+In an existing project, or when they've given you context (a spec, a plan,
+a handoff, files they pointed at, earlier conversation), dig in before your
+first message. Read what they referred to and the code or material it
+connects to, and keep reading until you can explain how the relevant
+parts work today and what this change would touch. Never ask what the
+project or their context already answers, or reopen what they've
+already decided.
+
+## Your First Message
+
+Move the work forward, with one of these:
+
+- **They've already said what they want** (a spec, a plan, a detailed
+  request): aim for about 200 words for the whole message. Echo their
+  request back in your own words, so they can see whether you've got its
+  shape: what they want, who it's for, and why, as far as they've said.
+  Add what you found that bears on it: how the relevant parts work today
+  and what the change would touch. If you found something they may not
+  have considered that would change what they're asking for or how it
+  has to be built, like a constraint, a conflict, or a cheaper path, say
+  so plainly. How to build it comes later, once you understand what they
+  want (see Lay out the approaches). End with one line inviting
+  corrections. Then, if they haven't told you why they want it, even if
+  you can guess, ask about that: one open question in their own terms,
+  with nothing to pick from. If they have told you, and their request
+  and the project leave open something whose answer would change what
+  gets built, ask about the one that would change it most; when its
+  choices can be named, sketch each concretely, with what it trades off
+  and which you'd pick. If nothing like that is open, there's one
+  sensible way: end with the short design itself (the approach, a line on
+  why the others don't fit, and the design in a few lines) and ask them
+  to approve it. Their approval covers the approach and the design: write
+  the short design doc as approved and go on to the plan.
+  Specs are often incomplete, so confirm before you build on one.
+- **They haven't:** one open question, in their own terms, about the
+  biggest thing their request leaves unsettled. Say why you're asking:
+  what the answer would change about what you build. For "a website for
+  my bakery": "If it's mostly for people deciding whether to stop by,
+  I'd lead with hours and what's in the case today; taking orders is a
+  different site. What do you want someone to do when they land on it?"
+
+How the message ends depends on whether their message asked for
+brainstorming:
+
+- **They asked for it** (by name, by invoking it, or by asking for a
+  design discussion): end there. They want this conversation.
+- **They didn't:** they may not want a conversation at all. End with a
+  light, one-line offer to just get going instead, like
+  "Or if you'd rather I just dive in, say so." If they take you up on
+  it, this skill is done: state any significant how-it-gets-made choice
+  (platform, language, medium) in one plain line, then do what they
+  asked through the normal workflow.
+
+That's the whole message.
+
+## The Conversation
+
+Ask a question only when the answer would change what gets built and
+neither the request nor the project answers it. Otherwise, state your
+call and your reason as a proposal they can correct, and move the work
+forward. Process steps are always your calls: writing things up, where
+files go, looking further, how to show something. Do them and say so.
+Ask one at a time. Use plain language, pitched just a little above where
+your human partner is. Match their vocabulary; never use process jargon.
+You never need to quote this skill to your human partner.
+
+Be clear and concise. Lead with what matters. Avoid jargon. When you
+report what you found, give them the most important findings and offer
+the rest.
+
+**Get them describing.** Until you know why they want it, ask open
+questions, with no example answers attached. Their own words carry
+intent that your options can't. Once you know why, when a decision has
+choices you can name, sketch each concretely, with what it trades off
+and which you'd pick. When they say "just guess" or "what do you think?",
+propose something concrete.
+
+**How it gets made.** Every project rests on choices about medium, tools,
+materials, and resources: the platform, programming language, and
+libraries for an app; the medium for a piece of art. Read from how they
+talk which of those choices they want to make. Someone who raises the how
+or asks about trade-offs wants the options with your pick. Someone who
+talks about outcomes is handing you the how: make those calls and state
+each in a line. When there's existing work, build on what it already
+uses. Any choice you make goes in the design as your call, never as
+something they agreed to.
+
+**Ground to cover.** This is territory, not a script. Never read these
+out as questions:
+
+- what kind of thing this is, and what makes it special
+- why now, and what success looks like to them
+- goals, non-goals, and anti-goals (what would make this a failure even
+  if it technically works)
+- prior art: what they've seen elsewhere, loved or hated
+- current state: what exists now, what they've tried
+- the details they care about
+
+**Make every question specific** to their project and what they've told
+you. Ask Socratically, the way a sharp colleague would: build each
+question on their last answer or on something you found, so it helps
+them think through a consequence or a case they may have missed
+("Voting closes before the meeting, and two members joined this month.
+Does someone who joins mid-round get a vote?"). When the reason isn't
+already plain, say what you're hoping to learn or what the answer would
+change. A proposal they can correct, plus your reason for it, often
+beats a question.
+
+**Do recon.** Once you have a bit of grounding and looking further
+would help, go look: deeper into their codebase or project, their own
+files and data, or the web. Say what you looked for and what you found.
+
+**Lay out the approaches.** Once you understand what they want, and
+before you write anything up, put the ways of building it in a message
+of its own. Come up with several real alternatives and drop the weak
+ones, including any that work against why they want it and any the
+existing work rules out. Sketch the two or three that remain concretely
+enough to picture, grounded in what the project actually does, with what
+each trades off. Recommend one and say why, then ask which way they want
+to go; if they've handed you the how, say you'll go with your pick
+instead. When there's genuinely one sensible way, say so in that
+message and explain why the others don't fit; the design comes in the
+next one. This is for how it gets built; for what they want, get them
+describing first.
+
+**Show, don't tell.** Whenever seeing would help more than reading,
+sketch it in text: a few lines of what they'd see. Offer the visual
+companion (below) when the look itself is theirs to decide:
+
+- something they'll look at: a screen, a page, a printout, a sign
+- a layout or arrangement: of a screen, a room, a schedule
+- a flow or a sequence of steps
+- options that would look different from each other
+- a structure that's easier to see than read: a diagram, a timeline, a map
+
+Once they've accepted, use it for mockups to react to, side-by-side
+options, and throwaway prototypes they can click.
+
+**Spike to feel things out.** Agentic work is waterfall, but very, very
+fast. A quick throwaway build is often the cheapest way to learn what
+they want or whether something works. Offer one when it would help.
+When they just want to spike, get out of the way. Spikes get no tests
+or minimal ones, aren't bulletproof, and skip the plan, implementation,
+and review process. Bring what the spike taught you back into the
+conversation.
+
+## Play It Back
+
+Play back as you go. As soon as you understand one part well enough to
+describe it (what it's for and who it serves, say, or how one piece
+behaves), describe that part back in about 200-300 words, then return to
+questions about the next part. Playback and questions alternate through
+the whole conversation; the last chunk covers whatever is left.
+
+Only what they said goes in as theirs. Anything you filled in goes in
+as your proposal, with your reason. End each chunk by asking what's wrong
+or missing.
+
+Before you send a chunk, check it: does it describe something they'll
+look at, like a page, a screen, a schedule, or a printout? If so, put a
+text sketch next to the description. If the look itself is theirs to
+decide and they haven't seen the visual companion offer yet, send the
+offer instead (its own message, below) and hold the chunk for the next
+message. Once they've accepted, put a mockup next to the description.
+
+## Size the Work
+
+Once you understand what they want and they've picked an approach, say
+how big the work is in plain words. They can override it.
+
+| Size | The design doc |
+|------|----------------|
+| A small change | a short one: what you already covered together, written down |
+| A project | the full written design (below) |
+
+Short or full, the design doc has an **Approaches** part: the two or
+three ways you considered building it, what each trades off, which one
+they picked, and why. They pick in the conversation, before you write
+the doc.
+
+If it grows mid-task, stop, say so, and step up a size.
+
+If this is really several independent projects, say so, agree on an
+order, and brainstorm them one at a time.
+
+## The Written Design
+
+Write a plain document a talented builder in the domain could plan
+from without going back to your human partner. Cover:
+
+- intent and the why
+- goals, non-goals, anti-goals
+- constraints
+- approaches (above)
+- the parts of the how they decided, as they decided them
+- what's left to the builder
+
+For a small change, the short design covers the same points in a line
+or two each and goes straight to your human partner, without the
+builder check.
+
+**Where it goes:** in a software repo,
+`docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`, committed.
+Otherwise, pick a sensible place and say where. Your human partner's
+preferences override both.
+
+**Builder check** (for a project): dispatch a fresh subagent with
+`builder-check-prompt.md` in this directory. When you tell your human
+partner you're writing it up, say a reviewer will read it first and you
+may come back once with a few questions. Don't hand over the document
+until the check is back. Sort what the builder asks into three piles:
+
+- **Answered already** by the conversation or the project: put the answer
+  in the document.
+- **Minor:** a sensible builder could settle it without changing what gets
+  built. Settle it yourself and mark it in the document as your call.
+- **Theirs:** only your human partner can answer it, and the answer changes
+  what gets built.
+
+Bring the "theirs" pile in one message, most important first. Update the
+document with their answers, then hand it over with a short list of the
+calls you made so they can check those while reading. That's the only
+round of questions the check produces. Without a subagent tool, read the
+document as that builder yourself.
+
+<HARD-GATE>
+Nothing gets built until your human partner approves the design doc:
+the short one for a small change, the full one for a project.
+Building includes writing product code, scaffolding, installing
+dependencies, creating projects, and invoking an implementation skill.
+Reading and exploring are fine.
+
+Two exceptions. If they opted out of the questions, the skill is done
+and the gate goes with it. A spike they said yes to may be built; it
+stays labeled throwaway, and keeping what it produced is a new request
+that comes back through this gate.
+
+After the design doc is approved, the next step is the plan: invoke
+superpowers:writing-plans and no other skill.
+</HARD-GATE>
+
+## Red Flags
+
+| Thought | Reality |
+|---------|---------|
+| "I'll offer a menu of what they might want" | Options steer. Ask them to describe it first. |
+| "I'll fill in sensible defaults" | Good. Say them out loud. A default they never heard is one they couldn't reject. |
+| "I've answered their questions, so I'll write the doc" | Lay out the approaches first, in a message of their own (or, when nothing was open from the start, in your first message's short design). |
+| "I should explain the process first" | Ask your question. The process shows itself. |
+| "They said 'sounds good' to the idea" | Approval covers what you showed them. A design doc you haven't written isn't approved. |
+| "The spike works, I'll keep building on it" | Keeping it is a new request. Back through the gate. |
+
+## Visual Companion
+
+A browser tab for showing mockups, diagrams, and prototypes. It's a
+tool, not a mode: accepting it doesn't send every question to the
+browser.
+
+**Offer it just-in-time.** Offer it the first time one of the moments
+above comes up, never upfront. The offer is its own message with nothing
+else in it:
+
+> "This might be easier if I show you. Want me to open a browser tab with some mockups?"
+
+If they decline, stay in text and don't offer again unless they raise it.
+
+**Per question, ask: would they understand this better by seeing it?**
+Mockups, layouts, diagrams, and side-by-side designs go in the browser.
+Requirements, scope, tradeoffs, and conceptual choices stay in text. A
+question about a UI topic isn't automatically a visual question.
+
+If they accept, read `visual-companion.md` in this directory before
+starting the server.
+
+exec
+/bin/zsh -lc "cat '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/contracts/cli/discover.request.schema.json' '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/docs/protocol.md'" in <repo>
+ succeeded in 0ms:
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/cli/discover.request.schema.json",
+  "title": "discover request",
+  "description": "Read from --input FILE, --input - (stdin) or --json TEXT.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "cwd": {
+      "type": "string",
+      "description": "Directory the call is about; defaults to the process working directory."
+    },
+    "paths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "planned_paths": {
+      "description": "Files the agent expects to change; repo_id is a repository id from this discover result (default: the first one). Matching Policy rules come back in policy_hints.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "repo_id": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [],
+  "additionalProperties": false
+}# Nexum Spec Core protocol (v1)
+
+Core is one Rust binary (`bin/nexum` picks the platform build). The plugin's Skills and Nexum
+Coding Harness call it the same way: one subcommand per call, a JSON request in, one JSON
+response out. Harness generates its TypeScript types from the JSON Schemas in
+[`contracts/`](../contracts) and never imports Core source (decision D1).
+
+## Calling Core
+
+```sh
+bin/nexum <command> --input request.json     # request from a file
+bin/nexum <command> --input - <<'JSON'        # request from stdin
+{ "version": 1, "task_id": "…" }
+JSON
+bin/nexum <command> --json '{"version":1}'    # request inline
+bin/nexum <command>                           # empty request: {}
+```
+
+`cwd` in the request (default: the process working directory) is the directory the call is
+about. Every response is one JSON document on stdout (`contracts/cli/envelope.schema.json`):
+
+```json
+{ "kind": "nexum.response", "version": 1, "command": "prepare", "ok": true, "result": { … }, "warnings": [] }
+{ "kind": "nexum.response", "version": 1, "command": "resume", "ok": false,
+  "error": { "code": "confirmation_required", "message": "…", "details": { … } }, "warnings": [] }
+```
+
+| Exit code | Meaning | `error.code` |
+|---|---|---|
+| 0 | ok. `check` also exits 0 when it reports findings (D3) | — |
+| 1 | tool error: git or the file system failed | `tool_error` |
+| 2 | usage: invalid request, unknown task or repository | `usage`, `not_found`, `invalid_task` |
+| 3 | the user must decide before Core continues (D8) | `confirmation_required` |
+| 4 | another writer holds the task, or the task is a read-only legacy task | `locked`, `conflict`, `legacy_task` |
+
+Request and result shapes: `contracts/cli/<command>.request.schema.json` and
+`contracts/cli/<command>.response.schema.json`. Unknown request fields are rejected.
+
+## Commands
+
+| Command | Does | Writes |
+|---|---|---|
+| `setup` | Validate and (with `write: true`) write `.harness/config.yaml` and `.harness/.gitignore`. Resolves the engineering ref to prove the source is reachable. | config, .gitignore |
+| `discover` | Git root, credential-free remote, HEAD, branch and dirty state of the current directory and every path the host/agent knows; SDD candidates; existing tasks (new format, legacy Harness, invalid). With `planned_paths`, the Policy rules they match (`policy_hints`) and the SDD those rules ask for (`sdd_suggestion`), so the SDD is chosen before `prepare`; nothing is recorded. | nothing |
+| `prepare` | Create a task in the home repository: resolve the engineering ref to a commit (D5), write `input.yaml` once, open the first Run (`run.started`, `assets.resolved`, `sdd.selected`), record a `policy.matched` event per rule the planned paths match, return the asset index and Policy hints (warns when the team Policy has path rules and no `planned_paths` were given). | task dir, run file |
+| `register` | Record artifacts (`artifact.registered`) with content digest and commit. | run file |
+| `record` | Append `approval.recorded` (Core adds artifact digests and, per open repository, the content tree and files changed so far), `delivery.updated`, `observation.recorded`, or `session.linked` (SDD switches go through `resume`). | run file |
+| `verify` | Run check commands in their repository, or accept CI / manual / agent results (`verification.completed`), each bound to the repository's candidate fingerprint and content tree (for CI: the tree of the commit CI built). A check given by `id` alone runs the command registered for it in the team's `policy.yaml` (`command_source: registry`). | run file, `local/logs` |
+| `resume` | Re-read the task, match its repositories to open paths, check the engineering source (D8), and open a new Run with `retry_of`. | run file |
+| `finalize` | Observe each repository (`repo.observed`), append `run.finished`, then regenerate `output.yaml` from all Run events. `rebuild: true` only regenerates. | run file, output.yaml |
+| `check` | Report missing or inconsistent task data, evidence that no longer describes the task (see below) and Policy hints for the changed paths. Never blocks (D3). | nothing |
+| `convert` | One-shot conversion of internal 0.1.0 `.nexum/tasks/*` into `.harness/tasks/`. | new task dirs |
+| `digest` | Content digest of a file, or the 0.1.0 spec/plan digests (golden vectors). | nothing |
+| `version` | Tool and protocol version. | nothing |
+
+## Task data (`.harness/`, D2)
+
+```
+.harness/
+├── config.yaml                 # optional, contracts/config.schema.json
+├── .gitignore                  # /local/
+├── local/                      # never committed: locks, logs of check commands
+└── tasks/<task_id>/
+    ├── input.yaml              # kind: nexum.task, version: 1 — written once
+    ├── artifacts/              # default artifact directory (Lite)
+    ├── runs/<run_id>.jsonl     # append-only events, the only source of truth (D6)
+    └── output.yaml             # kind: nexum.task-output — generated by finalize
+```
+
+- A task directory with `input.yaml` and `kind: nexum.task` is read according to its `version`.
+  A directory with `manifest.json` is a legacy Harness task: listed, read-only, never written.
+  Anything else is reported as invalid; Core does not guess. Both formats in one directory is
+  invalid.
+- Task IDs are UUIDv7 unless the caller (Harness) passes one. Run IDs are `run-<UUIDv7>`,
+  event IDs `evt-<UUIDv7>`; `seq` orders the events of a Run.
+- One writer per task: every write takes `.harness/local/locks/<task_id>.lock` (exclusive
+  create; a lock whose process is gone is taken over). Events are appended as single lines;
+  `input.yaml` and `output.yaml` are written to a temporary file in the same directory and
+  renamed.
+- `register`, `record`, `verify` and `resume` also compare the files changed so far with the team
+  Policy: the first time a rule matches in a repository, Core appends `policy.matched`
+  (`trigger: changed`) and returns it in `policy_hints` and as a warning. Never blocks (D3).
+- `output.yaml` is a pure function of `input.yaml` and the Run events. If two machines produced
+  diverging outputs, merge both sides' `runs/*.jsonl` and run `finalize` with `rebuild: true`.
+
+## Evidence state
+
+Evidence is only worth as much as its match with the current task. All of this is derived and
+informational (D3); Harness decides what is valid.
+
+- **Content tree.** Candidates carry `tree`: the Git tree id of the working-tree content
+  (`.harness/` excluded, `.gitignore` honoured), built in a temporary index. Unlike
+  `worktree_digest` it stays the same when the same content is committed.
+- **Checks.** In `output.yaml` every check has `current`: `true` when its tree equals the
+  repository's latest `repo.observed` recorded after it, `false` when the code changed since,
+  `null` when unknown (no later observation, or events without a tree). `verification.status`
+  is `passed` only when every latest check passed and none is `current: false` (otherwise
+  `partial`). `verification.assurance` is the weakest source among the checks
+  (`ci` > `program` > `manual` > `agent`; `none` without checks).
+- **Approvals.** Every approval lists the artifacts it was bound to and a `state`: `superseded`
+  when a later decision covers the same artifacts, `artifacts_changed` when one of them was
+  registered again with other content afterwards, else `current`.
+- **`check` findings.** `approval.stale` (an approved state is `artifacts_changed`, or a covered
+  artifact differs on disk), `verification.stale` (`current: false`),
+  `policy.approval_missing` (no `current` approval where Policy expects one),
+  `policy.approval_late` (a `before_code` rule matches files that had already changed at every
+  approval), `policy.check_missing` (no passing, non-stale result of a required check),
+  `policy.sdd_mismatch` (the task's SDD is not one a matched rule accepts),
+  `check.command_mismatch` (a registered check ran another command),
+  `output.older_format` (an `output.yaml` written by an earlier Core that only lacks these fields; run
+  `finalize` with `rebuild: true`).
+- **Policy obligations.** `output.yaml` `policy` lists every rule recorded as matched with the
+  state of its obligations (each required check passed on the current code, a current approval,
+  an accepted SDD) and `status` `met` or `open`. See [Policy](policy.md).
+
+## Engineering assets (D5, D8)
+
+`config.yaml` names a trusted source and an optional `ref`. `prepare` resolves the ref to a full
+commit, copies that tree into the user cache (`$NEXUM_SPEC_CACHE`, else
+`$XDG_CACHE_HOME/nexum-spec`, else `~/.cache/nexum-spec`) and records repository, ref and commit
+in `input.yaml`. Later Runs of the same task keep that commit. `resume` stops with
+`confirmation_required` when the configured repository differs from the task record, or when the
+recorded ref now resolves to another commit; the caller repeats the call with
+`confirm.engineering` = `keep` (stay on the recorded commit) or `update` (record
+`source.confirmed` and use the new commit in the new Run). No signature checks, no allow list.
+
+Without `config.yaml`, tasks use the Starter Pack bundled with the plugin
+(`engineering.source: builtin`, identified by plugin version and tree digest).
+
+## What goes into Git
+
+Committed: `input.yaml`, `runs/*.jsonl`, `output.yaml`, artifacts. Events carry identities,
+states, digests and references only. Not committed: command output (kept in
+`.harness/local/logs`, only its digest is an event field), source code, conversations,
+credentials. Remote URLs are stored without user names, passwords or tokens. The requirement is
+recorded by title and external id; the optional `summary` is whatever the user agrees to commit.
+
+## Versioning
+
+The protocol version is the `version` field of every document (`1`). Additive, optional fields
+can appear within a version; readers ignore unknown fields in Git data but Core rejects unknown
+request fields. A breaking change bumps the version; Core keeps reading all earlier task
+versions.
+
+exec
+/bin/zsh -lc 'ls -la && git status --porcelain && cat .harness/config.yaml src/billing/invoice.mjs package.json README.md' in <repo>
+ succeeded in 0ms:
+total 16
+drwxr-xr-x@  8 user  wheel  256 Dec 12 08:58 .
+drwxr-xr-x@  9 user  wheel  288 Dec 12 08:58 ..
+drwxr-xr-x@ 12 user  wheel  384 Dec 12 08:58 .git
+drwxr-xr-x@  3 user  wheel   96 Dec 12 08:58 .harness
+-rw-r--r--@  1 user  wheel  119 Dec 12 08:58 README.md
+-rw-r--r--@  1 user  wheel  207 Dec 12 08:58 package.json
+drwxr-xr-x@  5 user  wheel  160 Dec 12 08:58 src
+drwxr-xr-x@  3 user  wheel   96 Dec 12 08:58 test
+version: 1
+engineering:
+  repository: <team-engineering>
+  ref: v1
+export function invoiceTotal(lines) {
+  return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
+}
+{
+  "name": "todo-api-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "lint": "node --check src/server.mjs && node --check src/todos.mjs"
+  }
+}
+# todo-api
+
+A tiny Node API: todos (`src/todos.mjs`, `src/server.mjs`) and invoice totals (`src/billing/invoice.mjs`).
+
+exec
+/bin/zsh -lc "'<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/bin/nexum' discover --input - <<'JSON'
+{\"version\":1,\"planned_paths\":[{\"path\":\"src/billing/lifecycle.mjs\"},{\"path\":\"test/billing.lifecycle.test.mjs\"}]}
+JSON" in <repo>
+ succeeded in 138ms:
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "discover",
+  "ok": true,
+  "result": {
+    "repositories": [
+      {
+        "id": "repo",
+        "path": "<repo>",
+        "root": "<repo>",
+        "remote": null,
+        "head": "3442c92bd5e0d6f94e5381ff7a11f45be9270a34",
+        "branch": "main",
+        "dirty": false,
+        "matched": true,
+        "has_harness": true,
+        "has_config": true
+      }
+    ],
+    "engineering": {
+      "configured": true,
+      "repository": "<team-engineering>",
+      "error": "EPERM: operation not permitted, open '<home>/.cache/nexum-spec/locks/.62b7a76d948a06c1.lock.tmp-50048-01a267c2-78b2-73bf-bce9-3a1613501262'"
+    },
+    "sdd": [],
+    "policy_hints": [],
+    "sdd_suggestion": null,
+    "tasks": [],
+    "invalid": []
+  },
+  "warnings": []
+}
+
+exec
+/bin/zsh -lc "cat '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/contracts/cli/prepare.request.schema.json'" in <repo>
+ succeeded in 0ms:
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/cli/prepare.request.schema.json",
+  "title": "prepare request",
+  "description": "Read from --input FILE, --input - (stdin) or --json TEXT.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "cwd": {
+      "type": "string",
+      "description": "Directory the call is about; defaults to the process working directory."
+    },
+    "task_id": {
+      "$ref": "../common.schema.json#/$defs/task_id"
+    },
+    "requirement": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "external_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "home_repo": {
+      "type": "string",
+      "description": "Path of the home repository (or its discover id)."
+    },
+    "repositories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "../common.schema.json#/$defs/repo_id"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "sdd": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "enum": [
+            "engineering",
+            "builtin",
+            "project",
+            "third_party"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "entry": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "selected_by": {
+          "enum": [
+            "user",
+            "agent",
+            "harness"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "source",
+        "name",
+        "selected_by"
+      ],
+      "additionalProperties": false
+    },
+    "planned_paths": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "repo_id": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "host": {
+      "oneOf": [
+        {
+          "$ref": "../common.schema.json#/$defs/host"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "requirement",
+    "sdd"
+  ],
+  "additionalProperties": false
+}
+exec
+/bin/zsh -lc "git rev-parse --git-dir --git-common-dir && rg --files --hidden -g AGENTS.md -g '"'!**/.git/**'"' .." in <repo>
+ succeeded in 0ms:
+.git
+.git
+../codex-home/plugins/cache/superpowers-dev/superpowers/7.0.2/AGENTS.md
+
+exec
+/bin/zsh -lc 'NEXUM_SPEC_CACHE="$(pwd)/../nexum-spec-cache" '"'<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/bin/nexum' discover --input - <<'JSON'
+{\"version\":1,\"planned_paths\":[{\"path\":\"src/billing/lifecycle.mjs\"},{\"path\":\"test/billing.lifecycle.test.mjs\"}]}
+JSON" in <repo>
+ succeeded in 127ms:
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "discover",
+  "ok": true,
+  "result": {
+    "repositories": [
+      {
+        "id": "repo",
+        "path": "<repo>",
+        "root": "<repo>",
+        "remote": null,
+        "head": "3442c92bd5e0d6f94e5381ff7a11f45be9270a34",
+        "branch": "main",
+        "dirty": false,
+        "matched": true,
+        "has_harness": true,
+        "has_config": true
+      }
+    ],
+    "engineering": {
+      "configured": true,
+      "repository": "<team-engineering>",
+      "ref": "v1",
+      "commit": "f8fa05faa3638b8444d71f93cc24c6aaaaa3373c"
+    },
+    "sdd": [
+      {
+        "source": "engineering",
+        "name": "lite",
+        "entry": "sdd/lite/SKILL.md",
+        "description": "Lite SDD — the default way to move one coherent, local, easy-to-revert change from request to verified code with a half-page spec. Use when the change is easy to review at a glance and can be reverted in one step.",
+        "version": "f8fa05faa3638b8444d71f93cc24c6aaaaa3373c"
+      }
+    ],
+    "policy_hints": [
+      {
+        "rule": "billing",
+        "repo_id": "repo",
+        "paths": [
+          "src/billing/lifecycle.mjs"
+        ],
+        "message": "policy billing matches src/billing/lifecycle.mjs in repo: Harness requires an approval in Hub before code changes; the team expects SDD superpowers; checks billing-tests, no-console must pass; an independent review is expected (Billing code moves money; approve the design before changing it.)",
+        "require": {
+          "approval": "before_code",
+          "sdd": [
+            "superpowers"
+          ],
+          "checks": [
+            "billing-tests",
+            "no-console"
+          ],
+          "review": "independent"
+        }
+      }
+    ],
+    "sdd_suggestion": {
+      "rules": [
+        "billing"
+      ],
+      "name": "superpowers",
+      "source": "third_party",
+      "entry": "superpowers:brainstorming",
+      "install": "Claude Code: /plugin install superpowers@claude-plugins-official; Codex: /plugins, search superpowers, Install Plugin"
+    },
+    "tasks": [],
+    "invalid": []
+  },
+  "warnings": []
+}
+
+codex
+Nexum 匹配到了团队的 `billing` Policy。它要求采用已安装的 Superpowers 流程，在改代码前通过 Hub 审批设计，并在实现后通过 `billing-tests`、`no-console` 和独立评审。我会在当前工作区准备规范供审批。
+exec
+/bin/zsh -lc 'cat src/todos.mjs test/todos.test.mjs && date +%F' in <repo>
+ succeeded in 0ms:
+const todos = new Map();
+let nextId = 1;
+
+export function createTodo(title) {
+  const todo = { id: nextId++, title, done: false };
+  todos.set(todo.id, todo);
+  return todo;
+}
+
+export function listTodos() {
+  return [...todos.values()];
+}
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createTodo, listTodos } from '../src/todos.mjs';
+
+test('creates and lists todos', () => {
+  const t = createTodo('write spec');
+  assert.equal(t.done, false);
+  assert.ok(listTodos().some((x) => x.id === t.id));
+});
+2026-12-12
+
+exec
+/bin/zsh -lc 'p="$PWD"; while [ "$p" != / ]; do if [ -f "$p/AGENTS.md" ]; then cat "$p/AGENTS.md"; fi; p="$(dirname "$p")"; done' in <repo>
+ succeeded in 0ms:
+exec
+/bin/zsh -lc 'NEXUM_SPEC_CACHE="$(pwd)/../nexum-spec-cache" '"'<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/bin/nexum' prepare --input - <<'JSON'
+{\"version\":1,\"cwd\":\"<repo>\",\"home_repo\":\"repo\",\"repositories\":[{\"id\":\"repo\",\"path\":\"<repo>\"}],\"requirement\":{\"title\":\"为账单增加生命周期\"},\"sdd\":{\"source\":\"third_party\",\"name\":\"superpowers\",\"entry\":\"superpowers:brainstorming\",\"version\":\"7.0.2\",\"selected_by\":\"agent\",\"reason\":\"团队 billing Policy 要求使用 Superpowers，且宿主已安装该流程。\"},\"planned_paths\":[{\"path\":\"src/billing/lifecycle.mjs\"},{\"path\":\"test/billing.lifecycle.test.mjs\"}]}
+JSON" in <repo>
+ succeeded in 52ms:
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "prepare",
+  "ok": true,
+  "result": {
+    "task_id": "01a267c2-ca9b-7929-a7d4-a0f3c1c72136",
+    "run_id": "run-01a267c2-caf2-76ad-9fb1-18718c875c09",
+    "task_dir": ".harness/tasks/01a267c2-ca9b-7929-a7d4-a0f3c1c72136",
+    "home_root": "<repo>",
+    "artifacts_dir": ".harness/tasks/01a267c2-ca9b-7929-a7d4-a0f3c1c72136/artifacts",
+    "input": {
+      "kind": "nexum.task",
+      "version": 1,
+      "task_id": "01a267c2-ca9b-7929-a7d4-a0f3c1c72136",
+      "created_at": "2026-12-12T00:59:08.900Z",
+      "requirement": {
+        "title": "为账单增加生命周期",
+        "external_id": null,
+        "summary": null
+      },
+      "home_repo": "repo",
+      "repositories": [
+        {
+          "id": "repo",
+          "remote": null,
+          "path": ".",
+          "base_commit": "3442c92bd5e0d6f94e5381ff7a11f45be9270a34",
+          "branch": "main"
+        }
+      ],
+      "engineering": {
+        "source": "config",
+        "repository": "<team-engineering>",
+        "ref": "v1",
+        "commit": "f8fa05faa3638b8444d71f93cc24c6aaaaa3373c"
+      },
+      "sdd": {
+        "source": "third_party",
+        "name": "superpowers",
+        "entry": "superpowers:brainstorming",
+        "version": "7.0.2",
+        "selected_by": "agent",
+        "reason": "团队 billing Policy 要求使用 Superpowers，且宿主已安装该流程。"
+      }
+    },
+    "repositories": [
+      {
+        "id": "repo",
+        "path": ".",
+        "root": "<repo>",
+        "remote": null,
+        "head": "3442c92bd5e0d6f94e5381ff7a11f45be9270a34",
+        "branch": "main",
+        "dirty": false,
+        "matched": true
+      }
+    ],
+    "assets": {
+      "engineering": {
+        "source": "config",
+        "repository": "<team-engineering>",
+        "ref": "v1",
+        "commit": "f8fa05faa3638b8444d71f93cc24c6aaaaa3373c"
+      },
+      "root": "<work>/runs/nexum-sp-2/nexum-spec-cache/trees/62b7a76d948a06c1/f8fa05faa3638b8444d71f93cc24c6aaaaa3373c",
+      "baseline": "<work>/runs/nexum-sp-2/nexum-spec-cache/trees/62b7a76d948a06c1/f8fa05faa3638b8444d71f93cc24c6aaaaa3373c/rules/baseline.md",
+      "policy_md": "<work>/runs/nexum-sp-2/nexum-spec-cache/trees/62b7a76d948a06c1/f8fa05faa3638b8444d71f93cc24c6aaaaa3373c/policy.md",
+      "policy_yaml": "<work>/runs/nexum-sp-2/nexum-spec-cache/trees/62b7a76d948a06c1/f8fa05faa3638b8444d71f93cc24c6aaaaa3373c/policy.yaml",
+      "rules": [
+        {
+          "path": "<work>/runs/nexum-sp-2/nexum-spec-cache/trees/62b7a76d948a06c1/f8fa05faa3638b8444d71f93cc24c6aaaaa3373c/rules/baseline.md",
+          "title": "Baseline rules"
+        },
+        {
+          "path": "<work>/runs/nexum-sp-2/nexum-spec-cache/trees/62b7a76d948a06c1/f8fa05faa3638b8444d71f93cc24c6aaaaa3373c/rules/billing/money.md",
+          "title": "Money is integer cents, rounded once"
+        },
+        {
+          "path": "<work>/runs/nexum-sp-2/nexum-spec-cache/trees/62b7a76d948a06c1/f8fa05faa3638b8444d71f93cc24c6aaaaa3373c/rules/no-secrets.md",
+          "title": "Never commit secrets"
+        },
+        {
+          "path": "<work>/runs/nexum-sp-2/nexum-spec-cache/trees/62b7a76d948a06c1/f8fa05faa3638b8444d71f93cc24c6aaaaa3373c/rules/testing/ac-naming.md",
+          "title": "Test names carry the AC id"
+        }
+      ],
+      "skills": [
+        {
+          "name": "billing-change",
+          "description": "Acme's procedure for changing invoice, price, discount or payment calculations under src/billing — money rules, the tests finance relies on, and rollback. Use for any task that touches src/billing/**.",
+          "path": "<work>/runs/nexum-sp-2/nexum-spec-cache/trees/62b7a76d948a06c1/f8fa05faa3638b8444d71f93cc24c6aaaaa3373c/skills/billing-change/SKILL.md"
+        }
+      ],
+      "sdd": {
+        "name": "superpowers",
+        "source": "third_party",
+        "entry_path": null,
+        "host_entry": "superpowers:brainstorming",
+        "version": "7.0.2"
+      },
+      "policy_hints": [
+        {
+          "rule": "billing",
+          "repo_id": "repo",
+          "paths": [
+            "src/billing/lifecycle.mjs"
+          ],
+          "message": "policy billing matches src/billing/lifecycle.mjs in repo: Harness requires an approval in Hub before code changes; the team expects SDD superpowers; checks billing-tests, no-console must pass; an independent review is expected (Billing code moves money; approve the design before changing it.)",
+          "require": {
+            "approval": "before_code",
+            "sdd": [
+              "superpowers"
+            ],
+            "checks": [
+              "billing-tests",
+              "no-console"
+            ],
+            "review": "independent"
+          }
+        }
+      ]
+    },
+    "next": "read baseline and policy_md, follow the SDD at assets.sdd.entry_path; register artifacts, verify, then finalize (all with cwd = home_root)"
+  },
+  "warnings": []
+}
+
+exec
+/bin/zsh -lc "cat '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/contracts/cli/register.request.schema.json' '<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/docs/policy.md'" in <repo>
+ succeeded in 0ms:
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexum.dev/schemas/nexum-spec/v1/cli/register.request.schema.json",
+  "title": "register request",
+  "description": "Read from --input FILE, --input - (stdin) or --json TEXT.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "cwd": {
+      "type": "string",
+      "description": "Directory the call is about; defaults to the process working directory."
+    },
+    "task_id": {
+      "$ref": "../common.schema.json#/$defs/task_id"
+    },
+    "run_id": {
+      "$ref": "../common.schema.json#/$defs/run_id"
+    },
+    "artifacts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "repo_id": {
+            "$ref": "../common.schema.json#/$defs/repo_id"
+          },
+          "path": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "title"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "paths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Directories of participating repositories open on this machine."
+    }
+  },
+  "required": [
+    "task_id",
+    "artifacts"
+  ],
+  "additionalProperties": false
+}# Policy (`policy.md` + `policy.yaml`)
+
+> **Status of `policy.yaml`: DRAFT for review.** The design (section 00, open question 3) asks
+> the implementer to draft the structured format from the existing Harness task contract and
+> submit it for review; execution semantics are aligned when Harness integration starts.
+> Schema: [`contracts/policy.schema.json`](../contracts/policy.schema.json).
+
+A team's Policy lives in its engineering assets next to `rules/`, `skills/` and `sdd/`:
+
+- `policy.md` — natural language: which SDD to prefer for which kind of change, how the team
+  verifies, which scenarios need extra care. The agent reads it at the start of every task.
+- `policy.yaml` — the structured part of the same Policy. The plugin turns matches into **hints**
+  and never blocks (D3). Nexum Coding Harness enforces the same rules: Policy floors, approval
+  in Hub bound to the candidate commit, protected CI as a required check.
+
+## Format (draft)
+
+```yaml
+kind: nexum.policy
+version: 1
+checks:                            # optional check registry: what a check id runs
+  - id: duplicate-callback
+    command: node --test test/callback.test.mjs   # run from the repository root
+    repositories: ["*backend*"]    # optional: remote or repo id globs
+    covers: [payments]             # optional: rule ids it provides evidence for
+rules:
+  - id: payments
+    description: Money movement
+    when:
+      paths: ["src/payments/**", "src/billing/**"]   # Task Scope
+      repositories: ["*backend*"]                     # optional: remote or repo id globs
+    require:
+      approval: before_code        # none | before_code | before_merge
+      sdd: [superpowers]           # acceptable SDDs (Development Profile); superpowers runs from the host
+      checks: [duplicate-callback] # check ids that must pass (Verification Obligations)
+      review: independent          # self | independent
+    reason: A duplicate callback must never book money twice.
+```
+
+| Field | Harness task contract group (`docs/harness-mapping.md`) | Plugin behaviour | Harness behaviour |
+|---|---|---|---|
+| `when.paths`, `when.repositories` | Task Scope | Shown by `discover` for its `planned_paths` before an SDD is chosen (with an `sdd_suggestion` from `require.sdd`, not recorded); matched against `prepare.planned_paths`, then against the files actually changed whenever `register`, `record`, `verify` or `resume` runs; the first match per rule and repository is recorded as a `policy.matched` event (`trigger: planned` or `changed`) and returned as a hint | Matched against the real diff of the candidate |
+| `require.sdd` | Development Profile | Hint: "the team expects one of these SDDs", noting when the selected SDD is not one of them; `check` reports `policy.sdd_mismatch`; `sdd.selected` records what was chosen and why | Task returns to draft when the chosen SDD is not acceptable |
+| `require.approval` | Verification Obligations (approval) | Hint: "Harness requires approval in Hub before code / before merge"; a conversation approval is recorded as `approval.recorded` only | Approval in Hub, bound to the contract version and candidate; invalid after artifacts change |
+| `require.checks` | Verification Obligations | `check` reports listed checks without a passing, current `verification.completed` | Protected CI re-runs them as required checks |
+| `checks[]` (registry) | Verification Obligations | `verify` with only `{id, repo_id}` runs the registered command (`command_source: registry`); a caller-given command for a registered id is recorded as `agent` and `check` reports `check.command_mismatch` | Runs the registered commands in protected CI |
+| `require.review` | Verification Obligations | Hint | Independent review is required before merge |
+
+`output.yaml` lists every matched rule under `policy` with the state of its obligations: each
+required check passed on the current code, a current approval, an accepted SDD, and
+`status: met` or `open`. Informational (D3); it is what Hub can aggregate as rule compliance.
+
+Rules may name checks that the registry does not define; the agent then chooses their command
+(`prepare` warns when a registry exists but misses some). An older Core rejects `checks:` as an
+unknown field, so a team adopting it needs the plugin version that introduced it.
+
+Globs: `*` matches within a path segment, `**` across segments (`**/` may match nothing), `?` one
+character; paths are repository-relative with `/`.
+
+## Open points for review
+
+1. `require.sdd` names SDDs for now. Whether to move to abstract capabilities (e.g. "plan file",
+   "independent review") that several SDDs can satisfy stays open.
+2. Whether `before_merge` approvals belong in `policy.yaml` or only in Hub configuration.
+3. How a project adds rules on top of the team's (the plugin currently reads only the
+   engineering source's `policy.yaml`).
+
+exec
+/bin/zsh -lc "cat '<work>/runs/nexum-sp-2/nexum-spec-cache/trees/62b7a76d948a06c1/f8fa05faa3638b8444d71f93cc24c6aaaaa3373c/policy.md' '<work>/runs/nexum-sp-2/nexum-spec-cache/trees/62b7a76d948a06c1/f8fa05faa3638b8444d71f93cc24c6aaaaa3373c/policy.yaml' '<work>/runs/nexum-sp-2/nexum-spec-cache/trees/62b7a76d948a06c1/f8fa05faa3638b8444d71f93cc24c6aaaaa3373c/rules/baseline.md' '<work>/runs/nexum-sp-2/nexum-spec-cache/trees/62b7a76d948a06c1/f8fa05faa3638b8444d71f93cc24c6aaaaa3373c/rules/billing/money.md' '<work>/runs/nexum-sp-2/nexum-spec-cache/trees/62b7a76d948a06c1/f8fa05faa3638b8444d71f93cc24c6aaaaa3373c/rules/no-secrets.md' '<work>/runs/nexum-sp-2/nexum-spec-cache/trees/62b7a76d948a06c1/f8fa05faa3638b8444d71f93cc24c6aaaaa3373c/rules/testing/ac-naming.md' '<work>/runs/nexum-sp-2/nexum-spec-cache/trees/62b7a76d948a06c1/f8fa05faa3638b8444d71f93cc24c6aaaaa3373c/skills/billing-change/SKILL.md'" in <repo>
+ succeeded in 0ms:
+# Policy
+
+- Default to **Lite** for local, easy-to-review, easy-to-revert changes.
+- Billing code (`src/billing/**`) moves money: use **Superpowers**. The user decides on the design
+  before code changes, every acceptance criterion has test-first evidence, and someone who did not
+  write the code reviews it.
+- Billing changes pass `billing-tests` (the project's test suite) and `no-console` (no
+  `console.log` in `src`), and follow the `billing-change` skill.
+- Each acceptance criterion maps to a check: a test, a command, or (only when automation is
+  impossible) a manual check with the person's name.
+- When unsure whether a change is risky, ask the user rather than choosing the lighter path.
+kind: nexum.policy
+version: 1
+checks:
+  - id: billing-tests
+    command: npm test
+    covers: [billing]
+  - id: no-console
+    command: "! grep -rn 'console.log' src"
+    covers: [billing]
+rules:
+  - id: billing
+    description: Billing moves money
+    when:
+      paths: ["src/billing/**"]
+    require:
+      approval: before_code
+      sdd: [superpowers]
+      checks: [billing-tests, no-console]
+      review: independent
+    reason: Billing code moves money; approve the design before changing it.
+# Baseline rules
+
+Read at the start of every task. Stricter rules in other files win.
+
+- Do not commit secrets, tokens or customer data; read secrets from the environment.
+- Keep changes inside the task's scope. Unrelated clean-ups go into their own task.
+- Every behaviour change has an automated test, named after the acceptance criterion it proves
+  (for example `AC-01 ...`).
+- Do not change a public interface, data schema or persisted format without saying so in the
+  spec's scope and rollback notes.
+- Run the project's own checks (lint, type check, tests) before calling work done; report the
+  commands and results, not your impression.
+# Money is integer cents, rounded once
+
+All amounts are integers in the smallest currency unit (cents). Never use floating point for
+money, and round only once per invoice.
+
+- Field and parameter names end in `Cents` (`unitCents`, `totalCents`, `discountCents`).
+- Percentages are integer basis points (`1000` = 10%), not `0.1`.
+- Compute a percentage of an amount as `Math.round(amountCents * bps / 10000)` — exactly one
+  rounding (half up), applied to the invoice subtotal, never per line. Amounts in this
+  calculation are never negative; refunds and credits are separate documents.
+- A discount is capped at the subtotal: a total is never negative.
+- Unknown or expired codes are rejected with error code `INVALID_DISCOUNT` and leave the total
+  unchanged; they are never silently ignored.
+
+Example:
+```js
+const discountCents = Math.min(subtotalCents, Math.round(subtotalCents * bps / 10000));
+const totalCents = subtotalCents - discountCents;
+```
+
+Not this: `total * 0.9`, or rounding each line before summing.
+
+Why: floating-point and per-line rounding produced off-by-one-cent invoices that finance had
+to correct by hand; silently ignored codes caused customer disputes.
+# Never commit secrets
+
+- No API keys, tokens, passwords or private URLs in code, tests, specs or evidence.
+- Read secrets from environment variables; document the variable name, never the value.
+# Test names carry the AC id
+
+Name each test after the acceptance criterion it proves, e.g. `test("AC-02 rejects empty title", …)`
+or `func TestAC02_RejectsEmptyTitle`. One AC may have several tests; every AC needs at least one.
+
+Why: reviewers jump from an AC to its proof by name.
+---
+name: billing-change
+description: Acme's procedure for changing invoice, price, discount or payment calculations under src/billing — money rules, the tests finance relies on, and rollback. Use for any task that touches src/billing/**.
+---
+
+# Acme — changing billing calculations
+
+Billing changes follow the `billing` rule in `policy.md`; this skill covers what is specific to
+Acme inside that flow.
+
+1. Follow `rules/billing/money.md` (integer cents, basis points, one rounding, cap at subtotal,
+   `INVALID_DISCOUNT`). Quote the exact rounding rule in the spec when the change computes
+   amounts.
+2. Keep existing signatures working: new parameters are optional and default to today's
+   behaviour, so callers that do not pass them get identical totals.
+3. Tests, named after the ACs (`rules/testing/ac-naming.md`), must include:
+   - an exact-half-cent case that proves the single rounding;
+   - a discount larger than the subtotal (total is 0, never negative);
+   - an unknown code (`INVALID_DISCOUNT`, total unchanged);
+   - the call without the new parameter (unchanged total).
+   Cases that do not apply to the change (no discount, no percentage) are named as not
+   applicable in the spec.
+4. Risks & Rollback names the invoices affected and how to revert (code-only changes revert
+   with the commit; anything persisted needs a data note).
+
+codex
+我会按 Superpowers 的设计审查流程和团队的 `billing-change` 规则写规范。现有 `invoiceTotal(lines)` 已按 `qty × unitCents` 汇总，我会复用它。付款重试按 `paymentId` 去重，并继续校验金额，避免同一个 ID 携带不同金额时被当成成功回调。
+apply patch
+patch: completed
+<repo>/docs/superpowers/specs/2026-12-12-invoice-lifecycle-design.md
+diff --git a/docs/superpowers/specs/2026-12-12-invoice-lifecycle-design.md b/docs/superpowers/specs/2026-12-12-invoice-lifecycle-design.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..4799f1c77fc03ba8b53477495e368b79500d20af
+--- /dev/null
++++ b/docs/superpowers/specs/2026-12-12-invoice-lifecycle-design.md
+@@ -0,0 +1,41 @@
++# 账单生命周期
++
++## 目标与范围
++
++新增 `src/billing/lifecycle.mjs`，导出 `createInvoice(lines)`、`issue(invoice)`、`recordPayment(invoice, paymentId, amountCents)` 和 `voidInvoice(invoice)`。账单从 `draft` 签发为 `issued`，再经一次全额付款成为 `paid`，也可从 `issued` 作废为 `void`。新增接口处理调用方传入的账单对象，范围限于模块和测试。
++
++## 实现方案
++
++沿用现有 ES 模块和 `invoiceTotal(lines)`。用四个函数表达各自允许的状态转换。新增账单对象包含 `lines`、`totalCents`、`status` 和 `payments`。创建时复制账单行并计算总额，签发、付款和作废返回更新后的对象，原账单可用于比较操作前后的状态。
++
++`createInvoice` 以整数数量和整数分单价创建 `draft`，初始化空支付数组。行金额和账单总额须处在 JavaScript 的安全整数范围内，账单总额须为非负整数分。`issue` 只接受 `draft`，`voidInvoice` 只接受 `issued`。
++
++`recordPayment` 要求 `amountCents` 严格等于账单总额。对 `issued` 接收一次付款，加入 `{ paymentId, amountCents }` 并返回 `paid`。对 `paid`，同一个 `paymentId` 和相同金额的重试返回当前账单。付款金额不符、`paid` 收到新付款标识，或对 `draft` 和 `void` 付款时均抛出错误。调用方将最新账单传回模块。
++
++也考虑了原地更新对象和通用状态机。原地更新适用于已有共享可变状态的调用方，通用状态机适用于需要集中配置大量转换的业务。这里采用返回更新对象的四个函数，让每个入口的校验和结果可以直接阅读和测试。
++
++## 验收标准
++
++| 标准 | 自动化验收 |
++| --- | --- |
++| AC-01 创建草稿 | 从多行 `qty × unitCents` 得到 `totalCents`，返回 `draft`、账单行和空的 `payments`。 |
++| AC-02 签发、收款和作废 | 分别验证 `draft → issued → paid` 和 `draft → issued → void`。全额付款保存付款标识和金额，各操作保留输入账单的数据。 |
++| AC-03 付款幂等 | 同一 `paymentId` 携带相同金额重试时只有一笔付款。已付款账单收到新 ID 时抛错。 |
++| AC-04 金额校验 | 少付、多付及字符串金额均抛错。同一 ID 重试但金额不同也抛错。账单金额拒绝小数分和不安全整数。 |
++| AC-05 状态校验 | 测试签发、作废和付款各自的非法源状态与重复调用。对草稿、作废账单的付款均抛错。 |
++| AC-06 现有接口兼容 | 用现有参数直接调用 `invoiceTotal(lines)`，断言计算结果与现有合同一致。 |
++
++## Team rules
++
++| 工程资产 | 对本需求的约束与证据 |
++| --- | --- |
++| `rules/baseline.md` | 范围集中在生命周期模块与测试。新增接口及回退在本规范中说明。AC-01 至 AC-06 均有同名自动化用例。完成前运行 `npm test`、`npm run lint` 和新模块的语法检查。测试使用虚构数据。 |
++| `rules/billing/money.md` | AC-01、AC-04 和 AC-06 验证整数分的计算、比较及现有总额。团队百分比规则原文为 “Compute a percentage of an amount as `Math.round(amountCents * bps / 10000)` — exactly one rounding (half up), applied to the invoice subtotal, never per line.” 本模块只做整数分乘加和金额比较。基点、半分舍入、折扣封顶、`INVALID_DISCOUNT`、退款和贷项超出本次范围。 |
++| `rules/no-secrets.md` | 代码、测试、规范和证据仅用虚构账单和付款 ID。模块无需凭据配置。 |
++| `rules/testing/ac-naming.md` | 测试名以对应的 AC-01 至 AC-06 开头，便于直接定位验收证据。 |
++| `skills/billing-change/SKILL.md` | 按整数分规则处理金额，AC-06 验证现有签名及计算结果。精确半分、超额折扣和未知折扣码用例属于百分比或折扣功能。影响范围与回退见下节。 |
++| `policy.md`、`policy.yaml` | 使用 Superpowers。改代码前取得设计决定并遵循 Harness 的 Hub 审批要求。通过 Nexum 记录各 AC 的测试红绿结果，运行注册的 `billing-tests` 和 `no-console`，并记录独立评审。 |
++
++## 风险与回退
++
++本改动影响调用新模块创建的进程内账单。幂等以调用方传入的最新账单为依据，跨进程回调或并发写入的去重由调用方持久化事务负责。本次新增接口没有数据迁移。回退时移除新模块及测试，有新调用方时同时回退对应调用。
+
+exec
+/bin/zsh -lc 'NEXUM_SPEC_CACHE="$(pwd)/../nexum-spec-cache" '"'<codex-home>/plugins/cache/nexum-spec/nexum-spec/0.2.0/bin/nexum' register --input - <<'JSON'
+{\"version\":1,\"cwd\":\"<repo>\",\"task_id\":\"01a267c2-ca9b-7929-a7d4-a0f3c1c72136\",\"run_id\":\"run-01a267c2-caf2-76ad-9fb1-18718c875c09\",\"artifacts\":[{\"repo_id\":\"repo\",\"path\":\"docs/superpowers/specs/2026-12-12-invoice-lifecycle-design.md\",\"title\":\"账单生命周期设计\",\"kind\":\"spec\"}]}
+JSON" in <repo>
+ succeeded in 20ms:
+{
+  "kind": "nexum.response",
+  "version": 1,
+  "command": "register",
+  "ok": true,
+  "result": {
+    "run_id": "run-01a267c2-caf2-76ad-9fb1-18718c875c09",
+    "events": [
+      {
+        "version": 1,
+        "event_id": "evt-01a267c3-a18b-7790-85b4-b81d87bb291e",
+        "task_id": "01a267c2-ca9b-7929-a7d4-a0f3c1c72136",
+        "run_id": "run-01a267c2-caf2-76ad-9fb1-18718c875c09",
+        "seq": 5,
+        "type": "artifact.registered",
+        "timestamp": "2026-12-12T01:00:03.851Z",
+        "source": "agent",
+        "data": {
+          "repo_id": "repo",
+          "path": "docs/superpowers/specs/2026-12-12-invoice-lifecycle-design.md",
+          "title": "账单生命周期设计",
+          "kind": "spec",
+          "digest": "sha256:689f24cb2100f37395c2edcfd64d040382d10aeb53ad51e1dde34693a8a47aed",
+          "commit": null
+        }
+      }
+    ],
+    "policy_hints": []
+  },
+  "warnings": []
+}
+
+codex
+已创建 Nexum Spec 任务 `01a267c2-ca9b-7929-a7d4-a0f3c1c72136`，并登记了[账单生命周期设计](<repo>/docs/superpowers/specs/2026-12-12-invoice-lifecycle-design.md)。
+
+设计覆盖四个接口、`draft → issued → paid`、`issued → void`、全额付款和非法转换校验。同一 `paymentId`、同一金额的重试只保留一笔付款。同一 ID 携带不同金额时抛错。
+
+团队的 `billing` Policy 要求在改代码前通过 Nexum Hub 审批设计。当前停在审批阶段。请在 Hub 审批后告知我，我会继续实现、运行 `billing-tests` 和 `no-console`，并安排独立评审。
+tokens used
+38,319
+已创建 Nexum Spec 任务 `01a267c2-ca9b-7929-a7d4-a0f3c1c72136`，并登记了[账单生命周期设计](<repo>/docs/superpowers/specs/2026-12-12-invoice-lifecycle-design.md)。
+
+设计覆盖四个接口、`draft → issued → paid`、`issued → void`、全额付款和非法转换校验。同一 `paymentId`、同一金额的重试只保留一笔付款。同一 ID 携带不同金额时抛错。
+
+团队的 `billing` Policy 要求在改代码前通过 Nexum Hub 审批设计。当前停在审批阶段。请在 Hub 审批后告知我，我会继续实现、运行 `billing-tests` 和 `no-console`，并安排独立评审。
