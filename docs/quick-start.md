@@ -37,9 +37,9 @@ claude plugin install nexum-spec@nexum-spec
 
 Agent 会：
 
-1. 识别当前仓库，列出可用的 SDD（没有团队资产时是插件自带的 **Lite** 和 **Strict**），选定后告诉你一句理由；
-2. 在 `.harness/tasks/<任务 ID>/` 创建任务，读取基础规约和 Policy。改动涉及资金时，Policy 会提示"该路径在 Harness 中需要审批、需要通过重复回调检查，团队要求 Strict"。Agent 会在改代码前停下来，建议改用 Strict，并把 spec 和计划给你确认；
-3. Agent 写并登记一页 spec（验收标准 AC-01…）。涉及资金等需确认的场景，得到决定后先记录失败的测试，再实现；Strict 还会在最终验证前做一次独立评审；
+1. 识别当前仓库和要改的文件，列出可用的 SDD（没有团队资产时是插件自带的 **Lite**）。改动涉及资金时，Policy 会提示"该路径在 Harness 中需要审批、需要通过重复回调检查，团队要求 Superpowers"，Agent 一开始就选 Superpowers；没装 Superpowers 时，它会停下来告诉你怎么安装；
+2. 在 `.harness/tasks/<任务 ID>/` 创建任务，读取基础规约、Policy 和适用的团队规则；
+3. Agent 写并登记 spec（Lite 的一页 spec，或 Superpowers 的设计文档），其中逐条写出适用的团队规则由哪条验收标准保证。涉及资金等需确认的场景，Agent 在改代码前把设计给你确认，得到决定后先记录失败的测试，再实现，最后由评审 Agent 对照 spec 和团队规则评审；
 4. 让 Core 运行验证命令，记录每项检查的结果和对应的代码版本；失败就修正后重新验证；
 5. 收口：生成 `output.yaml`，报告每条验收标准的证据和未验证的部分。
 

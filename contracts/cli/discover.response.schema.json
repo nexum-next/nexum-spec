@@ -150,7 +150,7 @@
       "items": { "$ref": "prepare.response.schema.json#/$defs/hint" }
     },
     "sdd_suggestion": {
-      "description": "The SDD the matched rules ask for (null when none names one). name is null, with a reason, when no candidate is accepted by every matched rule.",
+      "description": "The SDD the matched rules ask for (null when none names one): a candidate, or a known third-party method run from the host's installation (source third_party, with its host entry and how to install it). name is null, with a reason, when nothing is accepted by every matched rule.",
       "oneOf": [
         { "type": "null" },
         {
@@ -158,6 +158,9 @@
           "properties": {
             "name": { "type": ["string", "null"] },
             "rules": { "type": "array", "items": { "type": "string" } },
+            "source": { "const": "third_party" },
+            "entry": { "type": "string" },
+            "install": { "type": "string" },
             "reason": { "type": "string" }
           },
           "required": ["name", "rules"],

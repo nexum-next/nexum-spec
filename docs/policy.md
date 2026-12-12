@@ -31,7 +31,7 @@ rules:
       repositories: ["*backend*"]                     # optional: remote or repo id globs
     require:
       approval: before_code        # none | before_code | before_merge
-      sdd: [strict]                # acceptable SDDs (Development Profile)
+      sdd: [superpowers]           # acceptable SDDs (Development Profile); superpowers runs from the host
       checks: [duplicate-callback] # check ids that must pass (Verification Obligations)
       review: independent          # self | independent
     reason: A duplicate callback must never book money twice.

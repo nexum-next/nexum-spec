@@ -25,9 +25,14 @@
 
 任务继续时，若来源地址变了，或 `ref` 现在指向另一个 commit，Core 会停下来，由用户选择沿用还是更新（D8）。资产按 commit 缓存在用户目录（`$NEXUM_SPEC_CACHE`，默认 `~/.cache/nexum-spec`），只读使用。
 
-## 官方 SDD
+## 两种研发方法
 
-Starter Pack 自带两个 SDD：**Lite** 用于局部、易评审、易回滚的改动；**Strict** 用于出错代价高或难以撤销的改动（资金、鉴权、数据迁移、对外接口与持久化格式）：spec 和计划在改代码前由用户决定，每条验收标准先记录失败的测试，再由没写代码的人（独立的评审 Agent 或同事）评审后做最终验证。团队可以直接用、改写，或在 `policy.yaml` 的 `require.sdd` 里指定。
+- **Lite**（Starter Pack 自带）：用于局部、易评审、易回滚的改动。半页 spec、测试先行、不设审批关卡。
+- **Superpowers**：用于出错代价高或难以撤销的改动（资金、鉴权、数据迁移、对外接口与持久化格式）。它从宿主的官方插件市场安装（Claude Code：`/plugin install superpowers@claude-plugins-official`；Codex：`/plugins` 搜索 superpowers），Nexum 不打包、不改写它。`policy.yaml` 写 `require.sdd: [superpowers]`，`discover` 会建议它并给出安装方法；没装时 Agent 停下来请用户安装，用户不装就用 Lite 继续，并记为 SDD 不符。`spec` Skill 把 Superpowers 的步骤对应到 Core 调用：设计文档就是 spec，对设计文档的批准是改代码前的决定，测试先行的红绿两次运行都经过 Core，最终评审记为 `independent-review`。
+
+无论哪种方法，spec 都有 **Team rules** 一节：适用的规则文件和 Policy 点名的 Skill，逐条写明由哪条验收标准保证，或为什么不适用；评审对照规则原文，而不只是对照 spec。这样 spec 漏掉的团队规则，评审还有机会发现。
+
+团队也可以写自己的 SDD，并在 `require.sdd` 里指定。
 
 ## 写一个自定义 SDD
 
@@ -49,9 +54,9 @@ description: 风险较高的改动：spec 与 plan 先给用户确认，测试�
 
 `policy.md` 里写清楚何时推荐它，Agent 会据此建议；`sdd.selected` 事件记录是谁选的、为什么。
 
-## 第三方 SDD（例如 Superpowers）
+## 第三方 SDD
 
-宿主里已安装的第三方方案通过它的明确入口使用：`source: third_party`，`entry` 为宿主入口（如 `superpowers:brainstorming`），`version` 仅在宿主能显示时填写，否则记为 `unknown`。产物保留在第三方方案的原生位置，登记时写仓库相对路径即可。插件不会改写第三方方案的行为。
+宿主里已安装的第三方方案（包括 Superpowers）通过它的明确入口使用：`source: third_party`，`entry` 为宿主入口（如 `superpowers:brainstorming`），`version` 仅在宿主能显示时填写，否则记为 `unknown`。产物保留在第三方方案的原生位置，登记时写仓库相对路径即可。插件不会改写第三方方案的行为。
 
 ## Policy
 

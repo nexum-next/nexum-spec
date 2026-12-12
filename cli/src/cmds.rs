@@ -457,9 +457,17 @@ pub fn discover(req: &Request) -> Result<Out> {
     Ok(Out { result: Value::Obj(o), warnings })
 }
 
+/// Third-party methods a Policy may name although the engineering source does not ship them:
+/// (name, host entry, how to install). They run from the host's own installation (never bundled).
+const THIRD_PARTY_SDDS: &[(&str, &str, &str)] = &[(
+    "superpowers",
+    "superpowers:brainstorming",
+    "Claude Code: /plugin install superpowers@claude-plugins-official; Codex: /plugins, search superpowers, Install Plugin",
+)];
+
 /// The SDD the matched rules ask for: the first one every rule with `require.sdd` accepts, in the
-/// order of the first such rule, that is also a candidate. `Null` when no rule names an SDD;
-/// `{name: null}` with the reason when the rules disagree or no candidate fits.
+/// order of the first such rule, that is a candidate or a known third-party method. `Null` when
+/// no rule names an SDD; `{name: null}` with the reason when the rules disagree or nothing fits.
 fn sdd_suggestion(hints: &[Value], candidates: &[Value]) -> Value {
     let lists: Vec<(String, Vec<String>)> = hints
         .iter()
@@ -477,10 +485,22 @@ fn sdd_suggestion(hints: &[Value], candidates: &[Value]) -> Value {
             rules.push(r.clone());
         }
     }
-    let found = lists[0].1.iter().find(|n| lists.iter().all(|(_, l)| l.contains(n)) && candidates.iter().any(|c| c.get("name").is_str(n)));
-    let mut o = Obj::new().with("name", Value::from(found.cloned())).with("rules", Value::from(rules));
-    if found.is_none() {
-        o.set("reason", Value::from("no SDD candidate is accepted by every matched rule; ask the user"));
+    let accepted = |n: &String| lists.iter().all(|(_, l)| l.contains(n));
+    let candidate = lists[0].1.iter().find(|n| accepted(n) && candidates.iter().any(|c| c.get("name").is_str(n)));
+    let third = lists[0].1.iter().filter(|n| accepted(n)).find_map(|n| THIRD_PARTY_SDDS.iter().find(|(k, _, _)| k == n));
+    let mut o = Obj::new().with("rules", Value::from(rules));
+    match (candidate, third) {
+        (Some(n), _) => o.set("name", Value::from(n.as_str())),
+        (None, Some((name, entry, install))) => {
+            o.set("name", Value::from(*name));
+            o.set("source", Value::from("third_party"));
+            o.set("entry", Value::from(*entry));
+            o.set("install", Value::from(*install));
+        }
+        (None, None) => {
+            o.set("name", Value::Null);
+            o.set("reason", Value::from("no SDD candidate is accepted by every matched rule; ask the user"));
+        }
     }
     Value::Obj(o)
 }

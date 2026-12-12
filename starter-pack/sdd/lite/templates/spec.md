@@ -15,6 +15,10 @@
 <!-- Per AC: the test name, command or (only if automation is impossible) manual step. -->
 - AC-01:
 
+## Team rules
+<!-- Each rule file and Policy-named Skill that applies; per requirement: the AC that proves it, or why it does not apply. -->
+-
+
 ## Plan
 1.
 
