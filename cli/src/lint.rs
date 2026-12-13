@@ -12,7 +12,7 @@ use crate::util::{cwd, exists, find_repo_root, join, read_dir, resolve};
 use crate::value::{Obj, Value};
 
 const ASSETS_USAGE: &str = "nexum assets lint [<dir>] [--json]";
-const POLICY_USAGE: &str = "nexum policy explain --paths <file>... [--query <text>] [--json]";
+const POLICY_USAGE: &str = "nexum policy explain [--config <file>] --paths <file>... [--query <text>] [--json]";
 
 pub fn run_assets(args: &[String]) -> (String, i32) {
     let sub = args.first().map(String::as_str).unwrap_or("");

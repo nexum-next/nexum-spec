@@ -31,8 +31,79 @@ use error::Error;
 const COMMANDS: &[&str] =
     &["setup", "discover", "prepare", "register", "record", "verify", "resume", "finalize", "check", "convert", "digest", "version"];
 
+fn extract_global_flags(argv: &[String]) -> Result<(Vec<String>, Option<String>, Option<String>), Error> {
+    let mut rest = Vec::with_capacity(argv.len());
+    let mut config: Option<String> = None;
+    let mut state_dir: Option<String> = None;
+    let mut i = 0;
+    while i < argv.len() {
+        let arg = argv[i].as_str();
+        if arg == "--" {
+            rest.extend_from_slice(&argv[i..]);
+            break;
+        }
+        if arg == "--config" {
+            i += 1;
+            let v = argv.get(i).ok_or_else(|| Error::Usage("--config requires a file path".into()))?;
+            config = Some(util::resolve(&[&util::cwd(), v]));
+            i += 1;
+            continue;
+        }
+        if let Some(v) = arg.strip_prefix("--config=") {
+            if v.is_empty() {
+                return Err(Error::Usage("--config requires a file path".into()));
+            }
+            config = Some(util::resolve(&[&util::cwd(), v]));
+            i += 1;
+            continue;
+        }
+        if arg == "--state-dir" {
+            i += 1;
+            let v = argv.get(i).ok_or_else(|| Error::Usage("--state-dir requires a directory path".into()))?;
+            state_dir = Some(util::resolve(&[&util::cwd(), v]));
+            i += 1;
+            continue;
+        }
+        if let Some(v) = arg.strip_prefix("--state-dir=") {
+            if v.is_empty() {
+                return Err(Error::Usage("--state-dir requires a directory path".into()));
+            }
+            state_dir = Some(util::resolve(&[&util::cwd(), v]));
+            i += 1;
+            continue;
+        }
+        // Preserve flags that take a single opaque value so values like `--query "--config"` are never intercepted.
+        if matches!(arg, "--json" | "--input" | "--query" | "--note" | "--title" | "--check" | "--artifact" | "--mode" | "--sdd" | "--task" | "--by" | "--approved-by" | "--review" | "--budget") {
+            rest.push(argv[i].clone());
+            // For `--json` on context/eval/summary/policy it can be a boolean flag, so only skip next if it's not a known flag
+            if arg != "--json" || (i + 1 < argv.len() && !argv[i + 1].starts_with("--")) {
+                if i + 1 < argv.len() {
+                    i += 1;
+                    rest.push(argv[i].clone());
+                }
+            }
+            i += 1;
+            continue;
+        }
+        rest.push(argv[i].clone());
+        i += 1;
+    }
+    Ok((rest, config, state_dir))
+}
+
 fn main() {
-    let argv: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    let raw_argv: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    let (argv, cfg_override, state_override) = match extract_global_flags(&raw_argv) {
+        Ok(v) => v,
+        Err(e) => {
+            let mut stdout = std::io::stdout().lock();
+            let _ = stdout.write_all(proto::error_response("cli", &e, &[]).as_bytes());
+            let _ = stdout.flush();
+            std::process::exit(e.exit_code());
+        }
+    };
+    assets::set_config_override(cfg_override);
+    store::set_state_dir_override(state_override);
     let command = argv.first().cloned().unwrap_or_default();
     let (text, code) = run(&command, &argv[argv.len().min(1)..]);
     let mut stdout = std::io::stdout().lock();

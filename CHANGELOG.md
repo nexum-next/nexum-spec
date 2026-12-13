@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.2 — 2026-12-13
+
+Hub-agnostic external configuration and isolated state directory support for CI, worktree runners, and external orchestrators:
+
+- **External Config & State Directory (`--config <file>` / `NEXUM_SPEC_CONFIG`, `--state-dir <dir>` / `NEXUM_SPEC_STATE_DIR`)**: Run `nexum context`, `nexum eval`, `nexum summary`, `nexum policy explain`, and protocol commands with an external config file and external task/anchor state directory without creating or mutating `.harness/` inside the business repository.
+- **Gitignored Local Overlay (`.harness/local/managed-config.yaml`)**: Automatically merges an optional gitignored local projection monotonically over `.harness/config.yaml` (unioning `checks:`, applying pinned `engineering:` and explicit `waivers:`) with zero Git dirty state.
+- **Structured `changed_files` in `nexum eval --json`**: Includes the observed repository `changed_files` array in the JSON output envelope for deterministic downstream auditing.
+
 ## 0.3.1 — 2026-12-13
 
 Zero-spelling onboarding and explicit Lite / Full mode triggers across Claude Code and Codex:

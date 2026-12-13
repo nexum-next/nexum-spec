@@ -13,8 +13,8 @@ use crate::store;
 use crate::util::{cwd, exists, find_repo_root, join, read_bytes, read_dir, read_text, relative, resolve, sha256};
 use crate::value::{Obj, Value};
 
-const EVAL_USAGE: &str = "nexum eval [--paths <file>...] [--task <id>] [--title <text>] [--sdd <name>] [--by user|agent] [--artifact <file>...] [--check <id>=<cmd>...] [--checkpoint] [--approved-by <name>] [--review passed|failed --note <text>] [--markdown] [--strict] [--json]";
-const SUMMARY_USAGE: &str = "nexum summary [--task <id>] [--markdown] [--json]";
+const EVAL_USAGE: &str = "nexum eval [--config <file>] [--state-dir <dir>] [--paths <file>...] [--task <id>] [--title <text>] [--sdd <name>] [--by user|agent] [--artifact <file>...] [--check <id>=<cmd>...] [--checkpoint] [--approved-by <name>] [--review passed|failed --note <text>] [--markdown] [--strict] [--json]";
+const SUMMARY_USAGE: &str = "nexum summary [--config <file>] [--state-dir <dir>] [--task <id>] [--markdown] [--json]";
 
 fn home() -> Result<String> {
     let c = cwd();
@@ -63,10 +63,12 @@ fn capture_artifacts(home: &str, task_id: &str, extra: &[String]) -> Result<Vec<
         .map(|a| a.iter().filter(|x| x.get("repo_id").is_str(&rid)).map(|x| (x.get("path").js_string(), x.get("digest").js_string())).collect())
         .unwrap_or_default();
     let mut candidates: Vec<String> = Vec::new();
-    let art_dir = join(&[&task.dir, "artifacts"]);
-    if let Ok(entries) = read_dir(&art_dir) {
-        for e in entries.into_iter().filter(|e| !e.is_dir) {
-            candidates.push(relative(home, &join(&[&art_dir, &e.name])));
+    if store::state_dir_override().is_none() {
+        let art_dir = join(&[&task.dir, "artifacts"]);
+        if let Ok(entries) = read_dir(&art_dir) {
+            for e in entries.into_iter().filter(|e| !e.is_dir) {
+                candidates.push(relative(home, &join(&[&art_dir, &e.name])));
+            }
         }
     }
     // Only register `.harness/specs/*.md` files added or modified in THIS task (never historical specs).
@@ -912,6 +914,7 @@ fn execute_eval(a: &EvalArgs) -> Result<(String, Obj, bool)> {
     let data = Obj::new()
         .with("task_id", id)
         .with("status", if strict_fail { "open" } else { "passed" })
+        .with("changed_files", Value::from(live_changed))
         .with("output", output)
         .with("findings", Value::Arr(findings))
         .with("markdown", md);

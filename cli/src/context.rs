@@ -12,7 +12,7 @@ use crate::repo;
 use crate::util::{cwd, find_repo_root, relative, resolve};
 use crate::value::{Obj, Value};
 
-const USAGE: &str = "nexum context [--paths <file>...] [--query <text>] [--mode auto|lite|full] [--sdd <name>] [--diff] [--budget <tokens>] [--no-anchor] [--json]";
+const USAGE: &str = "nexum context [--config <file>] [--state-dir <dir>] [--paths <file>...] [--query <text>] [--mode auto|lite|full] [--sdd <name>] [--diff] [--budget <tokens>] [--no-anchor] [--json]";
 
 struct CtxArgs {
     paths: Vec<String>,
