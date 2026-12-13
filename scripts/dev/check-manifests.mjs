@@ -38,7 +38,7 @@ for (const p of ['.claude-plugin/marketplace.json', '.agents/plugins/marketplace
 }
 const skillsDir = path.join(root, 'skills');
 const skillNames = fs.readdirSync(skillsDir).sort();
-const entrySkills = ['grill-with-rule', 'spec'];
+const entrySkills = ['full', 'grill-with-rule', 'lite', 'spec'];
 if (skillNames.join(',') !== entrySkills.join(',')) {
   errors.push(`skills/: expected ${entrySkills.join(', ')}, found ${skillNames.join(', ')}`);
 }

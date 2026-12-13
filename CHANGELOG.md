@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1 — 2026-12-13
+
+Zero-spelling onboarding and explicit Lite / Full mode triggers across Claude Code and Codex:
+
+- **Explicit `lite` and `full` Skills (`skills/lite/`, `skills/full/`)**: Invoke `/lite` (`/nexum-spec:lite`) or `$lite` to explicitly stay in native agent workflow (Lite SDD, suppressing Superpowers), and `/full` (`/nexum-spec:full`) or `$full` to explicitly run Superpowers (Full SDD) — no need to spell `nexum`. `skills/spec/` remains the auto-routed entry with Chinese/English natural-language triggers.
+- **Explicit Mode & Plugin Preflight (`nexum context --mode auto|lite|full`)**: Propagates explicit user selection (`requested_sdd` + `selected_by: user`) through the local session anchor into `nexum eval` (`input.yaml` audit trail), prints strong user-override guidance to prevent Superpowers auto-escalation on Lite tasks, and checks host Superpowers installation status up front so agents never waste tokens fabricating `docs/superpowers/`.
+- **One-Command Zero-Spelling Onboarding (`nexum init`)**: Idempotently merges Claude Code lifecycle hooks into `.claude/settings.json` (`--claude`) and appends a concise `<!-- nexum-spec:start -->` guidance block to `AGENTS.md` (`--codex`), with `--all` (default), `--dry-run`, `--force`, and `--json`.
+
 ## 0.3.0 — 2026-12-13
 
 Pure **Context + Eval** architecture for both **Lite SDD** (`Nexum Context + Native Agent + Nexum Eval & Artifacts`) and **Full SDD** (`Nexum Context + Superpowers + Nexum Eval & Artifacts`), while keeping 100% compatibility with Task Protocol v1 (`.harness/tasks/<id>/`).

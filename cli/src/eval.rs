@@ -13,7 +13,7 @@ use crate::store;
 use crate::util::{cwd, exists, find_repo_root, join, read_bytes, read_dir, read_text, relative, resolve, sha256};
 use crate::value::{Obj, Value};
 
-const EVAL_USAGE: &str = "nexum eval [--paths <file>...] [--task <id>] [--title <text>] [--sdd <name>] [--artifact <file>...] [--check <id>=<cmd>...] [--checkpoint] [--approved-by <name>] [--review passed|failed --note <text>] [--markdown] [--strict] [--json]";
+const EVAL_USAGE: &str = "nexum eval [--paths <file>...] [--task <id>] [--title <text>] [--sdd <name>] [--by user|agent] [--artifact <file>...] [--check <id>=<cmd>...] [--checkpoint] [--approved-by <name>] [--review passed|failed --note <text>] [--markdown] [--strict] [--json]";
 const SUMMARY_USAGE: &str = "nexum summary [--task <id>] [--markdown] [--json]";
 
 fn home() -> Result<String> {
@@ -108,34 +108,6 @@ fn capture_artifacts(home: &str, task_id: &str, extra: &[String]) -> Result<Vec<
         cmds::register(&req(home, Obj::new().with("task_id", task_id).with("artifacts", Value::Arr(items))))?;
     }
     Ok(paths)
-}
-
-fn detect_superpowers_version() -> Option<String> {
-    let h = std::env::var("HOME").unwrap_or_default();
-    let caches: Vec<(String, &str)> = if std::env::var("CLAUDECODE").is_ok() {
-        vec![(format!("{h}/.claude/plugins/cache"), ".claude-plugin/plugin.json")]
-    } else {
-        let codex = std::env::var("CODEX_HOME").unwrap_or_else(|_| format!("{h}/.codex"));
-        vec![(format!("{codex}/plugins/cache"), ".codex-plugin/plugin.json")]
-    };
-    let mut found: Vec<String> = Vec::new();
-    for (cache, manifest) in caches {
-        for market in read_dir(&cache).unwrap_or_default().into_iter().filter(|e| e.is_dir) {
-            let sp = join(&[&cache, &market.name, "superpowers"]);
-            for v in read_dir(&sp).unwrap_or_default().into_iter().filter(|e| e.is_dir) {
-                let m = join(&[&sp, &v.name, manifest]);
-                if let Ok(t) = read_text(&m) {
-                    if let Ok(j) = crate::value::parse_json(&t) {
-                        if let Some(ver) = j.get("version").as_str() {
-                            found.push(ver.to_string());
-                        }
-                    }
-                }
-            }
-        }
-    }
-    found.sort();
-    found.pop()
 }
 
 fn check_coverage_counts(task: &store::Task, output: &Value) -> (usize, usize, usize) {
@@ -286,6 +258,7 @@ struct EvalArgs {
     task: Option<String>,
     title: Option<String>,
     sdd: Option<String>,
+    by: Option<String>,
     artifacts: Vec<String>,
     checks: Vec<(String, String)>,
     checkpoint: bool,
@@ -321,6 +294,7 @@ fn parse_eval_args(args: &[String]) -> Result<EvalArgs> {
         task: None,
         title: None,
         sdd: None,
+        by: None,
         artifacts: Vec::new(),
         checks: Vec::new(),
         checkpoint: false,
@@ -372,6 +346,14 @@ fn parse_eval_args(args: &[String]) -> Result<EvalArgs> {
                 i += 1;
                 out.sdd = Some(args.get(i).ok_or_else(|| Error::Usage("--sdd needs a value".into()))?.clone());
             }
+            "--by" => {
+                i += 1;
+                let v = args.get(i).ok_or_else(|| Error::Usage("--by needs user or agent".into()))?;
+                if !["user", "agent"].contains(&v.as_str()) {
+                    return Err(Error::Usage("--by must be user or agent".into()));
+                }
+                out.by = Some(v.clone());
+            }
             "--approved-by" => {
                 i += 1;
                 out.approved_by = Some(args.get(i).ok_or_else(|| Error::Usage("--approved-by needs a name".into()))?.clone());
@@ -418,16 +400,32 @@ pub fn run_eval(args: &[String]) -> (String, i32) {
     }
 }
 
-fn build_sdd_value(requested: Option<&str>, has_superpowers_artifacts: bool, candidates: &[Value]) -> Result<Value> {
-    if let Some(name) = requested {
+fn normalize_sdd_alias(raw: &str) -> &str {
+    match raw {
+        "lite" => "native",
+        "full" => "superpowers",
+        other => other,
+    }
+}
+
+fn build_sdd_value(
+    requested: Option<&str>,
+    anchor_sdd: Option<&str>,
+    selected_by: &str,
+    has_superpowers_artifacts: bool,
+    candidates: &[Value],
+) -> Result<Value> {
+    let sp_ver = assets::detect_superpowers_version();
+    if let Some(raw_name) = requested {
+        let name = normalize_sdd_alias(raw_name);
         if name == "native" {
             return Ok(Value::Obj(
                 Obj::new()
                     .with("source", "third_party")
                     .with("name", "native")
                     .with("entry", "host:native")
-                    .with("selected_by", "agent")
-                    .with("reason", "native agent workflow (Lite SDD)"),
+                    .with("selected_by", selected_by)
+                    .with("reason", if selected_by == "user" { "user selected Lite SDD (native)" } else { "native agent workflow (Lite SDD)" }),
             ));
         }
         if name == "superpowers" {
@@ -435,9 +433,9 @@ fn build_sdd_value(requested: Option<&str>, has_superpowers_artifacts: bool, can
                 .with("source", "third_party")
                 .with("name", "superpowers")
                 .with("entry", "superpowers:brainstorming")
-                .with("selected_by", "agent")
-                .with("reason", "superpowers workflow (Full SDD)");
-            if let Some(v) = detect_superpowers_version() {
+                .with("selected_by", selected_by)
+                .with("reason", if selected_by == "user" { "user selected Full SDD (superpowers)" } else { "superpowers workflow (Full SDD)" });
+            if let Some(v) = sp_ver {
                 o.set("version", Value::from(v));
             }
             return Ok(Value::Obj(o));
@@ -447,11 +445,56 @@ fn build_sdd_value(requested: Option<&str>, has_superpowers_artifacts: bool, can
                 Obj::new()
                     .with("source", c.get("source").js_string())
                     .with("name", c.get("name").js_string())
-                    .with("selected_by", "agent")
+                    .with("selected_by", selected_by)
                     .with("reason", "explicitly selected via nexum eval --sdd"),
             ));
         }
-        return Err(Error::Usage(format!("unknown SDD {name:?}: expected native, superpowers, or a team SDD")));
+        return Err(Error::Usage(format!("unknown SDD {raw_name:?}: expected native (lite), superpowers (full), or a team SDD")));
+    }
+
+    // Inherit explicit user selection from `nexum context --mode lite|full` anchor.
+    if let Some(raw_anchor) = anchor_sdd {
+        let name = normalize_sdd_alias(raw_anchor);
+        if name == "native" {
+            return Ok(Value::Obj(
+                Obj::new()
+                    .with("source", "third_party")
+                    .with("name", "native")
+                    .with("entry", "host:native")
+                    .with("selected_by", selected_by)
+                    .with("reason", "user selected Lite SDD via nexum context --mode lite"),
+            ));
+        }
+        if name == "superpowers" {
+            if let Some(v) = sp_ver {
+                return Ok(Value::Obj(
+                    Obj::new()
+                        .with("source", "third_party")
+                        .with("name", "superpowers")
+                        .with("entry", "superpowers:brainstorming")
+                        .with("version", v)
+                        .with("selected_by", selected_by)
+                        .with("reason", "user selected Full SDD via nexum context --mode full"),
+                ));
+            }
+            return Ok(Value::Obj(
+                Obj::new()
+                    .with("source", "third_party")
+                    .with("name", "native")
+                    .with("entry", "host:native")
+                    .with("selected_by", selected_by)
+                    .with("reason", "requested Full SDD but superpowers plugin is not installed in host"),
+            ));
+        }
+        if let Some(c) = candidates.iter().find(|c| c.get("name").is_str(name)) {
+            return Ok(Value::Obj(
+                Obj::new()
+                    .with("source", c.get("source").js_string())
+                    .with("name", c.get("name").js_string())
+                    .with("selected_by", selected_by)
+                    .with("reason", "selected via nexum context --sdd"),
+            ));
+        }
     }
 
     // Objective detection: only auto-detect `superpowers` when Superpowers artifacts actually
@@ -459,14 +502,14 @@ fn build_sdd_value(requested: Option<&str>, has_superpowers_artifacts: bool, can
     // `superpowers` records when an agent without the plugin manually writes docs/superpowers/).
     // Callers can always override explicitly with `--sdd superpowers`.
     if has_superpowers_artifacts {
-        if let Some(v) = detect_superpowers_version() {
+        if let Some(v) = sp_ver {
             return Ok(Value::Obj(
                 Obj::new()
                     .with("source", "third_party")
                     .with("name", "superpowers")
                     .with("entry", "superpowers:brainstorming")
                     .with("version", v)
-                    .with("selected_by", "agent")
+                    .with("selected_by", selected_by)
                     .with("reason", "detected Superpowers artifacts and host plugin"),
             ));
         }
@@ -477,7 +520,7 @@ fn build_sdd_value(requested: Option<&str>, has_superpowers_artifacts: bool, can
             .with("source", "third_party")
             .with("name", "native")
             .with("entry", "host:native")
-            .with("selected_by", "agent")
+            .with("selected_by", selected_by)
             .with("reason", "native agent workflow (Lite SDD)"),
     ))
 }
@@ -563,7 +606,13 @@ fn execute_eval(a: &EvalArgs) -> Result<(String, Obj, bool)> {
             let has_sp_artifacts = live_changed
                 .iter()
                 .any(|f| (f.starts_with("docs/superpowers/specs/") || f.starts_with("docs/superpowers/plans/")) && f.ends_with(".md"));
-            let sdd = build_sdd_value(a.sdd.as_deref(), has_sp_artifacts, &candidates)?;
+            let anchor_sdd = active_anchor.as_ref().and_then(|an| an.requested_sdd.as_deref());
+            let selected_by = a
+                .by
+                .as_deref()
+                .or_else(|| active_anchor.as_ref().and_then(|an| an.selected_by.as_deref()))
+                .unwrap_or("agent");
+            let sdd = build_sdd_value(a.sdd.as_deref(), anchor_sdd, selected_by, has_sp_artifacts, &candidates)?;
             let title = a
                 .title
                 .clone()
@@ -585,11 +634,17 @@ fn execute_eval(a: &EvalArgs) -> Result<(String, Obj, bool)> {
     // If reusing a task (e.g. after `--checkpoint`) and caller explicitly declared `--sdd`,
     // record an SDD update when different from the currently recorded SDD.
     if let Some(explicit_sdd) = a.sdd.as_deref() {
+        let normalized = normalize_sdd_alias(explicit_sdd);
         let t_now = store::open_task(&home, &id)?;
-        if !t_now.sdd().get("name").is_str(explicit_sdd) {
+        if !t_now.sdd().get("name").is_str(normalized) {
             let d = cmds::discover(&req(&home, Obj::new()))?;
             let candidates = d.result.get("sdd").as_arr().cloned().unwrap_or_default();
-            let sdd_val = build_sdd_value(Some(explicit_sdd), false, &candidates)?;
+            let selected_by = a
+                .by
+                .as_deref()
+                .or_else(|| active_anchor.as_ref().and_then(|an| an.selected_by.as_deref()))
+                .unwrap_or("agent");
+            let sdd_val = build_sdd_value(Some(explicit_sdd), None, selected_by, false, &candidates)?;
             cmds::record(&req(&home, Obj::new().with("task_id", id.as_str()).with("type", "sdd.selected").with("data", sdd_val)))?;
         }
     }

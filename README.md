@@ -5,12 +5,16 @@
 - **Nexum Lite SDD** = `Nexum Context + Native Agent (native) + Nexum Eval & Artifacts`（零额外流程成本，保留原生 AI Coding 体验）
 - **Nexum Full SDD** = `Nexum Context + Superpowers (superpowers) + Nexum Eval & Artifacts`（保留 Superpowers 完整工程流）
 
-Nexum Spec 是 Codex 与 Claude Code 的插件，把研发流程控制权 100% 交给原生 Agent 或你的 SDD，消除双控制器冲突，提供两个 Skill 与单一 Rust 二进制 Core：
+Nexum Spec 是 Codex 与 Claude Code 的插件，把研发流程控制权 100% 交给原生 Agent 或你的 SDD，消除双控制器冲突，提供极简免拼写触发体验与单一 Rust 二进制 Core：
 
-| Skill | 用途 |
-|---|---|
-| `grill-with-rule` | 从现有工程提炼规约。核对来源、问清冲突和例外，经确认写成带 L0 `invariants:` 的团队资产草稿。 |
-| `spec` | 在任意 SDD 或原生工作流前后接入企业 Context（`nexum context`）与确定性 Eval（`nexum eval`），零侵入写出防篡改证据。 |
+| Skill | 触发方式（无需拼写 `nexum`） | 用途 |
+|---|---|---|
+| `lite` | Claude Code `/lite`（`/nexum-spec:lite`）· Codex `$lite` | 显式选择 **Lite SDD**：保留原生 Agent 工作流（不拉起 Superpowers）+ 企业 Context + 确定性 Eval。 |
+| `full` | Claude Code `/full`（`/nexum-spec:full`）· Codex `$full` | 显式选择 **Full SDD**：注入企业 Context + 原生运行 Superpowers（设计、审批、计划、TDD、评审）+ 确定性 Eval。 |
+| `spec` | Claude Code `/spec`（`/nexum-spec:spec`）· Codex `$spec` · 中文“按团队规约开发…” | **自动风险分流入口**：按 `policy.yaml` 自动在 Lite 与 Full 间路由，支持 `--mode lite\|full`。 |
+| `grill-with-rule` | `/grill` · `$grill-with-rule` | 从现有工程提炼规约。核对来源、问清冲突和例外，经确认写成带 L0 `invariants:` 的团队资产草稿。 |
+
+> **团队免拼写一键接入**：在业务仓库运行一次 `nexum init`（支持 `--claude` / `--codex` / `--all`），自动幂等配置 `.claude/settings.json` 生命周期 Hook 与 `AGENTS.md` 极简引导——此后研发同学直接与 Agent 正常对话即可无感获得 Context 注入与 Eval 沉淀，无需记忆任何命令。
 
 核心能力（协议 v1）：
 
@@ -36,14 +40,14 @@ Nexum Spec 是 Codex 与 Claude Code 的插件，把研发流程控制权 100% �
 **Codex CLI**
 
 ```bash
-codex plugin marketplace add nexum-next/nexum-spec --ref v0.2.0
+codex plugin marketplace add nexum-next/nexum-spec --ref v0.3.1
 codex plugin add nexum-spec@nexum-spec
 ```
 
 **Claude Code**
 
 ```bash
-claude plugin marketplace add https://github.com/nexum-next/nexum-spec.git#v0.2.0
+claude plugin marketplace add https://github.com/nexum-next/nexum-spec.git#v0.3.1
 claude plugin install nexum-spec@nexum-spec
 ```
 

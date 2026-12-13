@@ -447,3 +447,89 @@ test('objective SDD detection (native vs superpowers) and pre-code --checkpoint 
   assert.ok(!codes.includes('policy.approval_late'), `checkpoint approval must not be late, got ${codes}`);
   assert.ok(!codes.includes('policy.sdd_mismatch'), `superpowers artifacts must match policy, got ${codes}`);
 });
+
+test('nexum context --mode lite|full checks host Superpowers installation and propagates user override through anchor to eval', () => {
+  const { backend } = setupProject();
+  const root = path.dirname(backend);
+  const eng = path.join(root, 'team-engineering');
+  write(eng, 'policy.yaml', POLICY.replace('approval: none', 'approval: none\n      sdd: [superpowers]'));
+  gitq(eng, 'add', '-A');
+  gitq(eng, 'commit', '-qm', 'require superpowers on payments');
+  gitq(eng, 'tag', 'v5');
+  write(backend, '.harness/config.yaml', 'version: 1\nengineering:\n  repository: ../team-engineering\n  ref: v5\nchecks:\n  unit-tests: "sh test/duplicate.sh"\n');
+  gitq(backend, 'add', '-A');
+  gitq(backend, 'commit', '-qm', 'use v5');
+
+  const emptyCodex = tmpdir('nexum-mode-nosp-');
+  const noSpEnv = { CODEX_HOME: emptyCodex, CLAUDECODE: null };
+
+  // 1. `--mode full` without Superpowers installed warns clearly and reports installed: false
+  let r = runCli(backend, ['context', '--mode', 'full', '--paths', 'src/readme-helper.js', '--query', 'UX polish'], noSpEnv);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Method \(user-selected\): superpowers \[user-override\]/);
+  assert.match(r.out, /Status: NOT installed in host plugin cache/);
+
+  // 2. `--mode lite` on a high-risk payment path records user override (`selected_by: user`) and prints policy note
+  r = runCli(backend, ['context', '--mode', 'lite', '--paths', 'src/payments/callback.js', '--query', 'Quick callback fix'], noSpEnv);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Method \(user-selected\): native \[user-override\]/);
+  assert.match(r.out, /do NOT invoke Superpowers/);
+  assert.match(r.out, /recommends `superpowers`; recorded as user override/);
+
+  // 3. Running `nexum eval` (without --sdd) inherits `native` + `selected_by: user` from the anchor!
+  write(backend, 'src/payments/callback.js', FIXED_CALLBACK);
+  r = runCli(backend, ['eval', '--review', 'passed', '--note', 'quick review'], noSpEnv);
+  assert.equal(r.code, 0, r.out);
+  const taskId = fs.readdirSync(path.join(backend, '.harness', 'tasks'))[0];
+  const inputYaml = fs.readFileSync(path.join(backend, '.harness', 'tasks', taskId, 'input.yaml'), 'utf8');
+  assert.match(inputYaml, /name: native/);
+  assert.match(inputYaml, /selected_by: user/);
+
+  // 4. With Superpowers installed, `--mode full` reports installed: true and version
+  const spCodex = tmpdir('nexum-mode-sp-');
+  fs.mkdirSync(path.join(spCodex, 'plugins/cache/market/superpowers/7.0.2/.codex-plugin'), { recursive: true });
+  fs.writeFileSync(path.join(spCodex, 'plugins/cache/market/superpowers/7.0.2/.codex-plugin/plugin.json'), '{"name":"superpowers","version":"7.0.2"}');
+  const spEnv = { CODEX_HOME: spCodex, CLAUDECODE: null };
+  r = runCli(backend, ['context', '--mode', 'full', '--paths', 'src/readme-helper.js', '--json'], spEnv);
+  assert.equal(r.code, 0, r.out);
+  const parsed = JSON.parse(r.stdout);
+  assert.equal(parsed.result.suggested_method.name, 'superpowers');
+  assert.equal(parsed.result.suggested_method.selected_by, 'user');
+  assert.equal(parsed.result.suggested_method.installed, true);
+  assert.equal(parsed.result.suggested_method.version, '7.0.2');
+});
+
+test('nexum init configures Claude Code hooks and AGENTS.md idempotently without clobbering existing settings', () => {
+  const root = tmpdir('nexum-init-test-');
+  const app = makeRepo(path.join(root, 'app'));
+  write(app, '.claude/settings.json', JSON.stringify({ model: 'opus', hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'echo custom' }] }] } }, null, 2));
+  write(app, 'AGENTS.md', '# Existing Repo Rules\n\nKeep code clean.\n');
+
+  // Dry run writes nothing
+  let r = runCli(app, ['init', '--dry-run', '--json']);
+  assert.equal(r.code, 0, r.out);
+  const dry = JSON.parse(r.stdout);
+  assert.equal(dry.result.dry_run, true);
+  assert.deepEqual(dry.result.changes.map((c) => [c.target, c.action]), [['claude', 'update'], ['codex', 'update']]);
+  assert.doesNotMatch(fs.readFileSync(path.join(app, 'AGENTS.md'), 'utf8'), /nexum-spec:start/);
+
+  // Real init merges cleanly while preserving user's existing settings and hooks
+  r = runCli(app, ['init', '--all']);
+  assert.equal(r.code, 0, r.out);
+  const settings = JSON.parse(fs.readFileSync(path.join(app, '.claude/settings.json'), 'utf8'));
+  assert.equal(settings.model, 'opus', 'existing settings must be preserved');
+  assert.equal(settings.hooks.SessionStart.length, 2, 'existing SessionStart hook preserved alongside nexum hook');
+  assert.equal(settings.hooks.PreToolUse.length, 1);
+  assert.equal(settings.hooks.Stop.length, 1);
+  const agents = fs.readFileSync(path.join(app, 'AGENTS.md'), 'utf8');
+  assert.match(agents, /# Existing Repo Rules/);
+  assert.match(agents, /<!-- nexum-spec:start -->/);
+
+  // Re-running init is completely idempotent (`keep` on both, zero duplicates)
+  r = runCli(app, ['init', '--all', '--json']);
+  assert.equal(r.code, 0, r.out);
+  const second = JSON.parse(r.stdout);
+  assert.deepEqual(second.result.changes.map((c) => c.action), ['keep', 'keep']);
+  const settings2 = JSON.parse(fs.readFileSync(path.join(app, '.claude/settings.json'), 'utf8'));
+  assert.equal(settings2.hooks.SessionStart.length, 2, 'must not duplicate hooks');
+});

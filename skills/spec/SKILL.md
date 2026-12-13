@@ -1,6 +1,6 @@
 ---
 name: spec
-description: Provide enterprise Context (locked team invariants, risk-tiered method hints, and matched skills) before development and deterministic Eval (diff-scoped probes, checks, tamper-evident delivery evidence) before handover, while leaving 100% of workflow control to the native agent or Superpowers.
+description: Auto-routed enterprise Context (locked team invariants, risk-tiered Lite/Full method selection, matched skills) and deterministic Eval (diff-scoped probes, checks, tamper-evident delivery evidence). Use for team-governed development (按团队规约开发、注入工程规范、沉淀交付证据).
 ---
 
 # Nexum Context & Eval
@@ -11,14 +11,15 @@ Do **not** read `docs/protocol.md` or `contracts/`, and do **not** alter your na
 
 1. **Before starting — load Context:**
    `<plugin>/bin/nexum context --paths <expected files> --query "<brief task summary>"`
-   Read the **Invariants** and **Method (suggested)** it prints (and any referenced Rule/Skill if relevant):
-   - If `Method (suggested)` is `native` (Lite SDD): proceed with your normal native development workflow — decide clarification, design, planning, testing, and subagents naturally without extra ceremony.
-   - If a high-risk policy suggests `superpowers` (Full SDD) or a team SDD (or the user requested Superpowers): follow that SDD natively without altering its format.
+   *(If the user explicitly asked for Lite or Full mode, pass `--mode lite` or `--mode full`.)*
+   Read the **Invariants** and **Method** it prints (and any referenced Rule/Skill if relevant):
+   - If `Method` is `native` (Lite SDD): proceed with your normal native development workflow — decide clarification, design, planning, testing, and subagents naturally without extra ceremony (do not invoke Superpowers when user-selected).
+   - If `Method` is `superpowers` (Full SDD) or a team SDD: check that it is installed (if `Status: NOT installed`, inform the user how to install or confirm switching to `--mode lite`; do not fabricate `docs/superpowers/`), then follow that SDD natively without altering its format.
    - *(Optional pre-code checkpoint)* If a matched policy requires `approval: before_code` and the user explicitly approved the design before coding, record it before editing code: `<plugin>/bin/nexum eval --checkpoint --approved-by <name>`.
 
 2. **Before handover — run Eval:**
    `<plugin>/bin/nexum eval`
-   - Pass `--sdd superpowers` if you ran Superpowers (or `--sdd native` for native workflow; Core also auto-detects `superpowers` when Superpowers docs changed in this task).
+   - Core automatically inherits explicit `--mode lite|full` from Context and detects `superpowers` when both Superpowers artifacts changed and the host plugin is installed (override with `--sdd native|superpowers` if needed).
    - If `.harness/config.yaml` has no `checks:` configured and you ran a project test/check command, optionally pass `--check test="<command>"` so Core records real program verification against the code tree.
    - If you produced a design/spec/plan doc outside `.harness/specs/` or `docs/superpowers/`, optionally pass `--artifact <path>`.
    - If an independent review ran, pass `--review passed|failed --note "<brief verdict>"`.

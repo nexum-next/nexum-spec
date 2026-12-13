@@ -9,6 +9,7 @@ mod error;
 mod eval;
 mod hook;
 mod ids;
+mod init;
 mod lint;
 mod proto;
 mod repo;
@@ -44,7 +45,7 @@ fn run(command: &str, args: &[String]) -> (String, i32) {
     if command.is_empty() || command == "help" || command == "--help" || command == "-h" {
         let r = value::Value::Obj(
             value::Obj::new()
-                .with("usage", "nexum context|eval|summary | hook session-start|pre-tool-use|stop | assets lint | policy explain | task start|decide|verify|done|resume | <json-command> [--json TEXT]")
+                .with("usage", "nexum init | context|eval|summary | hook session-start|pre-tool-use|stop | assets lint | policy explain | task start|decide|verify|done|resume | <json-command> [--json TEXT]")
                 .with("commands", value::Value::from(COMMANDS.iter().map(|s| s.to_string()).collect::<Vec<_>>()))
                 .with("protocol", 1i64)
                 .with("docs", "docs/protocol.md, contracts/"),
@@ -52,6 +53,7 @@ fn run(command: &str, args: &[String]) -> (String, i32) {
         return (proto::ok_response("help", r, &[]), 0);
     }
     match command {
+        "init" => return init::run(args),
         "context" => return context::run(args),
         "eval" => return eval::run_eval(args),
         "summary" => return eval::run_summary(args),

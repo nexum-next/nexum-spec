@@ -859,6 +859,36 @@ pub fn rule_id_of(tree: &str, abs_path: &str) -> String {
     rel.trim_end_matches(".md").to_string()
 }
 
+/// Superpowers version installed in the active host's plugin cache (Claude Code when
+/// `CLAUDECODE` is set, otherwise Codex), or `None` when not installed.
+pub fn detect_superpowers_version() -> Option<String> {
+    let h = std::env::var("HOME").unwrap_or_default();
+    let caches: Vec<(String, &str)> = if std::env::var("CLAUDECODE").is_ok() {
+        vec![(format!("{h}/.claude/plugins/cache"), ".claude-plugin/plugin.json")]
+    } else {
+        let codex = std::env::var("CODEX_HOME").unwrap_or_else(|_| format!("{h}/.codex"));
+        vec![(format!("{codex}/plugins/cache"), ".codex-plugin/plugin.json")]
+    };
+    let mut found: Vec<String> = Vec::new();
+    for (cache, manifest) in caches {
+        for market in read_dir(&cache).unwrap_or_default().into_iter().filter(|e| e.is_dir) {
+            let sp = join(&[&cache, &market.name, "superpowers"]);
+            for v in read_dir(&sp).unwrap_or_default().into_iter().filter(|e| e.is_dir) {
+                let m = join(&[&sp, &v.name, manifest]);
+                if let Ok(t) = read_text(&m) {
+                    if let Ok(j) = crate::value::parse_json(&t) {
+                        if let Some(ver) = j.get("version").as_str() {
+                            found.push(ver.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    found.sort();
+    found.pop()
+}
+
 /// True when a rule or skill file explicitly declares `always: true` in its YAML frontmatter.
 pub fn frontmatter_always(abs_path: &str) -> bool {
     let Ok(t) = read_text(abs_path) else {

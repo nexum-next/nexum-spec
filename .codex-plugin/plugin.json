@@ -1,6 +1,6 @@
 {
   "name": "nexum-spec",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Extract reusable engineering rules, then use team assets to ship spec-driven changes with evidence in Git.",
   "author": {
     "name": "Nexum"

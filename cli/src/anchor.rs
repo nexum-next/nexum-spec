@@ -21,6 +21,8 @@ pub struct Anchor {
     pub planned_paths: Vec<String>,
     pub matched_policies: Vec<String>,
     pub engineering: Value,
+    pub requested_sdd: Option<String>,
+    pub selected_by: Option<String>,
     pub task_id: Option<String>,
     pub finalized: bool,
 }
@@ -93,6 +95,8 @@ fn parse_anchor(raw: &str) -> Option<Anchor> {
         .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
         .unwrap_or_default();
     let engineering = v.get("engineering").clone();
+    let requested_sdd = v.get("requested_sdd").as_str().filter(|s| !s.is_empty()).map(String::from);
+    let selected_by = v.get("selected_by").as_str().filter(|s| !s.is_empty()).map(String::from);
     let task_id = v.get("task_id").as_str().filter(|s| !s.is_empty()).map(String::from);
     let finalized = v.get("finalized").truthy();
     Some(Anchor {
@@ -103,6 +107,8 @@ fn parse_anchor(raw: &str) -> Option<Anchor> {
         planned_paths,
         matched_policies,
         engineering,
+        requested_sdd,
+        selected_by,
         task_id,
         finalized,
     })
@@ -118,6 +124,8 @@ fn save_anchor(home: &str, a: &Anchor) {
             .with("planned_paths", Value::from(a.planned_paths.clone()))
             .with("matched_policies", Value::from(a.matched_policies.clone()))
             .with("engineering", a.engineering.clone())
+            .with("requested_sdd", Value::from(a.requested_sdd.clone()))
+            .with("selected_by", Value::from(a.selected_by.clone()))
             .with("task_id", Value::from(a.task_id.clone()))
             .with("finalized", a.finalized),
     ));
@@ -169,6 +177,8 @@ pub fn record_context(
     planned_paths: &[String],
     engineering: &Value,
     matched_policies: &[String],
+    requested_sdd: Option<&str>,
+    selected_by: Option<&str>,
 ) {
     let now = now_iso();
     let clean_query = query.map(|q| q.trim()).filter(|q| !q.is_empty()).map(String::from);
@@ -204,6 +214,12 @@ pub fn record_context(
                 a.matched_policies.push(r.clone());
             }
         }
+        if let Some(s) = requested_sdd.filter(|s| !s.is_empty()) {
+            a.requested_sdd = Some(s.to_string());
+        }
+        if let Some(by) = selected_by.filter(|s| !s.is_empty()) {
+            a.selected_by = Some(by.to_string());
+        }
         a
     } else {
         Anchor {
@@ -214,6 +230,8 @@ pub fn record_context(
             planned_paths: planned_paths.iter().filter(|p| !p.is_empty()).cloned().collect(),
             matched_policies: matched_policies.iter().filter(|r| !r.is_empty()).cloned().collect(),
             engineering: engineering.clone(),
+            requested_sdd: requested_sdd.filter(|s| !s.is_empty()).map(String::from),
+            selected_by: selected_by.filter(|s| !s.is_empty()).map(String::from),
             task_id: None,
             finalized: false,
         }

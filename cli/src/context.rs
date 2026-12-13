@@ -12,11 +12,13 @@ use crate::repo;
 use crate::util::{cwd, find_repo_root, relative, resolve};
 use crate::value::{Obj, Value};
 
-const USAGE: &str = "nexum context [--paths <file>...] [--query <text>] [--diff] [--budget <tokens>] [--no-anchor] [--json]";
+const USAGE: &str = "nexum context [--paths <file>...] [--query <text>] [--mode auto|lite|full] [--sdd <name>] [--diff] [--budget <tokens>] [--no-anchor] [--json]";
 
 struct CtxArgs {
     paths: Vec<String>,
     query: Option<String>,
+    mode: Option<String>,
+    sdd: Option<String>,
     diff: bool,
     budget: usize,
     no_anchor: bool,
@@ -25,7 +27,17 @@ struct CtxArgs {
 }
 
 fn parse_args(args: &[String]) -> Result<CtxArgs> {
-    let mut out = CtxArgs { paths: Vec::new(), query: None, diff: false, budget: 1500, no_anchor: false, json: false, help: false };
+    let mut out = CtxArgs {
+        paths: Vec::new(),
+        query: None,
+        mode: None,
+        sdd: None,
+        diff: false,
+        budget: 1500,
+        no_anchor: false,
+        json: false,
+        help: false,
+    };
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -46,6 +58,19 @@ fn parse_args(args: &[String]) -> Result<CtxArgs> {
                 i += 1;
                 let v = args.get(i).ok_or_else(|| Error::Usage(format!("--query needs a value\n{USAGE}")))?;
                 out.query = Some(v.clone());
+            }
+            "--mode" => {
+                i += 1;
+                let v = args.get(i).ok_or_else(|| Error::Usage(format!("--mode needs auto, lite or full\n{USAGE}")))?;
+                if !["auto", "lite", "full"].contains(&v.as_str()) {
+                    return Err(Error::Usage(format!("--mode must be auto, lite or full (got {v:?})\n{USAGE}")));
+                }
+                out.mode = Some(v.clone());
+            }
+            "--sdd" => {
+                i += 1;
+                let v = args.get(i).ok_or_else(|| Error::Usage(format!("--sdd needs a value\n{USAGE}")))?;
+                out.sdd = Some(v.clone());
             }
             "--budget" => {
                 i += 1;
@@ -77,7 +102,7 @@ pub fn run(args: &[String]) -> (String, i32) {
 }
 
 pub fn execute_raw(home: &str, paths: &[String], query: Option<&str>, diff: bool, budget_tokens: usize) -> Result<(String, Obj)> {
-    execute_raw_with_anchor(home, paths, query, diff, budget_tokens, true)
+    execute_raw_opts(home, paths, query, diff, budget_tokens, None, None, true)
 }
 
 pub fn execute_raw_with_anchor(
@@ -86,6 +111,19 @@ pub fn execute_raw_with_anchor(
     query: Option<&str>,
     diff: bool,
     budget_tokens: usize,
+    record_anchor: bool,
+) -> Result<(String, Obj)> {
+    execute_raw_opts(home, paths, query, diff, budget_tokens, None, None, record_anchor)
+}
+
+pub fn execute_raw_opts(
+    home: &str,
+    paths: &[String],
+    query: Option<&str>,
+    diff: bool,
+    budget_tokens: usize,
+    mode: Option<&str>,
+    explicit_sdd: Option<&str>,
     record_anchor: bool,
 ) -> Result<(String, Obj)> {
     let state = repo::observe(home)?.ok_or_else(|| Error::Usage(format!("{home} is not inside a git repository")))?;
@@ -229,31 +267,100 @@ pub fn execute_raw_with_anchor(
         eval_items.push(Value::Obj(Obj::new().with("id", cid.as_str()).with("how", kind).with("waived", waived)));
     }
 
-    // Risk-tiered SDD method suggestion (standard -> native / Lite SDD; high-risk policy -> required SDD).
-    let suggested_method: Value = {
-        let pick_required = if !sdd_reqs.is_empty() {
-            let common: Vec<String> = sdd_reqs[0]
-                .iter()
-                .filter(|cand| sdd_reqs[1..].iter().all(|other| other.contains(cand)))
-                .cloned()
-                .collect();
-            common.into_iter().next().or_else(|| sdd_reqs[0].first().cloned())
+    // Policy-suggested SDD (high-risk policy -> required SDD) and optional explicit user override
+    // (`--mode lite|full` or `--sdd <name>`).
+    let policy_required_sdd: Option<String> = if !sdd_reqs.is_empty() {
+        let common: Vec<String> = sdd_reqs[0]
+            .iter()
+            .filter(|cand| sdd_reqs[1..].iter().all(|other| other.contains(cand)))
+            .cloned()
+            .collect();
+        common.into_iter().next().or_else(|| sdd_reqs[0].first().cloned())
+    } else {
+        None
+    };
+
+    let user_requested_sdd: Option<String> = match (explicit_sdd, mode) {
+        (Some(s), _) => Some(match s {
+            "lite" => "native".to_string(),
+            "full" => "superpowers".to_string(),
+            other => other.to_string(),
+        }),
+        (None, Some("lite")) => Some("native".to_string()),
+        (None, Some("full")) => Some("superpowers".to_string()),
+        _ => None,
+    };
+
+    let sp_version = assets::detect_superpowers_version();
+    let mut override_policy_note: Option<String> = None;
+
+    let (suggested_method, method_label): (Value, &'static str) = if let Some(req_name) = &user_requested_sdd {
+        if let Some(pol_sdd) = &policy_required_sdd {
+            if pol_sdd != req_name {
+                override_policy_note = Some(format!(
+                    "matched policy ({}) recommends `{pol_sdd}`; recorded as user override (`selected_by: user`)",
+                    matched_rule_ids.join(", ")
+                ));
+            }
+        }
+        let mut o = if req_name == "native" {
+            Obj::new()
+                .with("name", "native")
+                .with("tier", "user-override")
+                .with("source", "third_party")
+                .with("entry", "host:native")
+                .with("path", Value::Null)
+                .with("selected_by", "user")
+                .with("reason", "user explicitly selected Lite SDD — follow native agent workflow; do NOT invoke Superpowers")
+        } else if req_name == "superpowers" {
+            let mut m = Obj::new()
+                .with("name", "superpowers")
+                .with("tier", "user-override")
+                .with("source", "third_party")
+                .with("entry", "superpowers:brainstorming")
+                .with("path", Value::Null)
+                .with("selected_by", "user")
+                .with("installed", sp_version.is_some())
+                .with("reason", "user explicitly selected Full SDD — follow Superpowers natively");
+            if let Some(v) = &sp_version {
+                m.set("version", Value::from(v.as_str()));
+            }
+            m
         } else {
-            None
-        };
-        if let Some(name) = pick_required {
-            let local_sdd = crate::util::join(&[tree, "sdd", &name, "SKILL.md"]);
+            let local_sdd = crate::util::join(&[tree, "sdd", req_name, "SKILL.md"]);
             let path = if crate::util::exists(&local_sdd) { Some(local_sdd) } else { None };
             let source = if path.is_some() { "engineering" } else { "third_party" };
-            Value::Obj(
-                Obj::new()
-                    .with("name", name.as_str())
-                    .with("tier", "high-risk")
-                    .with("source", source)
-                    .with("path", Value::from(path))
-                    .with("reason", format!("matched policy ({}) recommends `{name}` (Full SDD)", matched_rule_ids.join(", "))),
-            )
-        } else {
+            Obj::new()
+                .with("name", req_name.as_str())
+                .with("tier", "user-override")
+                .with("source", source)
+                .with("path", Value::from(path))
+                .with("selected_by", "user")
+                .with("reason", format!("user explicitly selected SDD `{req_name}`"))
+        };
+        if let Some(n) = &override_policy_note {
+            o.set("policy_note", Value::from(n.as_str()));
+        }
+        (Value::Obj(o), "Method (user-selected)")
+    } else if let Some(name) = &policy_required_sdd {
+        let local_sdd = crate::util::join(&[tree, "sdd", name, "SKILL.md"]);
+        let path = if crate::util::exists(&local_sdd) { Some(local_sdd) } else { None };
+        let source = if path.is_some() { "engineering" } else { "third_party" };
+        let mut o = Obj::new()
+            .with("name", name.as_str())
+            .with("tier", "high-risk")
+            .with("source", source)
+            .with("path", Value::from(path))
+            .with("reason", format!("matched policy ({}) recommends `{name}` (Full SDD)", matched_rule_ids.join(", ")));
+        if name == "superpowers" {
+            o.set("installed", Value::Bool(sp_version.is_some()));
+            if let Some(v) = &sp_version {
+                o.set("version", Value::from(v.as_str()));
+            }
+        }
+        (Value::Obj(o), "Method (suggested)")
+    } else {
+        (
             Value::Obj(
                 Obj::new()
                     .with("name", "native")
@@ -262,8 +369,9 @@ pub fn execute_raw_with_anchor(
                     .with("entry", "host:native")
                     .with("path", Value::Null)
                     .with("reason", "no high-risk policy matched — follow native agent workflow (Lite SDD; no extra ceremony)"),
-            )
-        }
+            ),
+            "Method (suggested)",
+        )
     };
 
     if record_anchor {
@@ -274,6 +382,8 @@ pub fn execute_raw_with_anchor(
             &target_paths,
             &loaded.engineering,
             &matched_rule_ids,
+            user_requested_sdd.as_deref(),
+            user_requested_sdd.as_ref().map(|_| "user"),
         );
     }
 
@@ -294,9 +404,20 @@ pub fn execute_raw_with_anchor(
         let m_tier = suggested_method.get("tier").js_string();
         let m_reason = suggested_method.get("reason").js_string();
         lines.push(String::new());
-        lines.push(format!("Method (suggested): {m_name} [{m_tier}] — {m_reason}"));
+        lines.push(format!("{method_label}: {m_name} [{m_tier}] — {m_reason}"));
         if let Some(p) = suggested_method.get("path").as_str() {
             lines.push(format!("  - Guide: {p}"));
+        }
+        if m_name == "superpowers" {
+            match &sp_version {
+                Some(v) => lines.push(format!("  - Host plugin: superpowers@{v} (installed)")),
+                None => lines.push(
+                    "  - Status: NOT installed in host plugin cache — install first (Claude Code: `/plugin install superpowers@claude-plugins-official`; Codex: `/plugins` -> search superpowers), or switch to Lite (`--mode lite`). Do NOT manually fabricate `docs/superpowers/`.".into(),
+                ),
+            }
+        }
+        if let Some(note) = &override_policy_note {
+            lines.push(format!("  - Note: {note}"));
         }
     }
     if !inv_groups.is_empty() {
@@ -360,5 +481,14 @@ pub fn execute_raw_with_anchor(
 fn execute(a: &CtxArgs) -> Result<(String, Obj)> {
     let c = cwd();
     let home = find_repo_root(&c)?.ok_or_else(|| Error::Usage(format!("{c} is not inside a git repository")))?;
-    execute_raw_with_anchor(&home, &a.paths, a.query.as_deref(), a.diff, a.budget, !a.no_anchor)
+    execute_raw_opts(
+        &home,
+        &a.paths,
+        a.query.as_deref(),
+        a.diff,
+        a.budget,
+        a.mode.as_deref(),
+        a.sdd.as_deref(),
+        !a.no_anchor,
+    )
 }
