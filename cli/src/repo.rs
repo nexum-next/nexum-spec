@@ -312,6 +312,48 @@ pub fn changed_files(root: &str, base: Option<&str>) -> Result<Vec<String>> {
     Ok(all)
 }
 
+/// Files added or modified under a specific subdirectory (including `.harness/specs`) since `base`.
+/// Unlike `changed_files`, this does not exclude `.harness/`, so task-local specs can be detected
+/// incrementally without pulling in historical specs committed in earlier tasks.
+pub fn changed_under(root: &str, base: Option<&str>, subdir: &str) -> Result<Vec<String>> {
+    let mut all: Vec<String> = Vec::new();
+    let tracked = match base {
+        Some(b) if git(root, &["cat-file", "-e", &format!("{b}^{{commit}}")], true)?.is_some() => {
+            git(root, &["diff", "--name-only", "-z", b, "--", subdir], true)?.unwrap_or_default()
+        }
+        _ => {
+            if head(root)?.is_some() {
+                git(root, &["diff", "--name-only", "-z", "HEAD", "--", subdir], true)?.unwrap_or_default()
+            } else {
+                git(root, &["diff", "--cached", "--name-only", "-z", "--", subdir], true)?.unwrap_or_default()
+            }
+        }
+    };
+    let untracked_sub = git(root, &["ls-files", "--others", "--exclude-standard", "-z", "--", subdir], true)?.unwrap_or_default();
+    for f in tracked.split('\0').chain(untracked_sub.split('\0')).filter(|s| !s.is_empty()).map(String::from) {
+        if !all.contains(&f) {
+            all.push(f);
+        }
+    }
+    all.sort();
+    Ok(all)
+}
+
+/// Common `.git` directory shared across a repository and all of its `git worktree` checkouts.
+pub fn git_common_dir(root: &str) -> Option<String> {
+    let raw = git(root, &["rev-parse", "--git-common-dir"], true).ok().flatten()?;
+    let trimmed = js_trim(&raw);
+    if trimmed.is_empty() {
+        return None;
+    }
+    let resolved = if std::path::Path::new(trimmed).is_absolute() {
+        trimmed.to_string()
+    } else {
+        resolve(&[root, trimmed])
+    };
+    Some(resolved)
+}
+
 /// Is `rel` tracked and unchanged at HEAD?
 pub fn committed_unchanged(root: &str, rel: &str) -> Result<bool> {
     if git(root, &["ls-files", "--error-unmatch", "--", rel], true)?.is_none() {

@@ -14,7 +14,7 @@ pub use check::check;
 pub use convert::convert;
 pub use discover::{discover, setup};
 pub use finalize::{build_output, finalize};
-pub use prepare::prepare;
+pub use prepare::{prepare, prepare_with_overrides};
 pub use record::{record, register};
 pub use resume::resume;
 pub use verify::verify;

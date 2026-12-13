@@ -140,8 +140,9 @@ fn tail(bytes: &[u8], lines: usize) -> String {
 }
 
 pub(super) fn task_tree_ignore(task: &Task) -> Vec<String> {
+    let mut out: Vec<String> = vec![".harness/specs/**".into(), "docs/superpowers/**".into()];
     let Ok(policy) = task_policy(task) else {
-        return Vec::new();
+        return out;
     };
     let matched: Vec<String> = task
         .events
@@ -149,10 +150,14 @@ pub(super) fn task_tree_ignore(task: &Task) -> Vec<String> {
         .filter(|e| e.get("type").is_str("policy.matched"))
         .map(|e| e.get("data").get("rule").js_string())
         .collect();
-    if matched.is_empty() {
-        return Vec::new();
+    if !matched.is_empty() {
+        for g in assets::tree_ignore_for_rules(&policy, &matched) {
+            if !out.contains(&g) {
+                out.push(g);
+            }
+        }
     }
-    assets::tree_ignore_for_rules(&policy, &matched)
+    out
 }
 
 pub fn verify(req: &Request) -> Result<Out> {

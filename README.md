@@ -1,8 +1,11 @@
 # Nexum Spec
 
-**为任意 SDD（Superpowers、Lite 或模型原生研发流）提供企业级 Context（锁定版本的团队规约与不变量）与确定性 Eval（便携探针、本地命令映射、防篡改交付证据）。**
+**为任意研发流（原生 Agent / Lite SDD 或 Superpowers / Full SDD）提供研发前企业 Context 注入（锁定版本的团队规约与不变量）与研发后确定性 Eval & 产物沉淀（便携探针、本地命令映射、防篡改交付证据）。**
 
-Nexum Spec 是 Codex 与 Claude Code 的插件，把研发流程控制权 100% 交给你的 SDD，消除双控制器冲突，提供两个 Skill 与单一 Rust 二进制 Core：
+- **Nexum Lite SDD** = `Nexum Context + Native Agent (native) + Nexum Eval & Artifacts`（零额外流程成本，保留原生 AI Coding 体验）
+- **Nexum Full SDD** = `Nexum Context + Superpowers (superpowers) + Nexum Eval & Artifacts`（保留 Superpowers 完整工程流）
+
+Nexum Spec 是 Codex 与 Claude Code 的插件，把研发流程控制权 100% 交给原生 Agent 或你的 SDD，消除双控制器冲突，提供两个 Skill 与单一 Rust 二进制 Core：
 
 | Skill | 用途 |
 |---|---|
@@ -50,7 +53,7 @@ claude plugin install nexum-spec@nexum-spec
 
 > 用 Nexum Spec 做：充值回调幂等改造——同一笔交易重复回调只入账一次。
 
-Agent 会识别仓库、选用 SDD（默认 Lite）、写一页 spec、实现、运行验证，最后生成 `output.yaml` 并告诉你每条验收标准的证据。不需要任何项目配置。
+Agent 会在研发前通过 `nexum context` 注入命中的团队不变量与领域 Skill，按原生工作流（Lite SDD）或 Superpowers（Full SDD）自主完成研发与验证，最后通过 `nexum eval` 将实际产生的文档、检查结果与防篡改代码树证据沉淀到 `.harness/tasks/<id>/output.yaml`。不需要任何项目配置即可上手。
 
 **3.（可选）接入团队工程资产**
 

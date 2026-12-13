@@ -4,11 +4,11 @@
 
 use std::io::Read;
 
+use crate::anchor;
 use crate::context;
 use crate::eval;
 use crate::repo;
-use crate::store;
-use crate::util::{cwd, find_repo_root, join, mkdir_p, read_text, relative, resolve};
+use crate::util::{cwd, find_repo_root, read_text, relative, resolve};
 use crate::value::{parse_json, to_json, Obj, Value};
 
 const USAGE: &str = "nexum hook session-start|pre-tool-use|stop [--budget <tokens>] [--session <id>]";
@@ -28,25 +28,29 @@ fn sanitize_session(raw: &str) -> String {
     if s.is_empty() { "default".into() } else { s }
 }
 
-fn state_path(home: &str, session: &str) -> String {
-    join(&[&store::local_dir(home), "hook-state", &format!("{session}.json")])
-}
-
-fn load_seen_rules(path: &str) -> Vec<String> {
-    read_text(path)
-        .ok()
-        .and_then(|t| parse_json(&t).ok())
-        .and_then(|v| v.get("injected_rules").as_arr().cloned())
-        .map(|a| a.into_iter().filter_map(|x| x.as_str().map(String::from)).collect())
-        .unwrap_or_default()
-}
-
-fn save_seen_rules(path: &str, rules: &[String]) {
-    if let Some(parent) = std::path::Path::new(path).parent() {
-        let _ = mkdir_p(&parent.to_string_lossy());
+fn load_seen_rules(home: &str, session: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for path in anchor::hook_state_paths(home, session) {
+        if let Ok(t) = read_text(&path) {
+            if let Ok(v) = parse_json(&t) {
+                if let Some(arr) = v.get("injected_rules").as_arr() {
+                    for x in arr {
+                        if let Some(s) = x.as_str() {
+                            if !out.iter().any(|r| r == s) {
+                                out.push(s.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
+    out
+}
+
+fn save_seen_rules(home: &str, session: &str, rules: &[String]) {
     let body = to_json(&Value::Obj(Obj::new().with("injected_rules", Value::from(rules.to_vec()))));
-    let _ = std::fs::write(path, body);
+    anchor::save_hook_state(home, session, &body);
 }
 
 pub fn run(args: &[String]) -> (String, i32) {
@@ -93,15 +97,14 @@ pub fn run(args: &[String]) -> (String, i32) {
                 .and_then(Value::as_arr)
                 .map(|a| a.iter().map(|m| m.get("rule").js_string()).filter(|s| !s.is_empty()).collect())
                 .unwrap_or_default();
-            let sp = state_path(&home, &sid);
-            let mut seen = load_seen_rules(&sp);
+            let mut seen = load_seen_rules(&home, &sid);
             for r in &matched {
                 if !seen.contains(r) {
                     seen.push(r.clone());
                 }
             }
             if !seen.is_empty() {
-                save_seen_rules(&sp, &seen);
+                save_seen_rules(&home, &sid, &seen);
             }
             (text, 0)
         }
@@ -133,19 +136,19 @@ pub fn run(args: &[String]) -> (String, i32) {
             if matched.is_empty() {
                 return (String::new(), 0);
             }
-            let sp = state_path(&home, &sid);
-            let mut seen = load_seen_rules(&sp);
+            let mut seen = load_seen_rules(&home, &sid);
             let new_rules: Vec<String> = matched.into_iter().filter(|r| !seen.contains(r)).collect();
             if new_rules.is_empty() {
                 // Already injected for this session — stay completely silent to avoid context spam.
                 return (String::new(), 0);
             }
             seen.extend(new_rules);
-            save_seen_rules(&sp, &seen);
+            save_seen_rules(&home, &sid, &seen);
             (text, 0)
         }
         "stop" => {
-            let changed = repo::changed_files(&home, None).unwrap_or_default();
+            let base = anchor::load(&home).and_then(|a| a.base_commit);
+            let changed = repo::changed_files(&home, base.as_deref()).unwrap_or_default();
             if changed.is_empty() {
                 return (String::new(), 0);
             }

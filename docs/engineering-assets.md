@@ -25,14 +25,12 @@
 
 任务继续时，若来源地址变了，或 `ref` 现在指向另一个 commit，Core 会停下来，由用户选择沿用还是更新（D8）。资产按 commit 缓存在用户目录（`$NEXUM_SPEC_CACHE`，默认 `~/.cache/nexum-spec`），只读使用。
 
-## 两种研发方法
+## 两种核心研发模式
 
-- **Lite**（Starter Pack 自带）：用于局部、易评审、易回滚的改动。半页 spec、测试先行、不设审批关卡。
-- **Superpowers**：用于出错代价高或难以撤销的改动（资金、鉴权、数据迁移、对外接口与持久化格式）。它从宿主的官方插件市场安装（Claude Code：`/plugin install superpowers@claude-plugins-official`；Codex：`/plugins` 搜索 superpowers），Nexum 不打包、不改写它。`policy.yaml` 写 `require.sdd: [superpowers]`，`discover` 会建议它并给出安装方法；没装时 Agent 停下来请用户安装，用户不装就用 Lite 继续，并记为 SDD 不符。`spec` Skill 把 Superpowers 的步骤对应到 Core 调用：设计文档就是 spec，对设计文档的批准是改代码前的决定，测试先行的红绿两次运行都经过 Core，最终评审记为 `independent-review`。
+- **Lite SDD（`native`，日常默认）**：`Nexum Context + 原生 Agent 流程 + Nexum Eval & Artifacts`。不额外强制写 Spec、TDD、计划文档或审批关卡，完全尊重宿主 Agent（Codex / Claude Code）的原生自主决策；仅在研发前按需精准注入基线与命中的领域规约，研发后按实际发生情况记录验证证据与产物（`.harness/`）。
+- **Full SDD（`superpowers`，高风险/复杂需求）**：`Nexum Context + Superpowers + Nexum Eval & Artifacts`。用于出错代价高或难以撤销的改动（资金、鉴权、数据迁移、对外接口与持久化格式）。Superpowers 从宿主官方插件市场安装（Claude Code：`/plugin install superpowers@claude-plugins-official`；Codex：`/plugins` 搜索 superpowers），Nexum 不打包、不改写它的工作流。`policy.yaml` 写 `require.sdd: [superpowers]` 时，`nexum context` 会建议走 Superpowers；`nexum eval` 按实际 diff 中的 Superpowers 产物（或 `--sdd superpowers`）客观登记，不凭猜测虚报合规。
 
-无论哪种方法，spec 都有 **Team rules** 一节：适用的规则文件和 Policy 点名的 Skill，逐条写明由哪条验收标准保证，或为什么不适用；评审对照规则原文，而不只是对照 spec。这样 spec 漏掉的团队规则，评审还有机会发现。
-
-团队也可以写自己的 SDD，并在 `require.sdd` 里指定。
+团队也可以在资产仓的 `sdd/<name>/SKILL.md` 下定义自己的专属 SDD，并在 `require.sdd` 里指定。无论采用哪种模式，`.harness/tasks/<id>/` 都遵循同一份协议 v1，未发生的环节不补造记录。
 
 ## 写一个自定义 SDD
 

@@ -1,8 +1,9 @@
 //! Eval & Summary Engine (`nexum eval` and `nexum summary`):
-//! Runs portable rule probes + registered/repo checks, binds results to a scoped code tree
-//! (honoring `tree_ignore`), updates `.harness/tasks/<id>/output.yaml`, runs Fail-closed checks,
-//! and renders human-readable PR Delivery Evidence Markdown cards.
+//! Runs portable rule probes + registered/repo/ad-hoc checks, binds results to a scoped code tree
+//! (honoring default + policy `tree_ignore`), updates `.harness/tasks/<id>/output.yaml`, runs
+//! Fail-closed checks, and renders honest PR Delivery Evidence Markdown cards.
 
+use crate::anchor;
 use crate::assets;
 use crate::cmds;
 use crate::error::{Error, Result};
@@ -12,7 +13,7 @@ use crate::store;
 use crate::util::{cwd, exists, find_repo_root, join, read_bytes, read_dir, read_text, relative, resolve, sha256};
 use crate::value::{Obj, Value};
 
-const EVAL_USAGE: &str = "nexum eval [--paths <file>...] [--task <id>] [--title <text>] [--approved-by <name>] [--review passed|failed --note <text>] [--markdown] [--strict] [--json]";
+const EVAL_USAGE: &str = "nexum eval [--paths <file>...] [--task <id>] [--title <text>] [--sdd <name>] [--artifact <file>...] [--check <id>=<cmd>...] [--checkpoint] [--approved-by <name>] [--review passed|failed --note <text>] [--markdown] [--strict] [--json]";
 const SUMMARY_USAGE: &str = "nexum summary [--task <id>] [--markdown] [--json]";
 
 fn home() -> Result<String> {
@@ -46,7 +47,7 @@ fn heading(path: &str) -> String {
         .unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).to_string())
 }
 
-fn capture_artifacts(home: &str, task_id: &str) -> Result<Vec<String>> {
+fn capture_artifacts(home: &str, task_id: &str, extra: &[String]) -> Result<Vec<String>> {
     let task = store::open_task(home, task_id)?;
     let rid = task.input.get("home_repo").js_string();
     let base = task
@@ -68,16 +69,23 @@ fn capture_artifacts(home: &str, task_id: &str) -> Result<Vec<String>> {
             candidates.push(relative(home, &join(&[&art_dir, &e.name])));
         }
     }
-    let lite_specs_dir = join(&[home, ".harness", "specs"]);
-    if let Ok(entries) = read_dir(&lite_specs_dir) {
-        for e in entries.into_iter().filter(|e| !e.is_dir && e.name.ends_with(".md")) {
-            candidates.push(relative(home, &join(&[&lite_specs_dir, &e.name])));
+    // Only register `.harness/specs/*.md` files added or modified in THIS task (never historical specs).
+    for f in repo::changed_under(home, base.as_deref(), ".harness/specs")? {
+        if f.ends_with(".md") {
+            candidates.push(f);
         }
     }
     for f in repo::changed_files(home, base.as_deref())? {
         if (f.starts_with("docs/superpowers/specs/") || f.starts_with("docs/superpowers/plans/")) && f.ends_with(".md") {
             candidates.push(f);
         }
+    }
+    for x in extra {
+        let abs = resolve(&[&cwd(), x]);
+        if !exists(&abs) {
+            return Err(Error::NotFound(format!("artifact {x} does not exist")));
+        }
+        candidates.push(relative(home, &abs));
     }
     let mut items = Vec::new();
     let mut paths = Vec::new();
@@ -130,6 +138,38 @@ fn detect_superpowers_version() -> Option<String> {
     found.pop()
 }
 
+fn check_coverage_counts(task: &store::Task, output: &Value) -> (usize, usize, usize) {
+    let checks = output.get("verification").get("checks").as_arr().cloned().unwrap_or_default();
+    let policy = assets::tree_for_record(&task.engineering(), &task.home)
+        .ok()
+        .flatten()
+        .and_then(|t| assets::read_policy(&t).ok())
+        .unwrap_or(Value::Null);
+    let rid = task.input.get("home_repo").js_string();
+    let remote = task
+        .input
+        .get("repositories")
+        .as_arr()
+        .and_then(|a| a.iter().find(|r| r.get("id").is_str(&rid)))
+        .and_then(|r| r.get("remote").as_str().map(String::from));
+
+    let mut probe_count = 0usize;
+    let mut project_check_count = 0usize;
+    let mut agent_count = 0usize;
+    for c in &checks {
+        let cid = c.get("id").js_string();
+        let src = c.get("source").js_string();
+        if src == "agent" {
+            agent_count += 1;
+        } else if assets::registered_probe(&policy, &cid, &rid, remote.as_deref()).is_some() {
+            probe_count += 1;
+        } else {
+            project_check_count += 1;
+        }
+    }
+    (project_check_count, probe_count, agent_count)
+}
+
 pub fn render_markdown_summary(task: &store::Task, output: &Value, findings: &[Value]) -> String {
     let eng = output.get("engineering");
     let eng_str = match eng.get("source").as_str() {
@@ -143,14 +183,19 @@ pub fn render_markdown_summary(task: &store::Task, output: &Value, findings: &[V
     };
     let policies = output.get("policy").as_arr().cloned().unwrap_or_default();
     let checks = output.get("verification").get("checks").as_arr().cloned().unwrap_or_default();
+    let (project_checks, probe_checks, agent_checks) = check_coverage_counts(task, output);
     let warnings: Vec<&Value> = findings.iter().filter(|f| !f.get("level").is_str("info")).collect();
     let all_met = warnings.is_empty() && policies.iter().all(|p| p.get("status").is_str("met"));
     let pol_names: Vec<String> = policies.iter().map(|p| p.get("rule").js_string()).collect();
+    let probes_only = project_checks == 0 && probe_checks > 0;
+
     let headline = if pol_names.is_empty() {
         let badge = if !warnings.is_empty() {
             "⚠️ OPEN ITEMS"
         } else if checks.is_empty() {
             "ℹ️ RECORDED (no checks configured)"
+        } else if probes_only {
+            "✅ PROBES ONLY (no repo tests recorded)"
         } else {
             "✅ VERIFIED"
         };
@@ -168,6 +213,25 @@ pub fn render_markdown_summary(task: &store::Task, output: &Value, findings: &[V
     let sdd = output.get("sdd");
     lines.push(format!("- **SDD**: `{}` (`{}`)", sdd.get("name").js_string(), sdd.get("version").js_string()));
     lines.push(format!("- **Assurance**: `{}` (`{}`)", output.get("verification").get("assurance").js_string(), output.get("verification").get("status").js_string()));
+    let cov_desc = if checks.is_empty() {
+        "none (no checks or probes configured)".to_string()
+    } else if probes_only {
+        format!("static portable probes only ({probe_checks}); no project test check recorded")
+    } else {
+        let mut parts = Vec::new();
+        if project_checks > 0 {
+            parts.push(format!("{project_checks} project/policy check(s)"));
+        }
+        if probe_checks > 0 {
+            parts.push(format!("{probe_checks} portable probe(s)"));
+        }
+        if agent_checks > 0 {
+            parts.push(format!("{agent_checks} agent review(s)"));
+        }
+        parts.join(", ")
+    };
+    lines.push(format!("- **Coverage**: {cov_desc}"));
+
     let approvals = output.get("approvals").as_arr().cloned().unwrap_or_default();
     if let Some(ap) = approvals.iter().rev().find(|a| a.get("decision").is_str("approved") && a.get("state").is_str("current")) {
         lines.push(format!(
@@ -207,6 +271,9 @@ pub fn render_markdown_summary(task: &store::Task, output: &Value, findings: &[V
         for w in warnings {
             lines.push(format!("- `{}`: {}", w.get("code").js_string(), w.get("message").js_string()));
         }
+    } else if probes_only {
+        lines.push(String::new());
+        lines.push("> ℹ️ Only static portable probes ran; configure `.harness/config.yaml` `checks:` or pass `--check test=\"<cmd>\"` to record project test verification.".into());
     } else {
         lines.push(String::new());
         lines.push("> ℹ️ Any subsequent code change outside ignored doc paths will invalidate these checks until re-verified.".into());
@@ -218,6 +285,10 @@ struct EvalArgs {
     paths: Vec<String>,
     task: Option<String>,
     title: Option<String>,
+    sdd: Option<String>,
+    artifacts: Vec<String>,
+    checks: Vec<(String, String)>,
+    checkpoint: bool,
     approved_by: Option<String>,
     review: Option<String>,
     note: Option<String>,
@@ -227,11 +298,32 @@ struct EvalArgs {
     help: bool,
 }
 
+fn parse_check_spec(raw: &str) -> Result<(String, String)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(Error::Usage("--check needs <id>=<command> or <command>".into()));
+    }
+    if let Some((id, cmd)) = trimmed.split_once('=') {
+        let id = id.trim();
+        let cmd = cmd.trim();
+        if id.is_empty() || cmd.is_empty() {
+            return Err(Error::Usage(format!("invalid --check {raw:?}: expected <id>=<command>")));
+        }
+        Ok((id.to_string(), cmd.to_string()))
+    } else {
+        Ok(("test".to_string(), trimmed.to_string()))
+    }
+}
+
 fn parse_eval_args(args: &[String]) -> Result<EvalArgs> {
     let mut out = EvalArgs {
         paths: Vec::new(),
         task: None,
         title: None,
+        sdd: None,
+        artifacts: Vec::new(),
+        checks: Vec::new(),
+        checkpoint: false,
         approved_by: None,
         review: None,
         note: None,
@@ -249,12 +341,24 @@ fn parse_eval_args(args: &[String]) -> Result<EvalArgs> {
             }
             "--markdown" => out.markdown = true,
             "--strict" => out.strict = true,
+            "--checkpoint" => out.checkpoint = true,
             "--json" => out.json = true,
             "--paths" => {
                 while i + 1 < args.len() && !args[i + 1].starts_with("--") {
                     i += 1;
                     out.paths.extend(args[i].split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()));
                 }
+            }
+            "--artifact" => {
+                while i + 1 < args.len() && !args[i + 1].starts_with("--") {
+                    i += 1;
+                    out.artifacts.extend(args[i].split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()));
+                }
+            }
+            "--check" => {
+                i += 1;
+                let v = args.get(i).ok_or_else(|| Error::Usage("--check needs <id>=<command>".into()))?;
+                out.checks.push(parse_check_spec(v)?);
             }
             "--task" => {
                 i += 1;
@@ -263,6 +367,10 @@ fn parse_eval_args(args: &[String]) -> Result<EvalArgs> {
             "--title" => {
                 i += 1;
                 out.title = Some(args.get(i).ok_or_else(|| Error::Usage("--title needs a value".into()))?.clone());
+            }
+            "--sdd" => {
+                i += 1;
+                out.sdd = Some(args.get(i).ok_or_else(|| Error::Usage("--sdd needs a value".into()))?.clone());
             }
             "--approved-by" => {
                 i += 1;
@@ -310,39 +418,124 @@ pub fn run_eval(args: &[String]) -> (String, i32) {
     }
 }
 
+fn build_sdd_value(requested: Option<&str>, has_superpowers_artifacts: bool, candidates: &[Value]) -> Result<Value> {
+    if let Some(name) = requested {
+        if name == "native" {
+            return Ok(Value::Obj(
+                Obj::new()
+                    .with("source", "third_party")
+                    .with("name", "native")
+                    .with("entry", "host:native")
+                    .with("selected_by", "agent")
+                    .with("reason", "native agent workflow (Lite SDD)"),
+            ));
+        }
+        if name == "superpowers" {
+            let mut o = Obj::new()
+                .with("source", "third_party")
+                .with("name", "superpowers")
+                .with("entry", "superpowers:brainstorming")
+                .with("selected_by", "agent")
+                .with("reason", "superpowers workflow (Full SDD)");
+            if let Some(v) = detect_superpowers_version() {
+                o.set("version", Value::from(v));
+            }
+            return Ok(Value::Obj(o));
+        }
+        if let Some(c) = candidates.iter().find(|c| c.get("name").is_str(name)) {
+            return Ok(Value::Obj(
+                Obj::new()
+                    .with("source", c.get("source").js_string())
+                    .with("name", c.get("name").js_string())
+                    .with("selected_by", "agent")
+                    .with("reason", "explicitly selected via nexum eval --sdd"),
+            ));
+        }
+        return Err(Error::Usage(format!("unknown SDD {name:?}: expected native, superpowers, or a team SDD")));
+    }
+
+    // Objective detection: only record `superpowers` when Superpowers artifacts actually changed
+    // in this task's diff. Never guess from Policy hints or plugin installation alone.
+    if has_superpowers_artifacts {
+        let mut o = Obj::new()
+            .with("source", "third_party")
+            .with("name", "superpowers")
+            .with("entry", "superpowers:brainstorming")
+            .with("selected_by", "agent")
+            .with("reason", "detected Superpowers artifacts in task diff");
+        if let Some(v) = detect_superpowers_version() {
+            o.set("version", Value::from(v));
+        }
+        return Ok(Value::Obj(o));
+    }
+
+    Ok(Value::Obj(
+        Obj::new()
+            .with("source", "third_party")
+            .with("name", "native")
+            .with("entry", "host:native")
+            .with("selected_by", "agent")
+            .with("reason", "native agent workflow (Lite SDD)"),
+    ))
+}
+
 fn execute_eval(a: &EvalArgs) -> Result<(String, Obj, bool)> {
     let home = home()?;
     let state = repo::observe(&home)?.ok_or_else(|| Error::Usage(format!("{home} is not inside a git repository")))?;
+    let active_anchor = anchor::load(&home);
+    let anchor_base = active_anchor.as_ref().and_then(|an| an.base_commit.clone());
+
     let mut target_paths: Vec<String> = a.paths.iter().map(|p| relative(&home, &resolve(&[&cwd(), p]))).collect();
-    for f in repo::changed_files(&home, None)? {
-        if !target_paths.contains(&f) {
-            target_paths.push(f);
+    if let Some(an) = &active_anchor {
+        for p in &an.planned_paths {
+            if !target_paths.contains(p) {
+                target_paths.push(p.clone());
+            }
+        }
+    }
+    let live_changed = repo::changed_files(&home, anchor_base.as_deref())?;
+    for f in &live_changed {
+        if !target_paths.contains(f) {
+            target_paths.push(f.clone());
         }
     }
 
-    // Reuse an open task, resume the latest task on the same base commit (so re-running `nexum eval`
-    // after fixing a check keeps one task directory with Run 2 `retry_of`), or create a new task.
+    // Reuse an open task, an anchor-bound task, or the latest task on the same base commit
+    // (so re-running `nexum eval` after fixing a check or after `--checkpoint` keeps one task).
     let reusable = match find_open_or_latest_task(&home, true)? {
         Some(tid) => Some((tid, false)),
-        None => match find_open_or_latest_task(&home, false)? {
-            Some(tid) => {
-                let t = store::open_task(&home, &tid)?;
-                let rid = t.input.get("home_repo").js_string();
-                let base = t
-                    .input
-                    .get("repositories")
-                    .as_arr()
-                    .and_then(|arr| arr.iter().find(|r| r.get("id").is_str(&rid)))
-                    .and_then(|r| r.get("base_commit").as_str().map(String::from));
-                if base == state.head {
-                    Some((tid, true))
-                } else {
-                    None
+        None => {
+            let anchor_task = active_anchor
+                .as_ref()
+                .and_then(|an| an.task_id.as_ref())
+                .and_then(|tid| store::open_task(&home, tid).ok().map(|t| (tid.clone(), t)));
+            if let Some((tid, t)) = anchor_task {
+                let is_open = t.runs().last().is_some_and(|r| r.finished.is_none());
+                Some((tid, !is_open))
+            } else {
+                match find_open_or_latest_task(&home, false)? {
+                    Some(tid) => {
+                        let t = store::open_task(&home, &tid)?;
+                        let rid = t.input.get("home_repo").js_string();
+                        let base = t
+                            .input
+                            .get("repositories")
+                            .as_arr()
+                            .and_then(|arr| arr.iter().find(|r| r.get("id").is_str(&rid)))
+                            .and_then(|r| r.get("base_commit").as_str().map(String::from));
+                        let expected_base = anchor_base.as_ref().or(state.head.as_ref());
+                        if base.as_ref() == expected_base && expected_base.is_some() {
+                            Some((tid, true))
+                        } else {
+                            None
+                        }
+                    }
+                    None => None,
                 }
             }
-            None => None,
-        },
+        }
     };
+
     let id = match (&a.task, reusable) {
         (Some(tid), _) => {
             let t = store::open_task(&home, tid)?;
@@ -364,48 +557,53 @@ fn execute_eval(a: &EvalArgs) -> Result<(String, Obj, bool)> {
                 return Err(Error::Other(format!("cannot load team engineering assets: {err}")));
             }
             let candidates = d.result.get("sdd").as_arr().cloned().unwrap_or_default();
-            let suggestion = d.result.get("sdd_suggestion");
-            let sdd = if suggestion.get("name").is_str("superpowers") && detect_superpowers_version().is_some() {
-                let mut o = Obj::new()
-                    .with("source", "third_party")
-                    .with("name", "superpowers")
-                    .with("entry", "superpowers:brainstorming")
-                    .with("selected_by", "agent")
-                    .with("reason", "eval auto-detected host superpowers");
-                if let Some(v) = detect_superpowers_version() {
-                    o.set("version", Value::from(v));
-                }
-                Value::Obj(o)
-            } else if let Some(c) = candidates.iter().find(|c| c.get("name").is_str("lite")).or_else(|| candidates.first()) {
-                Value::Obj(
-                    Obj::new()
-                        .with("source", c.get("source").js_string())
-                        .with("name", c.get("name").js_string())
-                        .with("selected_by", "agent")
-                        .with("reason", "eval standalone capture"),
-                )
-            } else {
-                Value::Obj(
-                    Obj::new()
-                        .with("source", "third_party")
-                        .with("name", "external")
-                        .with("entry", "external:sdd")
-                        .with("selected_by", "agent")
-                        .with("reason", "eval standalone capture"),
-                )
-            };
-            let title = a.title.clone().unwrap_or_else(|| format!("Eval {}", state.branch.as_deref().unwrap_or("workspace")));
-            let p = cmds::prepare(&req(
-                &home,
-                Obj::new().with("requirement", Value::Obj(Obj::new().with("title", title))).with("sdd", sdd).with("planned_paths", Value::Arr(planned)),
-            ))?;
+            let has_sp_artifacts = live_changed
+                .iter()
+                .any(|f| (f.starts_with("docs/superpowers/specs/") || f.starts_with("docs/superpowers/plans/")) && f.ends_with(".md"));
+            let sdd = build_sdd_value(a.sdd.as_deref(), has_sp_artifacts, &candidates)?;
+            let title = a
+                .title
+                .clone()
+                .or_else(|| active_anchor.as_ref().and_then(|an| an.query.clone()))
+                .unwrap_or_else(|| format!("Eval {}", state.branch.as_deref().unwrap_or("workspace")));
+            let eng_override = active_anchor.as_ref().map(|an| &an.engineering);
+            let p = cmds::prepare_with_overrides(
+                &req(
+                    &home,
+                    Obj::new().with("requirement", Value::Obj(Obj::new().with("title", title))).with("sdd", sdd).with("planned_paths", Value::Arr(planned)),
+                ),
+                anchor_base.as_deref(),
+                eng_override,
+            )?;
             p.result.get("task_id").js_string()
         }
     };
 
-    let _ = capture_artifacts(&home, &id)?;
+    // If reusing a task (e.g. after `--checkpoint`) and caller explicitly declared `--sdd`,
+    // record an SDD update when different from the currently recorded SDD.
+    if let Some(explicit_sdd) = a.sdd.as_deref() {
+        let t_now = store::open_task(&home, &id)?;
+        if !t_now.sdd().get("name").is_str(explicit_sdd) {
+            let d = cmds::discover(&req(&home, Obj::new()))?;
+            let candidates = d.result.get("sdd").as_arr().cloned().unwrap_or_default();
+            let sdd_val = build_sdd_value(Some(explicit_sdd), false, &candidates)?;
+            cmds::record(&req(&home, Obj::new().with("task_id", id.as_str()).with("type", "sdd.selected").with("data", sdd_val)))?;
+        }
+    }
+
+    let captured = capture_artifacts(&home, &id, &a.artifacts)?;
     if let Some(by) = &a.approved_by {
-        let mut ap = Obj::new().with("decision", "approved").with("by", by.as_str()).with("note", "conversation approval recorded via nexum eval");
+        let mut ap = Obj::new()
+            .with("decision", "approved")
+            .with("by", by.as_str())
+            .with(
+                "note",
+                if a.checkpoint {
+                    "pre-code design approval recorded via nexum eval --checkpoint"
+                } else {
+                    "conversation approval recorded via nexum eval"
+                },
+            );
         // Bind to all currently registered artifacts so approval is tied to their exact digests.
         let t_now = store::open_task(&home, &id)?;
         let out_now = cmds::build_output(&t_now)?;
@@ -423,9 +621,33 @@ fn execute_eval(a: &EvalArgs) -> Result<(String, Obj, bool)> {
         cmds::record(&req(&home, Obj::new().with("task_id", id.as_str()).with("type", "approval.recorded").with("data", Value::Obj(ap))))?;
     }
 
-    // Determine required runnable checks (portable probes, central registry, or repo `.harness/config.yaml` checks).
+    // Pre-code checkpoint mode: keep the Run open without running final code checks or finalizing.
+    if a.checkpoint {
+        anchor::bind_task(&home, &id, false);
+        let mut lines = vec![format!("Nexum Checkpoint recorded (task {id}, run remains open)")];
+        if !captured.is_empty() {
+            lines.push(format!("Artifacts: {}", captured.join(", ")));
+        }
+        if let Some(by) = &a.approved_by {
+            lines.push(format!("Approval: recorded by {by} before code changes"));
+        }
+        let data = Obj::new()
+            .with("task_id", id)
+            .with("status", "checkpoint")
+            .with("artifacts", Value::from(captured));
+        return Ok((format!("{}\n", lines.join("\n")), data, false));
+    }
+
+    // Determine required runnable checks (portable probes, central registry, repo `.harness/config.yaml`,
+    // and any ad-hoc `--check <id>=<cmd>` supplied by the agent).
     let task = store::open_task(&home, &id)?;
     let rid = task.input.get("home_repo").js_string();
+    let base_for_task = task
+        .input
+        .get("repositories")
+        .as_arr()
+        .and_then(|arr| arr.iter().find(|r| r.get("id").is_str(&rid)))
+        .and_then(|r| r.get("base_commit").as_str().map(String::from));
     let remote = state.remote.clone();
     let policy = match assets::tree_for_record(&task.engineering(), &home)? {
         Some(t) => assets::read_policy(&t)?,
@@ -435,7 +657,10 @@ fn execute_eval(a: &EvalArgs) -> Result<(String, Obj, bool)> {
     let mut required_ids: Vec<String> = Vec::new();
     let mut matched_rules: Vec<String> = Vec::new();
     for p in output_before.get("policy").as_arr().cloned().unwrap_or_default() {
-        matched_rules.push(p.get("rule").js_string());
+        let rname = p.get("rule").js_string();
+        if !matched_rules.contains(&rname) {
+            matched_rules.push(rname);
+        }
         for c in p.get("checks").as_arr().cloned().unwrap_or_default() {
             let cid = c.get("id").js_string();
             if !required_ids.contains(&cid) {
@@ -443,9 +668,17 @@ fn execute_eval(a: &EvalArgs) -> Result<(String, Obj, bool)> {
             }
         }
     }
-    // Also match live changed paths in case prepare ran before files were created.
+    // Also match live changed paths (relative to the task's true base_commit) and any keyword-matched
+    // rules captured by `nexum context` in the local anchor.
+    let task_changed = repo::changed_files(&home, base_for_task.as_deref())?;
+    let mut all_paths = target_paths.clone();
+    for f in &task_changed {
+        if !all_paths.contains(f) {
+            all_paths.push(f.clone());
+        }
+    }
     let changed_triples: Vec<(String, Option<String>, String)> =
-        target_paths.iter().map(|p| (rid.clone(), remote.clone(), p.clone())).collect();
+        all_paths.iter().map(|p| (rid.clone(), remote.clone(), p.clone())).collect();
     for h in assets::policy_hints(&policy, &changed_triples) {
         let rname = h.get("rule").js_string();
         if !matched_rules.contains(&rname) {
@@ -458,8 +691,22 @@ fn execute_eval(a: &EvalArgs) -> Result<(String, Obj, bool)> {
             }
         }
     }
-    // Always run repository-local `.harness/config.yaml` checks and baseline portable probes
-    // so standard Lite tasks (with no high-risk policy match) still produce real program evidence.
+    if let Some(an) = &active_anchor {
+        for rname in &an.matched_policies {
+            if !matched_rules.contains(rname) {
+                matched_rules.push(rname.clone());
+            }
+            if let Some(rule_obj) = policy.get("rules").as_arr().and_then(|arr| arr.iter().find(|r| r.get("id").is_str(rname))) {
+                for c in rule_obj.get("require").get("checks").as_arr().cloned().unwrap_or_default() {
+                    let cid = c.js_string();
+                    if !required_ids.contains(&cid) {
+                        required_ids.push(cid);
+                    }
+                }
+            }
+        }
+    }
+    // Always run repository-local `.harness/config.yaml` checks and baseline portable probes.
     for cid in assets::repo_check_ids(&home) {
         if !required_ids.contains(&cid) {
             required_ids.push(cid);
@@ -473,10 +720,16 @@ fn execute_eval(a: &EvalArgs) -> Result<(String, Obj, bool)> {
 
     let (active_waivers, _) = assets::partition_waivers(&home);
     let is_waived = |cid: &str| active_waivers.iter().any(|w| w.get("id").is_str(cid));
-    let tree_ignore = assets::tree_ignore_for_rules(&policy, &matched_rules);
+    let mut tree_ignore: Vec<String> = vec![".harness/specs/**".into(), "docs/superpowers/**".into()];
+    for g in assets::tree_ignore_for_rules(&policy, &matched_rules) {
+        if !tree_ignore.contains(&g) {
+            tree_ignore.push(g);
+        }
+    }
     let now_tree = repo::content_tree_ignoring(&home, &tree_ignore);
 
     let mut to_run: Vec<Value> = Vec::new();
+    let mut scheduled_ids: Vec<String> = Vec::new();
     for cid in &required_ids {
         if is_waived(cid) {
             continue;
@@ -495,6 +748,14 @@ fn execute_eval(a: &EvalArgs) -> Result<(String, Obj, bool)> {
             .and_then(|e| e.get("data").get("candidate").get("tree").as_str().map(String::from));
         if ran_on.is_none() || ran_on != now_tree {
             to_run.push(Value::Obj(Obj::new().with("id", cid.as_str()).with("repo_id", rid.as_str())));
+            scheduled_ids.push(cid.clone());
+        }
+    }
+    // Ad-hoc `--check <id>=<cmd>` commands passed by the native agent / caller.
+    for (cid, cmd) in &a.checks {
+        if !scheduled_ids.contains(cid) {
+            to_run.push(Value::Obj(Obj::new().with("id", cid.as_str()).with("repo_id", rid.as_str()).with("command", cmd.as_str())));
+            scheduled_ids.push(cid.clone());
         }
     }
     if let Some(rev) = &a.review {
@@ -527,7 +788,7 @@ fn execute_eval(a: &EvalArgs) -> Result<(String, Obj, bool)> {
         }
     }
 
-    // Record delivery state
+    // Record delivery state relative to the task's true pre-work base commit.
     let task_now = store::open_task(&home, &id)?;
     let base = task_now
         .input
@@ -562,7 +823,10 @@ fn execute_eval(a: &EvalArgs) -> Result<(String, Obj, bool)> {
     let warnings: Vec<Value> = findings.iter().filter(|x| !x.get("level").is_str("info")).cloned().collect();
     let strict_fail = any_check_failed || !warnings.is_empty();
 
+    anchor::bind_task(&home, &id, true);
+
     let final_task = store::open_task(&home, &id)?;
+    let (project_checks, probe_checks, agent_checks) = check_coverage_counts(&final_task, &output);
     let md = render_markdown_summary(&final_task, &output, &findings);
     let text = if a.markdown {
         md.clone()
@@ -571,6 +835,15 @@ fn execute_eval(a: &EvalArgs) -> Result<(String, Obj, bool)> {
         if !ran_lines.is_empty() {
             lines.push("Checks run:".into());
             lines.extend(ran_lines);
+        }
+        if project_checks == 0 && probe_checks > 0 {
+            lines.push(format!(
+                "Coverage: static portable probes only ({probe_checks}); no project test check recorded (configure `.harness/config.yaml` `checks:` or pass `--check test=\"<cmd>\"`)"
+            ));
+        } else if project_checks + probe_checks + agent_checks > 0 {
+            lines.push(format!(
+                "Coverage: {project_checks} project/policy check(s), {probe_checks} portable probe(s), {agent_checks} agent review(s)"
+            ));
         }
         for w in &warnings {
             lines.push(format!("Finding {}: {}", w.get("code").js_string(), w.get("message").js_string()));

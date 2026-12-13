@@ -859,6 +859,14 @@ pub fn rule_id_of(tree: &str, abs_path: &str) -> String {
     rel.trim_end_matches(".md").to_string()
 }
 
+/// True when a rule or skill file explicitly declares `always: true` in its YAML frontmatter.
+pub fn frontmatter_always(abs_path: &str) -> bool {
+    let Ok(t) = read_text(abs_path) else {
+        return false;
+    };
+    matches!(frontmatter(&t).get("always"), Value::Bool(true))
+}
+
 /// Match Policy rules against paths AND optional query keywords (for `nexum context` and
 /// `nexum policy explain`).
 pub fn policy_matches_context(policy: &Value, repo_id: &str, remote: Option<&str>, paths: &[String], query: Option<&str>) -> Vec<Value> {

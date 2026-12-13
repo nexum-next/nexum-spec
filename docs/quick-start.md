@@ -61,9 +61,9 @@ claude plugin install nexum-spec@nexum-spec
 
 Agent 会：
 
-1. **开局加载 Context（`nexum context`）**：按预计改动路径或关键词匹配团队 `policy.yaml`，在预算内读取 L0 硬不变量、L1 规则/Skill 路径与 Eval 考卷清单（只读、零写入，不干涉你的 SDD 流程）；
-2. **由你的 SDD 100% 掌控研发流**：无论是 Superpowers、自带 Lite 还是模型原生流程，按原本方式写 spec、做设计、编码、写测试与独立评审，无需改写文档格式或额外填写合规表；
-3. **收尾运行确定性 Eval（`nexum eval`）**：自动运行便携探针（`probes:`）与本仓映射检查（`.harness/config.yaml` `checks:`），将验证结果绑定到可忽略纯文档（`tree_ignore`）的 Git 内容树哈希，并生成 `.harness/tasks/<任务 ID>/output.yaml` 与可粘贴的 PR Markdown 证据卡片。
+1. **开局加载 Context（`nexum context`）**：按预计改动路径或关键词精准匹配团队 `policy.yaml`，在预算内注入基线与命中领域的 L0 硬不变量、L1 规则/Skill 路径与 Eval 考卷清单（绝不倾倒无关领域规则，并在本地记录轻量会话锚点而不污染 Git）；
+2. **由原生 Agent（Lite SDD）或 Superpowers（Full SDD）100% 掌控研发流**：按原生方式自主澄清、设计、编码、测试与评审，无需改写文档格式或额外填写合规表；
+3. **收尾运行确定性 Eval（`nexum eval`）**：自动运行便携探针（`probes:`）、本仓映射检查（`.harness/config.yaml` `checks:`）或临时传入的 `--check` 命令，按真实起始 `base_commit` 增量登记实际产生的文档，将验证结果绑定到可忽略纯文档（`tree_ignore`）的 Git 内容树哈希，并生成 `.harness/tasks/<任务 ID>/output.yaml` 与诚实标注覆盖范围的 PR Markdown 证据卡片。
 
 然后像平时一样提交：代码和 `.harness/tasks/<任务 ID>/` 一起进 PR。
 

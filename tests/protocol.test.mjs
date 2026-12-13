@@ -8,7 +8,7 @@ import { PLUGIN, ENV, tmpdir, write, read, gitq, ok, nexum, events, runFiles, ma
 
 const BIN = path.resolve(process.env.NEXUM_SPEC_BIN || path.join(PLUGIN, 'bin', 'nexum'));
 const raw = (cwd, args, input) => spawnSync(BIN, args, { cwd, encoding: 'utf8', env: ENV, input });
-const LITE = { source: 'builtin', name: 'lite', selected_by: 'agent' };
+const NATIVE = { source: 'third_party', name: 'native', entry: 'host:native', selected_by: 'agent' };
 
 test('envelope, exit codes and request validation', () => {
   const dir = makeRepo(tmpdir());
@@ -41,13 +41,13 @@ test('envelope, exit codes and request validation', () => {
   assert.equal(JSON.parse(raw(dir, ['help']).stdout).result.protocol, 1);
   // outside a git repository
   const plain = tmpdir();
-  assert.equal(nexum(plain, 'prepare', { requirement: { title: 'x' }, sdd: LITE }).error.code, 'usage');
+  assert.equal(nexum(plain, 'prepare', { requirement: { title: 'x' }, sdd: NATIVE }).error.code, 'usage');
   assert.equal(nexum(plain, 'check').code, 2);
 });
 
 test('Run events are append-only with unique ids; writes are atomic and locked per task', () => {
   const dir = makeRepo(tmpdir());
-  const p = ok(dir, 'prepare', { requirement: { title: 'x' }, sdd: LITE });
+  const p = ok(dir, 'prepare', { requirement: { title: 'x' }, sdd: NATIVE });
   const runFile = path.join(dir, '.harness/tasks', p.task_id, 'runs', `${p.run_id}.jsonl`);
   const before = fs.readFileSync(runFile, 'utf8');
   ok(dir, 'record', { task_id: p.task_id, type: 'observation.recorded', data: { note: 'scope agreed', kind: 'scope' } });
@@ -84,7 +84,7 @@ test('Run events are append-only with unique ids; writes are atomic and locked p
 
 test('privacy: no command output, source or credentials in committed task data', () => {
   const dir = makeRepo(tmpdir(), { remote: 'https://oauth2:ghp_TOPSECRET@github.com/example/app.git' });
-  const p = ok(dir, 'prepare', { requirement: { title: 'x' }, sdd: LITE });
+  const p = ok(dir, 'prepare', { requirement: { title: 'x' }, sdd: NATIVE });
   const v = ok(dir, 'verify', { task_id: p.task_id, checks: [{ id: 'leaky', command: 'echo PRIVATE_OUTPUT_LINE; echo API_KEY=abc >&2; exit 0' }] });
   assert.match(v.checks[0].output_tail, /PRIVATE_OUTPUT_LINE/, 'the caller sees the output');
   assert.ok(fs.readFileSync(v.checks[0].log, 'utf8').includes('API_KEY'), 'kept in .harness/local/logs');
@@ -101,7 +101,7 @@ test('privacy: no command output, source or credentials in committed task data',
 
 test('check reports and never blocks; verification sources are kept apart', () => {
   const dir = makeRepo(tmpdir(), { files: { 'src/payments/pay.js': 'x\n' } });
-  const p = ok(dir, 'prepare', { requirement: { title: 'pay' }, sdd: LITE, planned_paths: [{ path: 'src/payments/pay.js' }] });
+  const p = ok(dir, 'prepare', { requirement: { title: 'pay' }, sdd: NATIVE, planned_paths: [{ path: 'src/payments/pay.js' }] });
   assert.equal(p.assets.policy_hints[0].rule, 'payments');
   write(dir, 'src/payments/pay.js', 'y\n');
   ok(dir, 'verify', {
@@ -133,7 +133,7 @@ test('setup validates the source and writes only on request; discover lists task
   const dry = ok(app, 'setup', { engineering: { repository: '../eng', ref: 'v1.0.0' } });
   assert.equal(dry.written, false);
   assert.ok(!fs.existsSync(path.join(app, '.harness/config.yaml')));
-  assert.deepEqual(dry.resolved.sdd.sort(), ['lite']);
+  assert.deepEqual(dry.resolved.sdd.sort(), []);
   assert.equal(nexum(app, 'setup', { engineering: { repository: '../eng', ref: 'v9' } }).error.code, 'not_found');
   assert.equal(nexum(app, 'setup', { engineering: { repository: '../missing' } }).code, 1);
   const w = ok(app, 'setup', { engineering: { repository: '../eng', ref: 'v1.0.0' }, write: true });
@@ -142,7 +142,7 @@ test('setup validates the source and writes only on request; discover lists task
   assert.equal(ok(app, 'setup', { engineering: { repository: '../eng', ref: 'v1.0.0' } }).changes[0].action, 'keep');
   write(app, '.harness/config.yaml', 'version: 1\nrepositories: [a]\n');
   assert.equal(nexum(app, 'discover').result.engineering.configured, false);
-  assert.match(nexum(app, 'prepare', { requirement: { title: 'x' }, sdd: LITE }).error.message, /unknown setting "repositories"/);
+  assert.match(nexum(app, 'prepare', { requirement: { title: 'x' }, sdd: NATIVE }).error.message, /unknown setting "repositories"/);
 });
 
 test('third-party and project SDDs are recorded with a verifiable version or unknown', () => {
@@ -156,11 +156,11 @@ test('third-party and project SDDs are recorded with a verifiable version or unk
   assert.match(pr.input.sdd.version, /^[0-9a-f]{40}$/, 'committed project SDD: version is the commit');
   assert.equal(nexum(dir, 'prepare', { requirement: { title: 'd' }, sdd: { source: 'engineering', name: 'lite', selected_by: 'agent' } }).code, 2, 'no engineering source configured');
   // switching SDD opens a new Run with sdd.selected
-  const sw = ok(dir, 'resume', { task_id: tp.task_id, sdd: { source: 'builtin', name: 'lite', selected_by: 'user', reason: 'too heavy' } });
-  assert.equal(sw.sdd.name, 'lite');
+  const sw = ok(dir, 'resume', { task_id: tp.task_id, sdd: { source: 'third_party', name: 'native', entry: 'host:native', selected_by: 'user', reason: 'too heavy' } });
+  assert.equal(sw.sdd.name, 'native');
   const out = ok(dir, 'finalize', { task_id: tp.task_id }).output;
-  assert.equal(out.sdd.name, 'lite');
-  assert.deepEqual(events(dir, tp.task_id).filter((e) => e.type === 'sdd.selected').map((e) => e.data.name), ['superpowers', 'lite']);
+  assert.equal(out.sdd.name, 'native');
+  assert.deepEqual(events(dir, tp.task_id).filter((e) => e.type === 'sdd.selected').map((e) => e.data.name), ['superpowers', 'native']);
 });
 
 test('hardening: symlink escape, option injection, policy validation, planned_paths repo check, clean errors', () => {
@@ -169,7 +169,7 @@ test('hardening: symlink escape, option injection, policy validation, planned_pa
   fs.writeFileSync(outside, 'TOP_SECRET\n');
   const dir = makeRepo(path.join(root, 'app'));
   fs.symlinkSync(outside, path.join(dir, 'escape.md'));
-  const p = ok(dir, 'prepare', { requirement: { title: 'sec' }, sdd: LITE });
+  const p = ok(dir, 'prepare', { requirement: { title: 'sec' }, sdd: NATIVE });
   // symlink outside repo is rejected
   const reg = nexum(dir, 'register', { task_id: p.task_id, artifacts: [{ repo_id: 'app', path: 'escape.md', title: 'Escape' }] });
   assert.equal(reg.code, 2);
@@ -184,7 +184,7 @@ test('hardening: symlink escape, option injection, policy validation, planned_pa
   const badPlan = nexum(dir, 'prepare', {
     task_id: 'should-not-exist',
     requirement: { title: 'bad plan' },
-    sdd: LITE,
+    sdd: NATIVE,
     planned_paths: [{ repo_id: 'typo-repo', path: 'src/a.js' }],
   });
   assert.equal(badPlan.code, 2);
@@ -205,7 +205,7 @@ test('hardening: symlink escape, option injection, policy validation, planned_pa
   write(badEng, 'policy.yaml', 'kind: nexum.policy\nversion: 1\nrules:\n  - id: typo\n    when:\n      path: ["src/**"]\n    require:\n      approval: before_code\n');
   gitq(badEng, 'init', '-q', '-b', 'main'); gitq(badEng, 'add', '-A'); gitq(badEng, 'commit', '-qm', 'bad policy');
   ok(dir, 'setup', { engineering: { repository: '../bad-eng' }, write: true });
-  const bp = nexum(dir, 'prepare', { requirement: { title: 'x' }, sdd: { source: 'engineering', name: 'lite', selected_by: 'agent' } });
+  const bp = nexum(dir, 'prepare', { requirement: { title: 'x' }, sdd: NATIVE });
   assert.equal(bp.code, 2);
   assert.equal(bp.error.code, 'invalid_task');
   assert.match(bp.error.message, /policy\.yaml/);
@@ -219,7 +219,7 @@ test('hardening: check multi-repo policy, rejected approval, orphan run, verify 
     requirement: { title: 'multi-check' },
     home_repo: 'backend',
     repositories: [{ path: backend }, { path: frontend }],
-    sdd: LITE,
+    sdd: NATIVE,
   });
   write(backend, 'src/payments/pay.js', 'b\n');
   // passing duplicate-callback in frontend must NOT satisfy backend's policy requirement
@@ -282,7 +282,7 @@ test('hardening: multi-repo discover finds config in non-first repo and no-remot
     requirement: { title: 'rebind' },
     home_repo: 'backend',
     repositories: [{ path: backend }, { path: frontend }],
-    sdd: { source: 'engineering', name: 'lite', selected_by: 'agent' },
+    sdd: { source: 'engineering', name: 'custom', selected_by: 'agent' },
   });
   const relocated = path.join(root, 'frontend-moved');
   fs.renameSync(frontend, relocated);

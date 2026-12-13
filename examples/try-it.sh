@@ -41,10 +41,10 @@ cat .harness/config.yaml
 step "4. discover: repositories and SDDs"
 LINES_SHOWN=40 call discover "{\"version\":1,\"paths\":[\"$SANDBOX/frontend\"]}"
 
-step "5. prepare: the user confirmed backend as the home repository; Lite by default"
+step "5. prepare: the user confirmed backend as the home repository; native workflow (Lite SDD) by default"
 LINES_SHOWN=8 call prepare "{\"version\":1,\"requirement\":{\"title\":\"Top-up callback idempotency\",\"external_id\":\"REQ-142\"},
   \"home_repo\":\"backend\",\"repositories\":[{\"path\":\".\"},{\"path\":\"$SANDBOX/frontend\"}],
-  \"sdd\":{\"source\":\"engineering\",\"name\":\"lite\",\"selected_by\":\"agent\",\"reason\":\"default\"},
+  \"sdd\":{\"source\":\"third_party\",\"name\":\"native\",\"entry\":\"host:native\",\"selected_by\":\"agent\",\"reason\":\"default native workflow\"},
   \"planned_paths\":[{\"repo_id\":\"backend\",\"path\":\"src/payments/callback.js\"}],\"host\":{\"name\":\"codex\"}}"
 TASK="$(field task_id)"
 printf '%s' "$LAST" | grep -o '"message": "policy[^"]*"' || true

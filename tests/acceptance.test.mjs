@@ -29,25 +29,27 @@ function runCase(backend, sdd, { host = 'codex' } = {}) {
   return p;
 }
 
-test('Lite, then a custom SDD: both tasks use the same team rules version; Git traces each one\'s artifacts and evidence', () => {
+const NATIVE = { source: 'third_party', name: 'native', entry: 'host:native', selected_by: 'agent', reason: 'default native workflow' };
+
+test('Native, then a custom SDD: both tasks use the same team rules version; Git traces each one\'s artifacts and evidence', () => {
   const root = tmpdir();
   const { eng, backend } = backendWithEngineering(root);
   const d = ok(backend, 'discover');
   assert.equal(d.engineering.commit, head(eng));
-  assert.deepEqual(d.sdd.map((s) => s.name).sort(), ['careful', 'lite']);
+  assert.deepEqual(d.sdd.map((s) => s.name).sort(), ['careful']);
 
-  // Lite: the duplicate-callback check fails first, then passes after the fix
-  const lite = runCase(backend, { source: 'engineering', name: 'lite', selected_by: 'agent', reason: 'default SDD' });
-  assert.ok(lite.assets.policy_hints.some((h) => h.rule === 'payments' && /approval/.test(h.message)), 'policy hint for payment paths');
-  assert.match(fs.readFileSync(lite.assets.sdd.entry_path, 'utf8'), /^name: lite$/m);
-  let v = ok(backend, 'verify', { task_id: lite.task_id, checks: [{ id: 'duplicate-callback', repo_id: 'backend', command: 'sh test/duplicate.sh' }] });
+  // Native (Lite SDD): the duplicate-callback check fails first, then passes after the fix
+  const nativeTask = runCase(backend, NATIVE);
+  assert.ok(nativeTask.assets.policy_hints.some((h) => h.rule === 'payments' && /approval/.test(h.message)), 'policy hint for payment paths');
+  assert.equal(nativeTask.assets.sdd.host_entry, 'host:native');
+  let v = ok(backend, 'verify', { task_id: nativeTask.task_id, checks: [{ id: 'duplicate-callback', repo_id: 'backend', command: 'sh test/duplicate.sh' }] });
   assert.equal(v.status, 'failed');
   write(backend, 'src/payments/callback.js', FIXED_CALLBACK);
-  v = ok(backend, 'verify', { task_id: lite.task_id, checks: [{ id: 'duplicate-callback', repo_id: 'backend', command: 'sh test/duplicate.sh' }] });
+  v = ok(backend, 'verify', { task_id: nativeTask.task_id, checks: [{ id: 'duplicate-callback', repo_id: 'backend', command: 'sh test/duplicate.sh' }] });
   assert.equal(v.status, 'passed');
-  const litOut = ok(backend, 'finalize', { task_id: lite.task_id }).output;
-  assert.equal(litOut.verification.status, 'passed');
-  assert.equal(litOut.verification.checks[0].id, 'duplicate-callback');
+  const natOut = ok(backend, 'finalize', { task_id: nativeTask.task_id }).output;
+  assert.equal(natOut.verification.status, 'passed');
+  assert.equal(natOut.verification.checks[0].id, 'duplicate-callback');
 
   // Custom SDD on the same assets
   const careful = runCase(backend, { source: 'engineering', name: 'careful', selected_by: 'user', reason: 'payment change: the team prefers careful' });
@@ -55,16 +57,16 @@ test('Lite, then a custom SDD: both tasks use the same team rules version; Git t
   ok(backend, 'verify', { task_id: careful.task_id, checks: [{ id: 'duplicate-callback', repo_id: 'backend', command: 'sh test/duplicate.sh' }, { id: 'payment-review', repo_id: 'backend', agent: { result: 'passed', note: 'reviewed with payment-review' } }] });
   const carOut = ok(backend, 'finalize', { task_id: careful.task_id }).output;
 
-  const litIn = lite.input; const carIn = careful.input;
-  assert.equal(litIn.engineering.commit, head(eng));
-  assert.equal(carIn.engineering.commit, litIn.engineering.commit, 'same team rules version');
-  assert.equal(litIn.sdd.name, 'lite');
+  const natIn = nativeTask.input; const carIn = careful.input;
+  assert.equal(natIn.engineering.commit, head(eng));
+  assert.equal(carIn.engineering.commit, natIn.engineering.commit, 'same team rules version');
+  assert.equal(natIn.sdd.name, 'native');
   assert.equal(carIn.sdd.name, 'careful');
   assert.equal(carIn.sdd.selected_by, 'user');
   assert.equal(carOut.approvals.length, 1);
   assert.equal(carOut.artifacts[0].title, 'Spec (careful)');
-  assert.notEqual(carOut.artifacts[0].path, litOut.artifacts[0].path);
-  for (const t of [lite.task_id, careful.task_id]) {
+  assert.notEqual(carOut.artifacts[0].path, natOut.artifacts[0].path);
+  for (const t of [nativeTask.task_id, careful.task_id]) {
     const evs = events(backend, t);
     assert.ok(evs.some((e) => e.type === 'sdd.selected'));
     assert.ok(evs.some((e) => e.type === 'artifact.registered'));
@@ -75,7 +77,7 @@ test('Lite, then a custom SDD: both tasks use the same team rules version; Git t
   gitq(backend, 'add', '-A');
   gitq(backend, 'commit', '-qm', 'tasks');
   const tracked = gitq(backend, 'ls-files', '.harness').split('\n');
-  assert.ok(tracked.some((f) => f.endsWith(`${lite.task_id}/output.yaml`)));
+  assert.ok(tracked.some((f) => f.endsWith(`${nativeTask.task_id}/output.yaml`)));
   assert.ok(!tracked.some((f) => f.includes('/local/')), 'local state is not committed');
   assert.equal(nexum(backend, 'check').code, 0);
 });
@@ -88,7 +90,7 @@ test('two repositories: only the home repository is confirmed; project YAML has 
   assert.deepEqual(d.repositories.map((r) => r.id), ['backend', 'frontend']);
   assert.equal(d.repositories[1].remote, 'https://github.com/example/frontend.git', 'credentials removed');
 
-  const req = { requirement: { title: '充值回调幂等改造' }, repositories: [{ path: backend }, { path: frontend }], sdd: { source: 'engineering', name: 'lite', selected_by: 'agent' } };
+  const req = { requirement: { title: '充值回调幂等改造' }, repositories: [{ path: backend }, { path: frontend }], sdd: NATIVE };
   const noHome = nexum(backend, 'prepare', req);
   assert.equal(noHome.code, 2);
   assert.match(noHome.error.message, /home repository/);
@@ -115,7 +117,7 @@ test('the home repository merges first; the other repository\'s PR is backfilled
   const { backend } = backendWithEngineering(root);
   const frontend = makeRepo(path.join(root, 'frontend'), { remote: 'git@github.com:example/frontend.git' });
   gitq(backend, 'checkout', '-q', '-b', 'task/callback');
-  const p = ok(backend, 'prepare', { requirement: { title: 'callback' }, home_repo: 'backend', repositories: [{ path: backend }, { path: frontend }], sdd: { source: 'engineering', name: 'lite', selected_by: 'agent' } });
+  const p = ok(backend, 'prepare', { requirement: { title: 'callback' }, home_repo: 'backend', repositories: [{ path: backend }, { path: frontend }], sdd: NATIVE });
   write(backend, 'src/payments/callback.js', FIXED_CALLBACK);
   ok(backend, 'verify', { task_id: p.task_id, checks: [{ id: 'duplicate-callback', repo_id: 'backend', command: 'sh test/duplicate.sh' }] });
   ok(backend, 'record', { task_id: p.task_id, type: 'delivery.updated', data: { repo_id: 'backend', status: 'pr_open', pr: 'https://github.com/example/backend/pull/142' } });
@@ -146,7 +148,7 @@ test('the home repository merges first; the other repository\'s PR is backfilled
 test('a deliberately failed verification, then resuming on the other host keeps both Runs', () => {
   const root = tmpdir();
   const { backend } = backendWithEngineering(root);
-  const p = ok(backend, 'prepare', { requirement: { title: 'callback' }, sdd: { source: 'engineering', name: 'lite', selected_by: 'agent' }, host: { name: 'codex', session_id: 'codex-1' } });
+  const p = ok(backend, 'prepare', { requirement: { title: 'callback' }, sdd: NATIVE, host: { name: 'codex', session_id: 'codex-1' } });
   const v1 = ok(backend, 'verify', { task_id: p.task_id, checks: [{ id: 'duplicate-callback', repo_id: 'backend', command: 'sh test/duplicate.sh' }] });
   assert.equal(v1.status, 'failed');
   assert.match(v1.checks[0].output_tail, /booked twice/);
@@ -194,7 +196,7 @@ test('a legacy Harness task in the same repository is recognised and never rewri
   const c = ok(backend, 'check');
   assert.deepEqual(c.legacy.map((t) => t.task_id), ['T-42']);
   // a new task next to it works
-  ok(backend, 'prepare', { requirement: { title: 'new' }, sdd: { source: 'builtin', name: 'lite', selected_by: 'agent' } });
+  ok(backend, 'prepare', { requirement: { title: 'new' }, sdd: NATIVE });
   const after = fs.readdirSync(legacyDir).map((f) => [f, fs.readFileSync(path.join(legacyDir, f), 'utf8'), fs.statSync(path.join(legacyDir, f)).mtimeMs]);
   assert.deepEqual(after, before, 'legacy task untouched (content and mtime)');
   // a directory in neither format is reported, not guessed
@@ -205,7 +207,7 @@ test('a legacy Harness task in the same repository is recognised and never rewri
 test('D8: a changed source address or resolved commit stops resume until the user decides', () => {
   const root = tmpdir();
   const { eng, backend } = backendWithEngineering(root, { ref: 'main' });
-  const p = ok(backend, 'prepare', { requirement: { title: 'callback' }, sdd: { source: 'engineering', name: 'lite', selected_by: 'agent' } });
+  const p = ok(backend, 'prepare', { requirement: { title: 'callback' }, sdd: NATIVE });
   const c1 = head(eng);
   assert.equal(p.input.engineering.commit, c1);
   // unchanged source: resume continues without asking
@@ -247,7 +249,7 @@ test('D8: a changed source address or resolved commit stops resume until the use
   // same repository, ref changed (v1 -> v2) also stops with ref_changed: true
   gitq(eng, 'tag', 'v2');
   write(backend, '.harness/config.yaml', 'version: 1\nengineering:\n  repository: ../team-engineering\n  ref: v1\n');
-  const p2 = ok(backend, 'prepare', { requirement: { title: 'pinned-ref' }, sdd: { source: 'engineering', name: 'lite', selected_by: 'agent' } });
+  const p2 = ok(backend, 'prepare', { requirement: { title: 'pinned-ref' }, sdd: NATIVE });
   assert.deepEqual(validateWith('input.schema.json', p2.input), []);
   assert.equal(p2.input.engineering.ref, 'v1');
   assert.equal(p2.input.engineering.commit, c1);
@@ -266,7 +268,7 @@ test('D8: a changed source address or resolved commit stops resume until the use
 test('output.yaml is generated only by finalize and can be rebuilt from the events', () => {
   const root = tmpdir();
   const { backend } = backendWithEngineering(root);
-  const p = ok(backend, 'prepare', { requirement: { title: 'callback' }, sdd: { source: 'engineering', name: 'lite', selected_by: 'agent' } });
+  const p = ok(backend, 'prepare', { requirement: { title: 'callback' }, sdd: NATIVE });
   const outPath = path.join(backend, '.harness/tasks', p.task_id, 'output.yaml');
   write(backend, `${p.artifacts_dir}/spec.md`, '# spec\n');
   ok(backend, 'register', { task_id: p.task_id, artifacts: [{ repo_id: 'backend', path: `${p.artifacts_dir}/spec.md`, title: 'Spec' }] });
@@ -289,12 +291,11 @@ test('output.yaml is generated only by finalize and can be rebuilt from the even
   assert.equal(runFiles(backend, p.task_id).length, 1, 'rebuild appends nothing');
 });
 
-test('the bundled Starter Pack routes payment changes to Superpowers from the host; Lite is flagged', () => {
+test('the bundled Starter Pack routes payment changes to Superpowers from the host; native is flagged', () => {
   const root = tmpdir();
   const backend = makeRepo(path.join(root, 'backend'), { files: BACKEND_FILES, remote: 'git@github.com:example/backend.git' });
   const d = ok(backend, 'discover');
-  assert.deepEqual(d.sdd.map((s) => s.name), ['lite']);
-  assert.ok(d.sdd.every((s) => s.source === 'builtin'));
+  assert.deepEqual(d.sdd, []);
 
   const planned = [{ path: 'src/payments/callback.js' }];
   // discover suggests Superpowers before an SDD is chosen: not a bundled candidate, the host's entry
@@ -307,11 +308,9 @@ test('the bundled Starter Pack routes payment changes to Superpowers from the ho
   assert.match(sug.install, /claude-plugins-official/);
   assert.deepEqual(sug.rules, ['payments']);
 
-  const lite = ok(backend, 'prepare', { requirement: { title: 'callback' }, sdd: { source: 'builtin', name: 'lite', selected_by: 'user', reason: 'Superpowers not installed' }, planned_paths: planned });
-  assert.equal(lite.assets.policy_hints[0].sdd_mismatch, true);
-  assert.match(lite.assets.policy_hints[0].message, /the team expects SDD superpowers.*lite is not one of them/);
-  // the Lite template asks for the team rules
-  assert.match(fs.readFileSync(path.join(path.dirname(lite.assets.sdd.entry_path), 'templates', 'spec.md'), 'utf8'), /## Team rules/);
+  const nat = ok(backend, 'prepare', { requirement: { title: 'callback' }, sdd: { source: 'third_party', name: 'native', entry: 'host:native', selected_by: 'user', reason: 'Superpowers not installed' }, planned_paths: planned });
+  assert.equal(nat.assets.policy_hints[0].sdd_mismatch, true);
+  assert.match(nat.assets.policy_hints[0].message, /the team expects SDD superpowers.*native is not one of them/);
 
   const sp = ok(backend, 'prepare', { requirement: { title: 'callback' }, sdd: { source: 'third_party', name: 'superpowers', entry: sug.entry, version: '7.0.2', selected_by: 'agent', reason: 'Policy payments' }, planned_paths: planned });
   assert.ok(!sp.assets.policy_hints[0].sdd_mismatch);

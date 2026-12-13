@@ -364,13 +364,13 @@ fn copy_symlink(src: &str, dest: &str) -> io::Result<()> {
 static PLUGIN_ROOT: OnceLock<std::result::Result<String, String>> = OnceLock::new();
 
 /// The plugin directory: the nearest ancestor of the executable that holds
-/// `starter-pack/sdd` and `package.json` (bin/nexum-<target> or cli/target/<profile>/nexum).
+/// `starter-pack/rules` and `package.json` (bin/nexum-<target> or cli/target/<profile>/nexum).
 pub fn plugin_root() -> Result<String> {
     PLUGIN_ROOT
         .get_or_init(|| {
             if let Ok(env_root) = std::env::var("NEXUM_SPEC_PLUGIN_ROOT") {
                 let candidate = Path::new(&env_root);
-                if candidate.join("starter-pack").join("sdd").is_dir() && candidate.join("package.json").is_file() {
+                if candidate.join("starter-pack").join("rules").is_dir() && candidate.join("package.json").is_file() {
                     let resolved = fs::canonicalize(candidate).unwrap_or_else(|_| candidate.to_path_buf());
                     let s = to_slash(&resolved.to_string_lossy());
                     #[cfg(windows)]
@@ -381,7 +381,7 @@ pub fn plugin_root() -> Result<String> {
             let exe = std::env::current_exe().map_err(|e| format!("cannot locate the executable: {e}"))?;
             let exe = fs::canonicalize(&exe).unwrap_or(exe);
             for dir in exe.ancestors().skip(1) {
-                if dir.join("starter-pack").join("sdd").is_dir() && dir.join("package.json").is_file() {
+                if dir.join("starter-pack").join("rules").is_dir() && dir.join("package.json").is_file() {
                     let s = to_slash(&dir.to_string_lossy());
                     #[cfg(windows)]
                     let s = s.trim_start_matches("//?/").to_string();
@@ -389,7 +389,7 @@ pub fn plugin_root() -> Result<String> {
                 }
             }
             Err(format!(
-                "cannot find the nexum-spec plugin files (starter-pack/sdd, package.json) above {}",
+                "cannot find the nexum-spec plugin files (starter-pack/rules, package.json) above {}",
                 exe.display()
             ))
         })

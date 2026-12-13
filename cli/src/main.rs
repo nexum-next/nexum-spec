@@ -1,6 +1,7 @@
 // Nexum Spec Core. One binary for the plugin's Skills and for Nexum Coding Harness: every call
 // is a subcommand with a versioned JSON request and response (docs/protocol.md, contracts/).
 
+mod anchor;
 mod assets;
 mod cmds;
 mod context;

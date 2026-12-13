@@ -233,11 +233,18 @@ pub fn discover(req: &Request) -> Result<Out> {
 
 /// Third-party methods a Policy may name although the engineering source does not ship them:
 /// (name, host entry, how to install). They run from the host's own installation (never bundled).
-const THIRD_PARTY_SDDS: &[(&str, &str, &str)] = &[(
-    "superpowers",
-    "superpowers:brainstorming",
-    "Claude Code: /plugin install superpowers@claude-plugins-official; Codex: /plugins, search superpowers, Install Plugin",
-)];
+const THIRD_PARTY_SDDS: &[(&str, &str, &str)] = &[
+    (
+        "native",
+        "host:native",
+        "Built-in host native agent workflow (Lite SDD; no plugin installation required)",
+    ),
+    (
+        "superpowers",
+        "superpowers:brainstorming",
+        "Claude Code: /plugin install superpowers@claude-plugins-official; Codex: /plugins, search superpowers, Install Plugin",
+    ),
+];
 
 /// The SDD the matched rules ask for: the first one every rule with `require.sdd` accepts, in the
 /// order of the first such rule, that is a candidate or a known third-party method. `Null` when

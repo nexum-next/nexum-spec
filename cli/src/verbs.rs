@@ -21,6 +21,7 @@ Common: --task <id> (default: the open task in this repository), --json (protoco
 
 /// Third-party methods a Policy may name; must match THIRD_PARTY_SDDS in cmds.rs.
 const SUPERPOWERS_ENTRY: &str = "superpowers:brainstorming";
+const NATIVE_ENTRY: &str = "host:native";
 
 struct Args {
     pos: Vec<String>,
@@ -249,6 +250,13 @@ fn sdd_request(name: &str, candidates: &[Value], by: &str, reason: &str, version
             Obj::new().with("source", c.get("source").js_string()).with("name", name).with("selected_by", by).with("reason", reason),
         ));
     }
+    if name == "native" {
+        let mut o = Obj::new().with("source", "third_party").with("name", "native").with("entry", NATIVE_ENTRY).with("selected_by", by).with("reason", reason);
+        if let Some(v) = version {
+            o.set("version", Value::from(v));
+        }
+        return Ok(Value::Obj(o));
+    }
     if name == "superpowers" {
         let mut o = Obj::new().with("source", "third_party").with("name", name).with("entry", SUPERPOWERS_ENTRY).with("selected_by", by).with("reason", reason);
         if let Some(v) = version.or_else(superpowers_version) {
@@ -257,7 +265,8 @@ fn sdd_request(name: &str, candidates: &[Value], by: &str, reason: &str, version
         return Ok(Value::Obj(o));
     }
     let names: Vec<String> = candidates.iter().map(|c| c.get("name").js_string()).collect();
-    Err(Error::Usage(format!("unknown SDD {name:?}: available {}, or superpowers (installed in the host)", names.join(", "))))
+    let avail = if names.is_empty() { "native, superpowers".to_string() } else { format!("native, superpowers, {}", names.join(", ")) };
+    Err(Error::Usage(format!("unknown SDD {name:?}: available {avail}")))
 }
 
 fn start(a: &Args) -> Result<Said> {
@@ -287,12 +296,12 @@ fn start(a: &Args) -> Result<Said> {
                     suggestion.clone(),
                 ));
             };
-            if suggestion.get("source").is_str("third_party") {
+            if suggestion.get("source").is_str("third_party") && n != "native" {
                 let installed = n == "superpowers" && superpowers_version().is_some();
                 if !installed {
                     return Err(Error::Confirm(
                         format!(
-                            "Policy {rules} expects {n}, which runs from the host's own installation and was not found in the host plugin cache. If the host lists the skill {}, run this again with --sdd {n}. Otherwise tell the user it is required and how to install it ({}); if they decline, use --sdd lite --by user --reason \"<why>\".",
+                            "Policy {rules} expects {n}, which runs from the host's own installation and was not found in the host plugin cache. If the host lists the skill {}, run this again with --sdd {n}. Otherwise tell the user it is required and how to install it ({}); if they decline, use --sdd native --by user --reason \"<why>\".",
                             suggestion.get("entry").js_string(),
                             suggestion.get("install").js_string()
                         ),
@@ -302,7 +311,7 @@ fn start(a: &Args) -> Result<Said> {
             }
             (n, a.one("reason").unwrap_or_else(|| format!("Policy {rules} expects it")))
         }
-        None => ("lite".to_string(), a.one("reason").unwrap_or_else(|| "default for a local, easy-to-revert change".into())),
+        None => ("native".to_string(), a.one("reason").unwrap_or_else(|| "default native workflow (Lite SDD)".into())),
     };
     let sdd = sdd_request(&name, &candidates, &by, &reason, a.one("sdd-version"))?;
     let p = cmds::prepare(&req(

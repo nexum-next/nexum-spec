@@ -1,7 +1,10 @@
-//! Context Engine (`nexum context`): stateless, read-only enterprise context delivery for any SDD.
+//! Context Engine (`nexum context`): enterprise context delivery for any SDD (native / Superpowers).
 //! Supplies L0 hard invariants, L1 reference paths and the Eval gate checklist — zero workflow
-//! control instructions, so the SDD (Superpowers, Lite, native) remains the sole controller.
+//! control instructions, so the native agent or Superpowers remains the sole controller.
+//! Records a lightweight local session anchor (outside Git) so `nexum eval` inherits the pre-work
+//! `base_commit`, requirement query, pinned asset commit and keyword-matched policies.
 
+use crate::anchor;
 use crate::assets;
 use crate::error::{Error, Result};
 use crate::proto;
@@ -9,19 +12,20 @@ use crate::repo;
 use crate::util::{cwd, find_repo_root, relative, resolve};
 use crate::value::{Obj, Value};
 
-const USAGE: &str = "nexum context [--paths <file>...] [--query <text>] [--diff] [--budget <tokens>] [--json]";
+const USAGE: &str = "nexum context [--paths <file>...] [--query <text>] [--diff] [--budget <tokens>] [--no-anchor] [--json]";
 
 struct CtxArgs {
     paths: Vec<String>,
     query: Option<String>,
     diff: bool,
     budget: usize,
+    no_anchor: bool,
     json: bool,
     help: bool,
 }
 
 fn parse_args(args: &[String]) -> Result<CtxArgs> {
-    let mut out = CtxArgs { paths: Vec::new(), query: None, diff: false, budget: 1500, json: false, help: false };
+    let mut out = CtxArgs { paths: Vec::new(), query: None, diff: false, budget: 1500, no_anchor: false, json: false, help: false };
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -30,6 +34,7 @@ fn parse_args(args: &[String]) -> Result<CtxArgs> {
                 return Ok(out);
             }
             "--diff" => out.diff = true,
+            "--no-anchor" => out.no_anchor = true,
             "--json" => out.json = true,
             "--paths" => {
                 while i + 1 < args.len() && !args[i + 1].starts_with("--") {
@@ -72,6 +77,17 @@ pub fn run(args: &[String]) -> (String, i32) {
 }
 
 pub fn execute_raw(home: &str, paths: &[String], query: Option<&str>, diff: bool, budget_tokens: usize) -> Result<(String, Obj)> {
+    execute_raw_with_anchor(home, paths, query, diff, budget_tokens, true)
+}
+
+pub fn execute_raw_with_anchor(
+    home: &str,
+    paths: &[String],
+    query: Option<&str>,
+    diff: bool,
+    budget_tokens: usize,
+    record_anchor: bool,
+) -> Result<(String, Obj)> {
     let state = repo::observe(home)?.ok_or_else(|| Error::Usage(format!("{home} is not inside a git repository")))?;
     let repo_id = repo::derive_id(&state);
     let mut target_paths: Vec<String> = paths.iter().map(|p| relative(home, &resolve(&[&cwd(), p]))).collect();
@@ -156,12 +172,12 @@ pub fn execute_raw(home: &str, paths: &[String], query: Option<&str>, diff: bool
     for r in idx.get("rules").as_arr().cloned().unwrap_or_default() {
         let abs = r.get("path").js_string();
         let rid = assets::rule_id_of(tree, &abs);
-        let is_baseline = rid == "baseline" || abs.ends_with("/baseline.md");
+        let is_always = rid == "baseline" || abs.ends_with("/baseline.md") || assets::frontmatter_always(&abs);
         let include = if !rule_filter.is_empty() {
-            is_baseline || rule_filter.iter().any(|wanted| wanted == &rid || abs.ends_with(&format!("/{wanted}.md")))
+            is_always || rule_filter.iter().any(|wanted| wanted == &rid || abs.ends_with(&format!("/{wanted}.md")))
         } else {
-            // When matched policy rules don't pin specific rule files, include all rules in the asset repo.
-            true
+            // When no domain policy matched, inject only baseline and `always: true` rules — zero domain noise.
+            is_always
         };
         if !include {
             continue;
@@ -187,7 +203,12 @@ pub fn execute_raw(home: &str, paths: &[String], query: Option<&str>, diff: bool
     for s in idx.get("skills").as_arr().cloned().unwrap_or_default() {
         let name = s.get("name").js_string();
         let path = s.get("path").js_string();
-        if skill_filter.is_empty() || skill_filter.contains(&name) {
+        let include_skill = if !skill_filter.is_empty() {
+            skill_filter.contains(&name) || assets::frontmatter_always(&path)
+        } else {
+            assets::frontmatter_always(&path)
+        };
+        if include_skill {
             ref_skills.push((name, path));
         }
     }
@@ -208,7 +229,7 @@ pub fn execute_raw(home: &str, paths: &[String], query: Option<&str>, diff: bool
         eval_items.push(Value::Obj(Obj::new().with("id", cid.as_str()).with("how", kind).with("waived", waived)));
     }
 
-    // Risk-tiered SDD method suggestion (low-risk -> Lite; high-risk policy -> required SDD).
+    // Risk-tiered SDD method suggestion (standard -> native / Lite SDD; high-risk policy -> required SDD).
     let suggested_method: Value = {
         let pick_required = if !sdd_reqs.is_empty() {
             let common: Vec<String> = sdd_reqs[0]
@@ -230,21 +251,31 @@ pub fn execute_raw(home: &str, paths: &[String], query: Option<&str>, diff: bool
                     .with("tier", "high-risk")
                     .with("source", source)
                     .with("path", Value::from(path))
-                    .with("reason", format!("matched policy ({}) expects SDD `{name}`", matched_rule_ids.join(", "))),
+                    .with("reason", format!("matched policy ({}) recommends `{name}` (Full SDD)", matched_rule_ids.join(", "))),
             )
         } else {
-            let lite_path = crate::util::join(&[tree, "sdd", "lite", "SKILL.md"]);
-            let path = if crate::util::exists(&lite_path) { Some(lite_path) } else { None };
             Value::Obj(
                 Obj::new()
-                    .with("name", "lite")
+                    .with("name", "native")
                     .with("tier", "standard")
-                    .with("source", if path.is_some() { "engineering" } else { "builtin" })
-                    .with("path", Value::from(path))
-                    .with("reason", "no high-risk SDD required — use Lite (single-turn half-page spec + TDD, no plan file or subagent overhead)"),
+                    .with("source", "third_party")
+                    .with("entry", "host:native")
+                    .with("path", Value::Null)
+                    .with("reason", "no high-risk policy matched — follow native agent workflow (Lite SDD; no extra ceremony)"),
             )
         }
     };
+
+    if record_anchor {
+        anchor::record_context(
+            home,
+            state.head.as_deref(),
+            query,
+            &target_paths,
+            &loaded.engineering,
+            &matched_rule_ids,
+        );
+    }
 
     // Render concise human/agent text (zero workflow control instructions).
     let eng_label = match loaded.engineering.get("source").as_str() {
@@ -329,5 +360,5 @@ pub fn execute_raw(home: &str, paths: &[String], query: Option<&str>, diff: bool
 fn execute(a: &CtxArgs) -> Result<(String, Obj)> {
     let c = cwd();
     let home = find_repo_root(&c)?.ok_or_else(|| Error::Usage(format!("{c} is not inside a git repository")))?;
-    execute_raw(&home, &a.paths, a.query.as_deref(), a.diff, a.budget)
+    execute_raw_with_anchor(&home, &a.paths, a.query.as_deref(), a.diff, a.budget, !a.no_anchor)
 }

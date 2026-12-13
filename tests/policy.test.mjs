@@ -42,7 +42,9 @@ function setup(policy = POLICY) {
   return backend;
 }
 
-const sdd = (name) => ({ source: 'engineering', name, selected_by: 'agent', reason: 'test' });
+const sdd = (name) => (name === 'native'
+  ? { source: 'third_party', name: 'native', entry: 'host:native', selected_by: 'agent', reason: 'test' }
+  : { source: 'engineering', name, selected_by: 'agent', reason: 'test' });
 const prepare = (backend, name, planned = [{ path: 'src/payments/callback.js' }]) =>
   nexum(backend, 'prepare', { requirement: { title: 'callback idempotency' }, sdd: sdd(name), ...(planned ? { planned_paths: planned } : {}) });
 const findings = (backend, task) => ok(backend, 'check', { task_id: task }).tasks[0].findings;
@@ -138,15 +140,15 @@ test('planned paths record the match at prepare; output.yaml says which obligati
 
 test('an SDD the rule does not accept is noted in the hint, the output and check', () => {
   const backend = setup();
-  const p = prepare(backend, 'lite').result;
+  const p = prepare(backend, 'native').result;
   const hint = p.assets.policy_hints[0];
   assert.equal(hint.sdd_mismatch, true);
-  assert.match(hint.message, /the selected SDD lite is not one of them/);
+  assert.match(hint.message, /the selected SDD native is not one of them/);
   write(backend, 'src/payments/callback.js', FIXED_CALLBACK);
   const out = ok(backend, 'finalize', { task_id: p.task_id }).output;
   assert.equal(out.policy[0].sdd, false);
   assert.equal(out.policy[0].status, 'open');
-  assert.ok(has(backend, p.task_id, 'policy.sdd_mismatch', 'expects SDD careful; the task uses lite'));
+  assert.ok(has(backend, p.task_id, 'policy.sdd_mismatch', 'expects SDD careful; the task uses native'));
 
   // switching SDD on resume is reflected
   ok(backend, 'resume', { task_id: p.task_id, sdd: sdd('careful') });
@@ -157,12 +159,12 @@ test('an SDD the rule does not accept is noted in the hint, the output and check
 
 test('a malformed check registry is rejected with the reason', () => {
   const dup = POLICY.replace('  - id: frontend-only', '  - id: duplicate-callback');
-  let r = prepare(setup(dup), 'lite');
+  let r = prepare(setup(dup), 'native');
   assert.equal(r.error.code, 'invalid_task');
   assert.match(r.error.message, /defined twice/);
-  r = prepare(setup(POLICY.replace('    command: exit 0\n', '')), 'lite');
+  r = prepare(setup(POLICY.replace('    command: exit 0\n', '')), 'native');
   assert.match(r.error.message, /checks\[1\]\.command is required/);
-  r = prepare(setup(POLICY.replace('    covers: [payments]\n', '    runs: always\n')), 'lite');
+  r = prepare(setup(POLICY.replace('    covers: [payments]\n', '    runs: always\n')), 'native');
   assert.match(r.error.message, /unknown field "runs"/);
 });
 

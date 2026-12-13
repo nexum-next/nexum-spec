@@ -163,7 +163,7 @@ pub fn run_policy(args: &[String]) -> (String, i32) {
     let res: Result<(String, Obj)> = (|| {
         let c = cwd();
         let home = find_repo_root(&c)?.ok_or_else(|| Error::Usage(format!("{c} is not inside a git repository")))?;
-        context::execute_raw(&home, &paths, query.as_deref(), false, 4000)
+        context::execute_raw_with_anchor(&home, &paths, query.as_deref(), false, 4000, false)
     })();
     match res {
         Ok((_, data)) if json => (proto::ok_response("policy explain", Value::Obj(data), &[]), 0),

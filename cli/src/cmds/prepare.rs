@@ -7,6 +7,12 @@ use crate::value::strict_eq;
 use super::discover::{assets_event, normalize_sdd};
 
 pub fn prepare(req: &Request) -> Result<Out> {
+    prepare_with_overrides(req, None, None)
+}
+
+/// Internal entry point used by `nexum eval` to honour the pre-work `base_commit` and pinned
+/// `engineering` commit captured by `nexum context` in the local session anchor.
+pub fn prepare_with_overrides(req: &Request, base_commit_override: Option<&str>, engineering_override: Option<&Value>) -> Result<Out> {
     req.allow(&["task_id", "requirement", "home_repo", "repositories", "sdd", "planned_paths", "host"])?;
     let cwd = req.cwd();
     let mut warnings = Vec::new();
@@ -101,13 +107,22 @@ pub fn prepare(req: &Request) -> Result<Out> {
         return Err(Error::Conflict(format!("task {task_id} already exists in {home}; use resume to continue it")));
     }
     // engineering assets (D5) and SDD
-    let assets = assets::for_new_task(&home)?;
+    let assets = match engineering_override {
+        Some(eng) if eng.get("source").is_str("config") => {
+            if let Ok(Some(tree)) = assets::tree_for_record(eng, &home) {
+                Assets { engineering: eng.clone(), tree: Some(tree), offline: false }
+            } else {
+                assets::for_new_task(&home)?
+            }
+        }
+        _ => assets::for_new_task(&home)?,
+    };
     if assets.offline {
         warnings.push("could not reach the engineering source; using the cached copy".into());
     }
     let sdd_req = req.get("sdd");
     if sdd_req.is_nullish() {
-        return usage("sdd is required: {source, name, selected_by[, reason]} (default: Lite from the engineering source or the bundled Starter Pack)");
+        return usage("sdd is required: {source, name, selected_by[, reason]} (default: native host workflow or a team SDD)");
     }
     let sdd = normalize_sdd(sdd_req, &assets, &home, home_state.head.as_deref())?;
     let host = host_value(req)?;
@@ -139,12 +154,20 @@ pub fn prepare(req: &Request) -> Result<Out> {
             } else {
                 Value::from(rel)
             };
+            let recorded_base = if *id == home_id {
+                base_commit_override
+                    .filter(|b| !b.is_empty() && crate::util::git(&home, &["cat-file", "-e", &format!("{b}^{{commit}}")], true).ok().flatten().is_some())
+                    .map(String::from)
+                    .or_else(|| s.head.clone())
+            } else {
+                s.head.clone()
+            };
             Value::Obj(
                 Obj::new()
                     .with("id", id.as_str())
                     .with("remote", Value::from(s.remote.clone()))
                     .with("path", path_val)
-                    .with("base_commit", Value::from(s.head.clone()))
+                    .with("base_commit", Value::from(recorded_base))
                     .with("branch", Value::from(s.branch.clone())),
             )
         })
