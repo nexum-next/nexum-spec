@@ -1,0 +1,5 @@
+3bd491f5d182001a9f2450754abfb82bf7b7e63ae7ccb405e7e162e63bd708cd  nexum-aarch64-apple-darwin
+4919476470456f8d906316353ee615b633b97b1af6af1447bada1c9ce1c25f28  nexum-aarch64-unknown-linux-musl
+7a452d4ff577f1c6cb44c67a877771b3533a6ede9d40d46946b708d938df37ab  nexum-x86_64-apple-darwin
+bad54bf7d885f4298bb6c81069cc2f45a6ae2329880480625c1f2e19fe8c36ae  nexum-x86_64-pc-windows-msvc.exe
+eb04878f291d7acc2bddbb15a64cc41dd6c6f05135f358b7fb8ef165c55ee804  nexum-x86_64-unknown-linux-musl
