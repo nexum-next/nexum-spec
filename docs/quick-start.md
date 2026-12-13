@@ -18,14 +18,14 @@
 **Codex CLI**
 
 ```bash
-codex plugin marketplace add nexum-next/nexum-spec --ref v0.2.0
+codex plugin marketplace add nexum-next/nexum-spec --ref v0.3.3
 codex plugin add nexum-spec@nexum-spec
 ```
 
 **Claude Code**
 
 ```bash
-claude plugin marketplace add https://github.com/nexum-next/nexum-spec.git#v0.2.0
+claude plugin marketplace add https://github.com/nexum-next/nexum-spec.git#v0.3.3
 claude plugin install nexum-spec@nexum-spec
 ```
 
@@ -33,7 +33,7 @@ claude plugin install nexum-spec@nexum-spec
 
 ### 使用本地目录安装（可选）
 
-从 [GitHub Releases](https://github.com/nexum-next/nexum-spec/releases) 下载 `nexum-spec-vX.Y.Z.zip` 和同名的 `.sha256` 校验文件。校验并解压后，将下面的路径替换为包含 `.agents/`、`.claude-plugin/` 和 `bin/` 的插件根目录，例如 `/path/to/nexum-spec-v0.2.0`。请保留该目录供客户端读取。
+从 [GitHub Releases](https://github.com/nexum-next/nexum-spec/releases) 下载 `nexum-spec-vX.Y.Z.zip` 和同名的 `.sha256` 校验文件。校验并解压后，将下面的路径替换为包含 `.agents/`、`.claude-plugin/` 和 `bin/` 的插件根目录，例如 `/path/to/nexum-spec-v0.3.3`。请保留该目录供客户端读取。
 
 使用源码分支时，先在仓库根目录运行 `cargo build --release --manifest-path cli/Cargo.toml`。
 
@@ -76,6 +76,10 @@ Agent 会：
 前后端两个仓库都在当前会话里可见时（Codex：`codex --add-dir ../frontend`；Claude Code：`/add-dir ../frontend`），Agent 会推荐一个主仓并请你确认。任务记录只写在主仓；各仓各自提交、各自开 PR。主仓先合入时，之后对 Agent 说"补录前端 PR 已合入"，它会在主仓开一个只更新任务数据的分支。
 
 ## 6. 接入团队工程资产（可选）
+
+**多个仓库共用规约**。在开发机和 CI 各下发一份[用户级配置](configuration.md)，按 Git 主机和组织匹配。进入一个匹配的仓库，让 Agent 用 `policy explain` 展示当前资产来源和提交号，再到个人仓确认没有加载公司规约。没有项目配置也能继承。
+
+**单个仓库指定版本**。在项目中对 Agent 说
 
 > 用 Nexum Spec 接入团队规约：git@github.com:acme/team-engineering.git，跟随 v1.0.0
 

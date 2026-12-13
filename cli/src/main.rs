@@ -11,6 +11,7 @@ mod hook;
 mod ids;
 mod init;
 mod lint;
+mod profiles;
 mod proto;
 mod repo;
 #[allow(dead_code)]

@@ -46,8 +46,7 @@ pub fn resume(req: &Request) -> Result<Out> {
     let mut engineering = recorded.clone();
     let mut source_event: Option<Value> = None;
     if recorded.get("source").is_str("config") {
-        let cfg = assets::read_config(&home)?;
-        let cfg_eng = cfg.as_ref().map(|c| c.get("engineering").clone()).unwrap_or(Value::Undefined);
+        let cfg_eng = assets::engineering_config(&home)?.unwrap_or(Value::Undefined);
         let rec_repo = recorded.get("repository").js_string();
         let rec_ref = recorded.get("ref").as_str().map(String::from);
         let rec_commit = recorded.get("commit").js_string();

@@ -1,6 +1,6 @@
 {
   "name": "nexum-spec",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "description": "Nexum Spec plugin (skills + internal deterministic tool in cli/). Node.js is used only to run the tests.",
   "type": "module",
