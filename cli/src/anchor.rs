@@ -9,6 +9,7 @@
 
 use crate::assets;
 use crate::repo;
+use crate::store;
 use crate::util::{exists, join, mkdir_p, now_iso, read_text, sha256};
 use crate::value::{parse_json, to_json, Obj, Value};
 
@@ -48,9 +49,16 @@ fn try_write_file(dir: &str, name: &str, body: &str) -> bool {
     std::fs::write(join(&[dir, name]), body).is_ok()
 }
 
-/// Shared hook state directory path for a session (worktree-aware, falls back to cache dir).
+fn state_dir_anchor_base() -> Option<String> {
+    store::state_dir_override().map(|sd| join(&[&sd, "local", "anchors"]))
+}
+
+/// Shared hook state directory path for a session (isolated per `--state-dir`, else worktree-aware, falling back to cache dir).
 pub fn hook_state_paths(home: &str, session: &str) -> Vec<String> {
     let fname = format!("{session}.json");
+    if let Some(sd) = state_dir_anchor_base() {
+        return vec![join(&[&sd, "hook-state", &fname])];
+    }
     let mut out = Vec::new();
     if let Some(cd) = common_dir_base(home) {
         out.push(join(&[&cd, "hook-state", &fname]));
@@ -61,6 +69,10 @@ pub fn hook_state_paths(home: &str, session: &str) -> Vec<String> {
 
 pub fn save_hook_state(home: &str, session: &str, body: &str) {
     let fname = format!("{session}.json");
+    if let Some(sd) = state_dir_anchor_base() {
+        let _ = try_write_file(&join(&[&sd, "hook-state"]), &fname, body);
+        return;
+    }
     if let Some(cd) = common_dir_base(home) {
         if try_write_file(&join(&[&cd, "hook-state"]), &fname, body) {
             return;
@@ -70,6 +82,9 @@ pub fn save_hook_state(home: &str, session: &str, body: &str) {
 }
 
 fn anchor_candidates(home: &str) -> Vec<String> {
+    if let Some(sd) = state_dir_anchor_base() {
+        return vec![join(&[&sd, "active-context.json"])];
+    }
     let mut out = Vec::new();
     if let Some(cd) = common_dir_base(home) {
         out.push(join(&[&cd, "active-context.json"]));
@@ -129,6 +144,10 @@ fn save_anchor(home: &str, a: &Anchor) {
             .with("task_id", Value::from(a.task_id.clone()))
             .with("finalized", a.finalized),
     ));
+    if let Some(sd) = state_dir_anchor_base() {
+        let _ = try_write_file(&sd, "active-context.json", &body);
+        return;
+    }
     if let Some(cd) = common_dir_base(home) {
         if try_write_file(&cd, "active-context.json", &body) {
             return;

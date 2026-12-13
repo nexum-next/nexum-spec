@@ -3,12 +3,36 @@
 //! (rules, skills, SDDs, policy) and Policy hints.
 
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 
 use crate::error::{Error, Result};
 use crate::repo::remote_key;
-use crate::util::{basename, exists, glob_match, io_err, join, js_trim, mkdir_p, plugin_root, read_dir, read_text, resolve, rm_rf, sha256, tool_id};
+use crate::util::{basename, cwd, exists, glob_match, io_err, join, js_trim, mkdir_p, plugin_root, read_dir, read_text, resolve, rm_rf, sha256, tool_id};
 use crate::value::{Obj, Value};
 use crate::yaml::parse_yaml;
+
+static CONFIG_OVERRIDE: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn set_config_override(path: Option<String>) {
+    if let Ok(mut guard) = CONFIG_OVERRIDE.lock() {
+        *guard = path;
+    }
+}
+
+pub fn config_override() -> Option<String> {
+    if let Ok(guard) = CONFIG_OVERRIDE.lock() {
+        if let Some(ref p) = *guard {
+            if !p.trim().is_empty() {
+                return Some(p.clone());
+            }
+        }
+    }
+    std::env::var("NEXUM_SPEC_CONFIG")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(|s| resolve(&[&cwd(), &s]))
+}
 
 fn preferred_cache_dir() -> String {
     if let Ok(d) = std::env::var("XDG_CACHE_HOME") {
@@ -290,12 +314,8 @@ pub fn none() -> Assets {
     Assets { engineering: Value::Obj(eng), tree: None, offline: false }
 }
 
-pub fn read_config(home: &str) -> Result<Option<Value>> {
-    let p = join(&[home, ".harness", "config.yaml"]);
-    if !exists(&p) {
-        return Ok(None);
-    }
-    let v = parse_yaml(&read_text(&p)?).map_err(|e| Error::Usage(format!("{p}: {}", e.0)))?;
+fn parse_config_file(p: &str) -> Result<Value> {
+    let v = parse_yaml(&read_text(p)?).map_err(|e| Error::Usage(format!("{p}: {}", e.0)))?;
     if !matches!(v.get("version"), Value::Num(n) if *n == 1.0) {
         return Err(Error::Usage(format!("{p}: version must be 1")));
     }
@@ -339,7 +359,62 @@ pub fn read_config(home: &str) -> Result<Option<Value>> {
             }
         }
     }
-    Ok(Some(v))
+    Ok(v)
+}
+
+/// Merge a local gitignored managed projection (`.harness/local/managed-config.yaml`) over the
+/// repository `.harness/config.yaml`. Checks are unioned (overlay fills/overrides matching ids),
+/// engineering source follows the overlay when declared, and waivers follow the overlay when
+/// explicitly specified (allowing empty `waivers: []` to suppress unmanaged local waivers).
+fn merge_managed_overlay(repo_cfg: Value, overlay_cfg: Value) -> Value {
+    let mut out = Obj::new().with("version", 1i64);
+    let eng = if !overlay_cfg.get("engineering").is_nullish() {
+        overlay_cfg.get("engineering").clone()
+    } else {
+        repo_cfg.get("engineering").clone()
+    };
+    if !eng.is_nullish() {
+        out.set("engineering", eng);
+    }
+    let mut merged_checks = Obj::new();
+    if let Some(rc) = repo_cfg.get("checks").as_obj() {
+        for (k, v) in rc.iter() {
+            merged_checks.set(k, v.clone());
+        }
+    }
+    if let Some(oc) = overlay_cfg.get("checks").as_obj() {
+        for (k, v) in oc.iter() {
+            merged_checks.set(k, v.clone());
+        }
+    }
+    if !merged_checks.is_empty() {
+        out.set("checks", Value::Obj(merged_checks));
+    }
+    if overlay_cfg.as_obj().is_some_and(|o| o.contains("waivers")) {
+        out.set("waivers", overlay_cfg.get("waivers").clone());
+    } else if !repo_cfg.get("waivers").is_nullish() {
+        out.set("waivers", repo_cfg.get("waivers").clone());
+    }
+    Value::Obj(out)
+}
+
+pub fn read_config(home: &str) -> Result<Option<Value>> {
+    if let Some(override_path) = config_override() {
+        if !exists(&override_path) {
+            return Err(Error::NotFound(format!("config file {override_path} does not exist")));
+        }
+        return Ok(Some(parse_config_file(&override_path)?));
+    }
+    let repo_path = join(&[home, ".harness", "config.yaml"]);
+    let managed_path = join(&[home, ".harness", "local", "managed-config.yaml"]);
+    let repo_cfg = if exists(&repo_path) { Some(parse_config_file(&repo_path)?) } else { None };
+    let managed_cfg = if exists(&managed_path) { Some(parse_config_file(&managed_path)?) } else { None };
+    match (repo_cfg, managed_cfg) {
+        (Some(r), Some(m)) => Ok(Some(merge_managed_overlay(r, m))),
+        (None, Some(m)) => Ok(Some(m)),
+        (Some(r), None) => Ok(Some(r)),
+        (None, None) => Ok(None),
+    }
 }
 
 /// Repository-local command mapping for an abstract check id (from `.harness/config.yaml`).

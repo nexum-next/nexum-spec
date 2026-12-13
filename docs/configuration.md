@@ -28,6 +28,8 @@ Core 会确保其中有 `/local/`。`.harness/local/` 只存放本机状态：�
 | 变量 | 作用 |
 |---|---|
 | `NEXUM_SPEC_CACHE` | 工程资产缓存目录（默认 `$XDG_CACHE_HOME/nexum-spec`，否则 `~/.cache/nexum-spec`；Windows 为 `%LOCALAPPDATA%\nexum-spec`） |
+| `NEXUM_SPEC_CONFIG` | 外部配置文件路径（等价于 `--config <file>`），只读覆盖仓库 `.harness/config.yaml` |
+| `NEXUM_SPEC_STATE_DIR` | 外部任务状态目录（等价于 `--state-dir <dir>`），将 `tasks/`、`local/` 与会话锚点重定向到业务仓外部，不触碰业务仓 `.harness/` |
 | `SHELL` | 验证命令用它执行（`$SHELL -c`）；未设置或为 fish 时 Unix 用 `sh -c`，Windows 原生环境回退到 `cmd /C` |
 | `CI` | 验证命令运行时若未设置则为 `1`；`FORCE_COLOR=0` |
 | `NEXUM_NOW` | 测试用：固定时间戳 |

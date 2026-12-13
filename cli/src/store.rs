@@ -3,27 +3,54 @@
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
+use std::sync::Mutex;
 
 use crate::error::{Error, Result};
 use crate::repo::HARNESS_DIR;
-use crate::util::{exists, io_err, join, mkdir_p, now_iso, read_dir, read_text, write_text};
+use crate::util::{cwd, exists, io_err, join, mkdir_p, now_iso, read_dir, read_text, resolve, write_text};
 use crate::value::{parse_json, to_json, Obj, Value};
 use crate::yaml::{parse_yaml, to_yaml};
 
 pub const TASK_KIND: &str = "nexum.task";
 pub const OUTPUT_KIND: &str = "nexum.task-output";
 
+static STATE_DIR_OVERRIDE: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn set_state_dir_override(dir: Option<String>) {
+    if let Ok(mut guard) = STATE_DIR_OVERRIDE.lock() {
+        *guard = dir;
+    }
+}
+
+pub fn state_dir_override() -> Option<String> {
+    if let Ok(guard) = STATE_DIR_OVERRIDE.lock() {
+        if let Some(ref d) = *guard {
+            if !d.trim().is_empty() {
+                return Some(d.clone());
+            }
+        }
+    }
+    std::env::var("NEXUM_SPEC_STATE_DIR")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(|s| resolve(&[&cwd(), &s]))
+}
+
 pub fn harness_dir(home: &str) -> String {
+    if let Some(dir) = state_dir_override() {
+        return dir;
+    }
     join(&[home, HARNESS_DIR])
 }
 pub fn tasks_dir(home: &str) -> String {
-    join(&[home, HARNESS_DIR, "tasks"])
+    join(&[&harness_dir(home), "tasks"])
 }
 pub fn task_dir(home: &str, id: &str) -> String {
     join(&[&tasks_dir(home), id])
 }
 pub fn local_dir(home: &str) -> String {
-    join(&[home, HARNESS_DIR, "local"])
+    join(&[&harness_dir(home), "local"])
 }
 
 pub fn valid_task_id(id: &str) -> bool {
@@ -239,7 +266,12 @@ pub fn write_yaml(path: &str, v: &Value) -> Result<()> {
 }
 
 /// Make sure `.harness/.gitignore` ignores the machine-local state.
+/// When `--state-dir` / `NEXUM_SPEC_STATE_DIR` redirects state outside the repository,
+/// never write a `.gitignore` into the business repository.
 pub fn ensure_gitignore(home: &str) -> Result<bool> {
+    if state_dir_override().is_some() {
+        return Ok(false);
+    }
     let p = join(&[&harness_dir(home), ".gitignore"]);
     let cur = if exists(&p) { read_text(&p)? } else { String::new() };
     if cur.lines().any(|l| l.trim() == "/local/") {
