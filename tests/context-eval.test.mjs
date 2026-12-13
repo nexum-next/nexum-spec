@@ -415,15 +415,29 @@ test('objective SDD detection (native vs superpowers) and pre-code --checkpoint 
   gitq(backend, 'add', '-A');
   gitq(backend, 'commit', '-qm', 'use v4');
 
-  // 1. Pre-code Superpowers design doc + checkpoint approval BEFORE code changes
+  // 0. Without Superpowers installed in host cache, merely writing docs/superpowers/ does NOT fake `superpowers`
+  const emptyCodexHome = tmpdir('nexum-no-sp-');
+  const noSpEnv = { CODEX_HOME: emptyCodexHome, CLAUDECODE: null };
+  const fakeSpRoot = tmpdir('nexum-sp-imitate-');
+  const fakeSpRepo = makeRepo(path.join(fakeSpRoot, 'app'), { files: { 'src/app.js': 'export const x = 1;\n' } });
+  write(fakeSpRepo, 'docs/superpowers/specs/2026-12-13-fake.md', '# Imitated doc\n');
+  let rFake = runCli(fakeSpRepo, ['eval', '--markdown'], noSpEnv);
+  assert.equal(rFake.code, 0, rFake.out);
+  assert.match(rFake.out, /\*\*SDD\*\*: `native`/, 'absent host superpowers plugin must not auto-claim superpowers');
+
+  // 1. With Superpowers installed in host cache: pre-code design doc + checkpoint approval BEFORE code changes
+  const spCodexHome = tmpdir('nexum-has-sp-');
+  fs.mkdirSync(path.join(spCodexHome, 'plugins/cache/market/superpowers/7.0.2/.codex-plugin'), { recursive: true });
+  fs.writeFileSync(path.join(spCodexHome, 'plugins/cache/market/superpowers/7.0.2/.codex-plugin/plugin.json'), '{"name":"superpowers","version":"7.0.2"}');
+  const spEnv = { CODEX_HOME: spCodexHome, CLAUDECODE: null };
   write(backend, 'docs/superpowers/specs/2026-12-13-callback-design.md', '# Callback Design\n');
-  let r = runCli(backend, ['eval', '--checkpoint', '--approved-by', 'alice']);
+  let r = runCli(backend, ['eval', '--checkpoint', '--approved-by', 'alice'], spEnv);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /Nexum Checkpoint recorded/);
 
   // 2. Now implement code and run final eval -> auto-detected superpowers, zero approval_late, zero sdd_mismatch!
   write(backend, 'src/payments/callback.js', FIXED_CALLBACK);
-  r = runCli(backend, ['eval', '--review', 'passed', '--note', 'verified', '--strict', '--markdown']);
+  r = runCli(backend, ['eval', '--review', 'passed', '--note', 'verified', '--strict', '--markdown'], spEnv);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /\*\*SDD\*\*: `superpowers`/);
   assert.match(r.out, /`policy: payments` ✅ MET/);

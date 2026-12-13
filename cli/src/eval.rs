@@ -454,19 +454,22 @@ fn build_sdd_value(requested: Option<&str>, has_superpowers_artifacts: bool, can
         return Err(Error::Usage(format!("unknown SDD {name:?}: expected native, superpowers, or a team SDD")));
     }
 
-    // Objective detection: only record `superpowers` when Superpowers artifacts actually changed
-    // in this task's diff. Never guess from Policy hints or plugin installation alone.
+    // Objective detection: only auto-detect `superpowers` when Superpowers artifacts actually
+    // changed in this task's diff AND the host has Superpowers installed (prevents false
+    // `superpowers` records when an agent without the plugin manually writes docs/superpowers/).
+    // Callers can always override explicitly with `--sdd superpowers`.
     if has_superpowers_artifacts {
-        let mut o = Obj::new()
-            .with("source", "third_party")
-            .with("name", "superpowers")
-            .with("entry", "superpowers:brainstorming")
-            .with("selected_by", "agent")
-            .with("reason", "detected Superpowers artifacts in task diff");
         if let Some(v) = detect_superpowers_version() {
-            o.set("version", Value::from(v));
+            return Ok(Value::Obj(
+                Obj::new()
+                    .with("source", "third_party")
+                    .with("name", "superpowers")
+                    .with("entry", "superpowers:brainstorming")
+                    .with("version", v)
+                    .with("selected_by", "agent")
+                    .with("reason", "detected Superpowers artifacts and host plugin"),
+            ));
         }
-        return Ok(Value::Obj(o));
     }
 
     Ok(Value::Obj(

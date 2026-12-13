@@ -32,7 +32,7 @@ esac
 target="$arch-$os"
 asset="nexum-$target$ext"
 
-ver="0.2.0"
+ver="0.3.0"
 if [ -f "$pkg_root/package.json" ]; then
   parsed=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$pkg_root/package.json" | head -n 1 || true)
   [ -n "$parsed" ] && ver="$parsed"
@@ -42,7 +42,7 @@ cache_ver="$cache_root/v$ver"
 cached="$cache_ver/bin/$asset"
 
 sync_cache_links() {
-  if [ -d "$pkg_root/starter-pack/sdd" ] && [ -f "$pkg_root/package.json" ]; then
+  if [ -d "$pkg_root/starter-pack/rules" ] && [ -f "$pkg_root/package.json" ]; then
     ln -sfn "$pkg_root/starter-pack" "$cache_ver/starter-pack" 2>/dev/null || true
     ln -sfn "$pkg_root/package.json" "$cache_ver/package.json" 2>/dev/null || true
   fi

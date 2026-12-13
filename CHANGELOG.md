@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0 — 2026-12-13
+
+Pure **Context + Eval** architecture for both **Lite SDD** (`Nexum Context + Native Agent + Nexum Eval & Artifacts`) and **Full SDD** (`Nexum Context + Superpowers + Nexum Eval & Artifacts`), while keeping 100% compatibility with Task Protocol v1 (`.harness/tasks/<id>/`).
+
+- **Native Passthrough Lite SDD (`sdd: native`)**: Removed the bundled `starter-pack/sdd/lite/` workflow and workflow-coupled `AC-01` baseline requirement so Lite SDD never forces half-page specs, TDD, single-turn limits, or plan/subagent restrictions. Standard tasks record `sdd: { source: third_party, name: native, entry: host:native }`. Team-defined custom SDDs under `sdd/<name>/SKILL.md` remain fully supported.
+- **Zero-Noise Context Routing (`nexum context`)**: Fixed domain rule and skill leakage when no `policy.yaml` rule matches — standard tasks now receive only `baseline` (plus any frontmatter `always: true` rules/skills), never unrelated domain rules or skills.
+- **Worktree-Aware Local Session Anchor (`cli/src/anchor.rs`)**: `nexum context` records a lightweight local anchor outside Git (`<git-common-dir>/nexum-spec/active-context.json`, falling back to cache dir in read-only `.git` sandboxes) so `nexum eval` preserves the true pre-work `base_commit`, requirement `--query` title, pinned engineering asset commit (D5), and keyword-matched policies — even across mid-task `git commit`s and Superpowers git worktrees.
+- **Truthful Eval & Coverage Reporting (`nexum eval`)**:
+  - Objective SDD recording (`--sdd <native|superpowers|<custom>>`, auto-detecting `superpowers` only when both `docs/superpowers/` artifacts changed and the host plugin is installed).
+  - Incremental `.harness/specs/*.md` capture via `git diff` relative to the task's `base_commit` (historical specs from earlier tasks never leak), plus `--artifact <path>...` for arbitrary native docs.
+  - Built-in default `tree_ignore` (`.harness/specs/**`, `docs/superpowers/**`) merged with policy `require.tree_ignore`.
+  - Honest coverage reporting: distinguishes `✅ PROBES ONLY (no repo tests recorded)` from `✅ VERIFIED`, and adds `--check <id>=<cmd>` so native agents can pass ad-hoc project test/lint commands to Core for tamper-evident code-tree binding without requiring `.harness/config.yaml` setup.
+  - Pre-code `--checkpoint` mode (`nexum eval --checkpoint --approved-by <name>`) records design approvals strictly before business code edits, eliminating `policy.approval_late` in Superpowers workflows.
+- **4-Mode Benchmark (`examples/cases/four-mode-native-vs-superpowers/`)**: Verified across 16 real Codex CLI runs (2 scenarios × 4 modes × 2 reps) — Lite SDD adds only +1.9% tokens over native Codex with 100% tamper detection; Full SDD achieves 100% `policy: met` with -19.9% latency vs native Superpowers.
+
 ## 0.2.0 — 2026-12-12
 
 The Starter Kit: a new task model built on decisions D1–D8 of the technical design

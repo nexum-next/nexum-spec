@@ -1,8 +1,9 @@
 # Contributing to Nexum Spec (agent guide)
 
 - Product surface: `skills/` (entry skills, host-neutral for Codex and Claude Code),
-  `starter-pack/` (the Engineering Starter Pack with the Lite SDD), and Core (`cli/`, Rust,
-  called through `bin/nexum`). Frontmatter `name` must equal the skill's directory name.
+  `starter-pack/` (the Engineering Starter Pack with rules, skills, policy, and optional custom
+  SDDs), and Core (`cli/`, Rust, called through `bin/nexum`). Frontmatter `name` must equal the
+  skill's directory name.
 - Core is the only writer of task data. Every call is a subcommand with a versioned JSON
   request/response; the JSON Schemas in `contracts/` are the compatibility contract with Nexum
   Coding Harness. Changing a field's meaning needs a protocol version bump
