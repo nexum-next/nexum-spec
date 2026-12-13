@@ -1,4 +1,4 @@
-//! Engineering assets: trusted sources from `.harness/config.yaml` resolved to a full commit and
+//! Engineering assets: trusted project or user sources resolved to a full commit and
 //! cached per commit (D5, D8), or the Starter Pack bundled with the plugin. Builds the asset index
 //! (rules, skills, SDDs, policy) and Policy hints.
 
@@ -398,6 +398,11 @@ fn merge_managed_overlay(repo_cfg: Value, overlay_cfg: Value) -> Value {
     Value::Obj(out)
 }
 
+pub fn project_config(home: &str) -> Result<Option<Value>> {
+    let path = join(&[home, ".harness", "config.yaml"]);
+    exists(&path).then(|| parse_config_file(&path)).transpose()
+}
+
 pub fn read_config(home: &str) -> Result<Option<Value>> {
     if let Some(override_path) = config_override() {
         if !exists(&override_path) {
@@ -405,9 +410,8 @@ pub fn read_config(home: &str) -> Result<Option<Value>> {
         }
         return Ok(Some(parse_config_file(&override_path)?));
     }
-    let repo_path = join(&[home, ".harness", "config.yaml"]);
     let managed_path = join(&[home, ".harness", "local", "managed-config.yaml"]);
-    let repo_cfg = if exists(&repo_path) { Some(parse_config_file(&repo_path)?) } else { None };
+    let repo_cfg = project_config(home)?;
     let managed_cfg = if exists(&managed_path) { Some(parse_config_file(&managed_path)?) } else { None };
     match (repo_cfg, managed_cfg) {
         (Some(r), Some(m)) => Ok(Some(merge_managed_overlay(r, m))),
@@ -415,6 +419,19 @@ pub fn read_config(home: &str) -> Result<Option<Value>> {
         (Some(r), None) => Ok(Some(r)),
         (None, None) => Ok(None),
     }
+}
+
+/// The explicit external config remains isolated. Otherwise only fill a missing
+/// source; checks and waivers are always read from the existing config layers.
+pub fn engineering_config(home: &str) -> Result<Option<Value>> {
+    let cfg = read_config(home)?;
+    if let Some(eng) = cfg.as_ref().map(|c| c.get("engineering")).filter(|e| !e.is_nullish()) {
+        return Ok(Some(eng.clone()));
+    }
+    if config_override().is_some() {
+        return Ok(None);
+    }
+    crate::profiles::for_repo(home)
 }
 
 /// Repository-local command mapping for an abstract check id (from `.harness/config.yaml`).
@@ -482,11 +499,7 @@ pub fn partition_waivers(home: &str) -> (Vec<Value>, Vec<Value>) {
 
 /// Resolve the configured source for a new task (prepare), or the builtin pack without config.
 pub fn for_new_task(home: &str) -> Result<Assets> {
-    let cfg = read_config(home)?;
-    let eng = cfg.as_ref().map(|c| c.get("engineering").clone()).unwrap_or(Value::Undefined);
-    if eng.is_nullish() {
-        return builtin();
-    }
+    let Some(eng) = engineering_config(home)? else { return builtin() };
     let repository = eng.get("repository").js_string();
     let rf = eng.get("ref").as_str().map(String::from);
     let r = resolve_source(&repository, rf.as_deref(), home)?;

@@ -40,14 +40,14 @@ Nexum Spec 是 Codex 与 Claude Code 的插件，把研发流程控制权 100% �
 **Codex CLI**
 
 ```bash
-codex plugin marketplace add nexum-next/nexum-spec --ref v0.3.1
+codex plugin marketplace add nexum-next/nexum-spec --ref v0.3.3
 codex plugin add nexum-spec@nexum-spec
 ```
 
 **Claude Code**
 
 ```bash
-claude plugin marketplace add https://github.com/nexum-next/nexum-spec.git#v0.3.1
+claude plugin marketplace add https://github.com/nexum-next/nexum-spec.git#v0.3.3
 claude plugin install nexum-spec@nexum-spec
 ```
 
@@ -61,9 +61,20 @@ Agent 会在研发前通过 `nexum context` 注入命中的团队不变量与领
 
 **3.（可选）接入团队工程资产**
 
-> 用 Nexum Spec 接入我们的团队规约：git@github.com:acme/team-engineering.git，跟随 v1.0.0
+多仓团队可以在开发机和 CI 上统一下发一份[用户级配置](docs/configuration.md)。例如，在 `~/.config/nexum-spec/config.yaml` 中按 Git 组织指定规约仓。
 
-确认后，`spec` 会写入 `.harness/config.yaml`。团队还没有资产仓库时，可以从 [Engineering Starter Pack](starter-pack/) 派生一个，然后用 `grill-with-rule` 补入自己的规约。
+```yaml
+version: 1
+profiles:
+  - name: acme
+    match:
+      repositories: ["github.com/acme/**"]
+    engineering:
+      repository: git@github.com:acme/team-engineering.git
+      ref: stable
+```
+
+替换为自己的组织、规约仓和已存在的分支或标签。匹配的业务仓会自动拉取规约，无需逐仓配置。项目可以在 `.harness/config.yaml` 单独指定来源。没有匹配或显式来源时使用内置 [Starter Pack](starter-pack/)。
 
 ## 写进 Git 的内容
 

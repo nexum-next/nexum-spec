@@ -10,7 +10,8 @@ pub fn setup(req: &Request) -> Result<Out> {
     req.allow(&["engineering", "write"])?;
     let home = home_of(req)?;
     let cfg_path = join(&[&home, HARNESS_DIR, "config.yaml"]);
-    let current = assets::read_config(&home)?;
+    // Setup edits only persisted project settings, never a user default or managed overlay.
+    let current = assets::project_config(&home)?;
     let mut changes = Vec::new();
     let mut warnings = Vec::new();
     let mut config = current.clone();
@@ -18,8 +19,8 @@ pub fn setup(req: &Request) -> Result<Out> {
     let eng = req.get("engineering");
     if !eng.is_undefined() {
         if matches!(eng, Value::Null) {
-            if current.is_some() {
-                config = Some(Value::Obj(Obj::new().with("version", 1i64)));
+            if let Some(obj) = config.as_mut().and_then(Value::as_obj_mut).filter(|o| o.contains("engineering")) {
+                obj.remove("engineering");
                 changes.push(Value::Obj(Obj::new().with("file", ".harness/config.yaml").with("action", "remove-engineering")));
             }
         } else {
@@ -36,7 +37,8 @@ pub fn setup(req: &Request) -> Result<Out> {
             if let Some(x) = &rf {
                 e.set("ref", Value::from(x.as_str()));
             }
-            let new_cfg = Value::Obj(Obj::new().with("version", 1i64).with("engineering", Value::Obj(e)));
+            let mut new_cfg = current.clone().unwrap_or_else(|| Value::Obj(Obj::new().with("version", 1i64)));
+            new_cfg.set("engineering", e)?;
             let action = match &current {
                 None => "create",
                 Some(c) if crate::yaml::to_yaml(c) == crate::yaml::to_yaml(&new_cfg) => "keep",
@@ -46,7 +48,7 @@ pub fn setup(req: &Request) -> Result<Out> {
             config = Some(new_cfg);
         }
     } else if current.is_none() {
-        changes.push(Value::Obj(Obj::new().with("file", ".harness/config.yaml").with("action", "none (no shared engineering source; tasks use the bundled Starter Pack)")));
+        changes.push(Value::Obj(Obj::new().with("file", ".harness/config.yaml").with("action", "none (no project source; use applicable defaults)")));
     } else {
         changes.push(Value::Obj(Obj::new().with("file", ".harness/config.yaml").with("action", "keep")));
     }
@@ -165,14 +167,13 @@ pub fn discover(req: &Request) -> Result<Out> {
         tasks.extend(t);
         invalid.extend(i);
     }
-    // SDD candidates from the first repository with .harness/config.yaml (preferring cwd's repo).
+    // Prefer the current repository's effective source, then the other requested paths in order.
     let mut engineering = Value::Obj(Obj::new().with("configured", false));
     let mut sdd = Vec::new();
     let mut policy_tree: Option<String> = None;
-    if let Some(cfg_repo) = repos.iter().find(|r| exists(&join(&[&r.root, HARNESS_DIR, "config.yaml"]))).or_else(|| repos.first()) {
-        match assets::read_config(&cfg_repo.root) {
-            Ok(Some(cfg)) if !cfg.get("engineering").is_nullish() => {
-                let e = cfg.get("engineering");
+    for cfg_repo in &repos {
+        match assets::engineering_config(&cfg_repo.root) {
+            Ok(Some(e)) => {
                 let repository = e.get("repository").js_string();
                 let rf = e.get("ref").as_str().map(String::from);
                 match assets::resolve_source(&repository, rf.as_deref(), &cfg_repo.root) {
@@ -193,9 +194,10 @@ pub fn discover(req: &Request) -> Result<Out> {
                     }
                 }
             }
-            Ok(_) => {}
+            Ok(None) => continue,
             Err(e) => warnings.push(e.message().to_string()),
         }
+        break;
     }
     if !engineering.get("configured").truthy() {
         let b = assets::builtin()?;
@@ -312,7 +314,7 @@ pub(super) fn normalize_sdd(v: &Value, assets: &Assets, home: &str, home_head: O
             let want = if source == "engineering" { "config" } else { "builtin" };
             if !assets.engineering.get("source").is_str(want) {
                 return usage(if source == "engineering" {
-                    "sdd.source engineering needs a shared engineering source in .harness/config.yaml (or use builtin)".to_string()
+                    "sdd.source engineering needs a configured engineering source (or use builtin)".to_string()
                 } else {
                     "sdd.source builtin is the bundled Starter Pack; this project has a shared engineering source, use source engineering".to_string()
                 });

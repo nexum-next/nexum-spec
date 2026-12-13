@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.3 — 2026-12-13
+
+- Define scoped engineering defaults once in `~/.config/nexum-spec/config.yaml` or under `$XDG_CONFIG_HOME`. Matching Git origins inherit the source without a project configuration file. Each task still records the resolved commit.
+- Keep project checks and waivers when inheriting a source or changing it through `setup`. Managed and project sources take precedence over user defaults. Explicit external configurations remain isolated.
+- Reject ambiguous profile matches and require a literal Git host and organization. See [configuration](docs/configuration.md) for rollout and verification.
+
 ## 0.3.2 — 2026-12-13
 
 Hub-agnostic external configuration and isolated state directory support for CI, worktree runners, and external orchestrators:

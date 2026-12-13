@@ -21,7 +21,7 @@
 
 ## 版本
 
-项目的 `.harness/config.yaml` 写资产来源和 `ref`（分支、标签或 commit）。每个任务在开始时解析一次 `ref`，把得到的 commit 写进 `input.yaml`，之后一直沿用（D5）。不设项目级锁定：需要所有任务用同一版本时，把 `ref` 写成标签。
+多个业务仓可按 Git 组织继承[用户级配置](configuration.md)的资产来源和 `ref`（分支、标签或 commit）。项目也可通过 `.harness/config.yaml` 单独指定来源。每个任务在开始时解析一次 `ref`，把得到的 commit 写进 `input.yaml`，之后一直沿用（D5）。不设项目级锁定：需要所有任务用同一版本时，把 `ref` 写成标签。
 
 任务继续时，若来源地址变了，或 `ref` 现在指向另一个 commit，Core 会停下来，由用户选择沿用还是更新（D8）。资产按 commit 缓存在用户目录（`$NEXUM_SPEC_CACHE`，默认 `~/.cache/nexum-spec`），只读使用。
 
