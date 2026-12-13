@@ -35,7 +35,7 @@ jobs:
           set "R=%RUNNER_TEMP%\app-cmd"
           mkdir "%R%"
           git -C "%R%" init -q -b main && echo x > "%R%\a.txt" && git -C "%R%" add -A && git -C "%R%" -c user.name=t -c user.email=t@t commit -qm init || exit /b 1
-          call bin\nexum.cmd prepare --json "{\"version\":1,\"cwd\":\"%R:\=/%\",\"task_id\":\"win-cmd-1\",\"requirement\":{\"title\":\"win cmd\"},\"sdd\":{\"source\":\"builtin\",\"name\":\"lite\",\"selected_by\":\"agent\"}}" > "%RUNNER_TEMP%\prep.json" || exit /b 1
+          call bin\nexum.cmd prepare --json "{\"version\":1,\"cwd\":\"%R:\=/%\",\"task_id\":\"win-cmd-1\",\"requirement\":{\"title\":\"win cmd\"},\"sdd\":{\"source\":\"third_party\",\"name\":\"native\",\"entry\":\"host:native\",\"selected_by\":\"agent\"}}" > "%RUNNER_TEMP%\prep.json" || exit /b 1
           findstr /c:"\"ok\": true" "%RUNNER_TEMP%\prep.json" >nul || exit /b 1
           call bin\nexum.cmd verify --json "{\"version\":1,\"cwd\":\"%R:\=/%\",\"task_id\":\"win-cmd-1\",\"checks\":[{\"id\":\"unit\",\"command\":\"exit 0\"}]}" > "%RUNNER_TEMP%\ver.json" || exit /b 1
           findstr /c:"\"status\": \"passed\"" "%RUNNER_TEMP%\ver.json" >nul || exit /b 1
@@ -51,7 +51,7 @@ jobs:
           export NEXUM_SPEC_CACHE="$RUNNER_TEMP/nexum-cache"
           R="$RUNNER_TEMP/app"; mkdir -p "$R"; cd "$R"
           git init -q -b main && echo x > a.txt && git add -A && git -c user.name=t -c user.email=t@t commit -qm init
-          out="$("$N" prepare --json '{"version":1,"requirement":{"title":"win"},"sdd":{"source":"builtin","name":"lite","selected_by":"agent"}}')"
+          out="$("$N" prepare --json '{"version":1,"requirement":{"title":"win"},"sdd":{"source":"third_party","name":"native","entry":"host:native","selected_by":"agent"}}')"
           echo "$out" | head -20
           task="$(echo "$out" | sed -n 's/.*"task_id": "\([^"]*\)".*/\1/p' | head -1)"
           "$N" verify --json "{\"version\":1,\"task_id\":\"$task\",\"checks\":[{\"id\":\"unit\",\"command\":\"exit 0\"}]}" | grep -q '"status": "passed"'
