@@ -25,7 +25,7 @@ mod verbs;
 #[allow(dead_code)]
 mod yaml;
 
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 
 use error::Error;
 
@@ -113,8 +113,45 @@ fn main() {
     std::process::exit(code);
 }
 
+fn human_help_text() -> String {
+    format!(
+        "\
+Nexum Spec Core (protocol v1)
+
+USAGE:
+  nexum <command> [options]
+
+QUICKSTART (HUMAN / DEVELOPER):
+  nexum init                          Initialize .nexum/ starter rules & policy in this repo
+  nexum context --mode preflight      Inspect matched rules, skills, and policy checks
+  nexum task start --title \"...\"      Start a tracked SDD task in .harness/tasks/
+  nexum eval                          Run local rule & check evaluation on changed files
+  nexum summary                       Print concise delivery & verification summary
+
+ADVANCED / AGENT COMMANDS:
+  assets lint                         Validate engineering rules, skills, and policy YAML
+  policy explain                      Explain which policy rules match a file set
+  hook session-start|pre-tool-use|stop  IDE/Agent hook entrypoints
+  <json-command> [--json TEXT]        Protocol v1 JSON verbs:
+                                      {}
+
+GLOBAL FLAGS:
+  --config <path>                     Override config file path
+  --state-dir <dir>                   Override local state directory
+  --json                              Force protocol v1 JSON output (default when piped)
+
+Docs: docs/protocol.md · contracts/
+",
+        COMMANDS.join(", ")
+    )
+}
+
 fn run(command: &str, args: &[String]) -> (String, i32) {
     if command.is_empty() || command == "help" || command == "--help" || command == "-h" {
+        let want_json = args.iter().any(|a| a == "--json");
+        if !want_json && std::io::stdout().is_terminal() {
+            return (human_help_text(), 0);
+        }
         let r = value::Value::Obj(
             value::Obj::new()
                 .with("usage", "nexum init | context|eval|summary | hook session-start|pre-tool-use|stop | assets lint | policy explain | task start|decide|verify|done|resume | <json-command> [--json TEXT]")
