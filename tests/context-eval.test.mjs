@@ -533,3 +533,32 @@ test('nexum init configures Claude Code hooks and AGENTS.md idempotently without
   const settings2 = JSON.parse(fs.readFileSync(path.join(app, '.claude/settings.json'), 'utf8'));
   assert.equal(settings2.hooks.SessionStart.length, 2, 'must not duplicate hooks');
 });
+
+test('nexum eval switches SDD cleanly via resume on task reuse and evaluates require.review in policy status', () => {
+  const { backend } = setupProject();
+
+  // 1. Pre-code checkpoint in native mode
+  write(backend, '.harness/specs/checkout.md', '# Checkout Design\n\nIdempotent payment.\n');
+  let r = runCli(backend, ['eval', '--checkpoint', '--approved-by', 'alice', '--sdd', 'native', '--by', 'user', '--json']);
+  assert.equal(r.code, 0, r.out);
+  const cp = JSON.parse(r.stdout);
+  assert.ok(cp.result.task_id);
+
+  // 2. Fix payment callback & re-run eval switching explicitly to --sdd superpowers (must succeed via resume!)
+  write(backend, 'src/payments/callback.js', FIXED_CALLBACK);
+  r = runCli(backend, ['eval', '--sdd', 'superpowers', '--by', 'user', '--json']);
+  assert.equal(r.code, 0, r.out);
+  const afterSwitch = JSON.parse(r.stdout);
+  assert.equal(afterSwitch.result.output.sdd.name, 'superpowers');
+  const payPolicyBefore = afterSwitch.result.output.policy.find((p) => p.rule === 'payments');
+  assert.ok(payPolicyBefore, 'expected payments policy match');
+  assert.equal(payPolicyBefore.review, 'independent');
+  assert.equal(payPolicyBefore.status, 'open', 'policy.status must remain open until independent review is recorded');
+
+  // 3. Record independent review -> policy.status transitions to met
+  r = runCli(backend, ['eval', '--review', 'passed', '--note', 'verified idempotency', '--json']);
+  assert.equal(r.code, 0, r.out);
+  const afterReview = JSON.parse(r.stdout);
+  const payPolicyAfter = afterReview.result.output.policy.find((p) => p.rule === 'payments');
+  assert.equal(payPolicyAfter.status, 'met', 'policy.status must become met once independent review passes');
+});

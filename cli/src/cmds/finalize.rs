@@ -192,7 +192,19 @@ fn policy_obligations(task: &Task, checks: &[Value], approvals: &[Value]) -> Vec
             Some(a) if !a.is_empty() => Value::from(a.iter().any(|x| x.is_str(&sdd_name))),
             _ => Value::Null,
         };
-        let met = check_items.iter().all(|c| c.get("passed").truthy()) && !matches!(approval, Value::Bool(false)) && !matches!(sdd, Value::Bool(false));
+        let review_required = req.get("review").is_str("independent");
+        let review_met = !review_required
+            || checks.iter().any(|c| {
+                let cid = c.get("id").js_string();
+                (cid == "independent-review" || cid.ends_with("-review"))
+                    && c.get("repo_id").is_str(&key.1)
+                    && c.get("result").is_str("passed")
+                    && !matches!(c.get("current"), Value::Bool(false))
+            });
+        let met = check_items.iter().all(|c| c.get("passed").truthy())
+            && !matches!(approval, Value::Bool(false))
+            && !matches!(sdd, Value::Bool(false))
+            && review_met;
         out.push(Value::Obj(
             Obj::new()
                 .with("rule", key.0.as_str())

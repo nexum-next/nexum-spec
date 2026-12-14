@@ -647,7 +647,15 @@ fn execute_eval(a: &EvalArgs) -> Result<(String, Obj, bool)> {
                 .or_else(|| active_anchor.as_ref().and_then(|an| an.selected_by.as_deref()))
                 .unwrap_or("agent");
             let sdd_val = build_sdd_value(Some(explicit_sdd), None, selected_by, false, &candidates)?;
-            cmds::record(&req(&home, Obj::new().with("task_id", id.as_str()).with("type", "sdd.selected").with("data", sdd_val)))?;
+            // Protocol v1 requires SDD switches on an existing task to open a new Run via `resume`
+            // (never `record` on an existing run, which rejects `sdd.selected`).
+            cmds::resume(&req(
+                &home,
+                Obj::new()
+                    .with("task_id", id.as_str())
+                    .with("sdd", sdd_val)
+                    .with("reason", "continue"),
+            ))?;
         }
     }
 
