@@ -4,11 +4,44 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { PLUGIN, ENV, tmpdir, write, read, gitq, ok, nexum, events, runFiles, makeRepo, validateWith } from './helpers.mjs';
+import { PLUGIN, ENV, tmpdir, write, read, gitq, ok, nexum, events, runFiles, makeRepo, validate, validateWith } from './helpers.mjs';
 
 const BIN = path.resolve(process.env.NEXUM_SPEC_BIN || path.join(PLUGIN, 'bin', 'nexum'));
 const raw = (cwd, args, input) => spawnSync(BIN, args, { cwd, encoding: 'utf8', env: ENV, input });
 const NATIVE = { source: 'third_party', name: 'native', entry: 'host:native', selected_by: 'agent' };
+
+test('handoff.sealed validates the envelope and sealed data', () => {
+  const event = {
+    version: 1, event_id: 'evt-001', task_id: 'task-001', run_id: 'run-001', seq: 1,
+    type: 'handoff.sealed', timestamp: '2026-12-12T01:00:00Z', source: 'agent',
+  };
+  const data = {
+    node_id: 'review', iteration: 1, artifact_contract: 'review@1',
+    envelope_digest: 'sha256:' + 'a'.repeat(64), outcome: 'pass',
+  };
+  const check = (payload) => validateWith('event.schema.json', { ...event, data: payload });
+  for (const outcome of ['pass', 'fail', 'paused_budget', 'waiting_gate']) {
+    assert.deepEqual(check({ ...data, outcome }), []);
+  }
+  assert.deepEqual(check({ ...data, bound_commits: { repo: 'abc' } }), []);
+  for (const key of Object.keys(data)) {
+    const partial = { ...data };
+    delete partial[key];
+    assert.ok(check(partial).length > 0, key);
+  }
+  for (const patch of [
+    { node_id: 1 }, { iteration: 0 }, { iteration: 1.5 }, { artifact_contract: false },
+    { envelope_digest: 'bad' }, { outcome: 'unknown' }, { bound_commits: [] }, { extra: true },
+  ]) {
+    assert.ok(check({ ...data, ...patch }).length > 0, JSON.stringify(patch));
+  }
+
+  // The shared validator only handles boolean additionalProperties. Check the map value schema directly.
+  const file = path.join(PLUGIN, 'contracts/event.schema.json');
+  const valueSchema = JSON.parse(fs.readFileSync(file, 'utf8')).$defs.handoff_sealed.properties.bound_commits.additionalProperties;
+  assert.deepEqual(validate(valueSchema, 'abc', file), []);
+  assert.ok(validate(valueSchema, 42, file).length > 0);
+});
 
 test('envelope, exit codes and request validation', () => {
   const dir = makeRepo(tmpdir());
