@@ -13,7 +13,7 @@
     "type": {
       "enum": ["run.started", "run.finished", "assets.resolved", "sdd.selected", "artifact.registered", "approval.recorded",
                "verification.completed", "delivery.updated", "repo.observed", "observation.recorded", "session.linked",
-               "source.confirmed", "task.converted", "policy.matched"]
+               "source.confirmed", "task.converted", "policy.matched", "handoff.sealed"]
     },
     "timestamp": { "$ref": "common.schema.json#/$defs/timestamp" },
     "source": { "enum": ["core", "agent", "user", "host", "ci", "convert"] },
@@ -22,6 +22,7 @@
   "required": ["version", "event_id", "task_id", "run_id", "seq", "type", "timestamp", "source", "data"],
   "additionalProperties": false,
   "allOf": [
+    { "if": { "properties": { "type": { "const": "handoff.sealed" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/handoff_sealed" } } } },
     { "if": { "properties": { "type": { "const": "run.started" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/run_started" } } } },
     { "if": { "properties": { "type": { "const": "run.finished" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/run_finished" } } } },
     { "if": { "properties": { "type": { "const": "assets.resolved" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/assets_resolved" } } } },
@@ -38,6 +39,19 @@
     { "if": { "properties": { "type": { "const": "policy.matched" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/policy_matched" } } } }
   ],
   "$defs": {
+    "handoff_sealed": {
+      "type": "object",
+      "properties": {
+        "node_id": { "type": "string" },
+        "iteration": { "type": "integer", "minimum": 1 },
+        "artifact_contract": { "type": "string" },
+        "envelope_digest": { "$ref": "common.schema.json#/$defs/digest" },
+        "outcome": { "enum": ["pass", "fail", "paused_budget", "waiting_gate"] },
+        "bound_commits": { "type": "object", "additionalProperties": { "type": "string" } }
+      },
+      "required": ["node_id", "iteration", "artifact_contract", "envelope_digest", "outcome"],
+      "additionalProperties": false
+    },
     "policy_matched": {
       "type": "object",
       "description": "A Policy rule matched this task in a repository for the first time: from the planned paths at prepare (trigger planned) or from the files actually changed (trigger changed). Informational (D3).",
