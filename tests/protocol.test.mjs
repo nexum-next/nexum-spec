@@ -19,7 +19,20 @@ test('handoff.sealed validates the envelope and sealed data', () => {
     node_id: 'review', iteration: 1, artifact_contract: 'review@1',
     envelope_digest: 'sha256:' + 'a'.repeat(64), outcome: 'pass',
   };
-  const check = (payload) => validateWith('event.schema.json', { ...event, data: payload });
+  const file = path.join(PLUGIN, 'contracts/event.schema.json');
+  const schema = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const commits = schema.$defs.handoff_sealed.properties.bound_commits;
+  const check = (payload) => {
+    const fullEvent = { ...event, data: payload };
+    const errors = validateWith('event.schema.json', fullEvent);
+    // The shared validator skips schema-valued additionalProperties.
+    if (!errors.length && fullEvent.data.bound_commits) {
+      for (const [repo, commit] of Object.entries(fullEvent.data.bound_commits)) {
+        errors.push(...validate(commits.additionalProperties, commit, file, `$.data.bound_commits.${repo}`));
+      }
+    }
+    return errors;
+  };
   for (const outcome of ['pass', 'fail', 'paused_budget', 'waiting_gate']) {
     assert.deepEqual(check({ ...data, outcome }), []);
   }
@@ -30,17 +43,12 @@ test('handoff.sealed validates the envelope and sealed data', () => {
     assert.ok(check(partial).length > 0, key);
   }
   for (const patch of [
+    { bound_commits: { repo: 42 } }, { bound_commits: { first: 'abc', second: null } },
     { node_id: 1 }, { iteration: 0 }, { iteration: 1.5 }, { artifact_contract: false },
     { envelope_digest: 'bad' }, { outcome: 'unknown' }, { bound_commits: [] }, { extra: true },
   ]) {
     assert.ok(check({ ...data, ...patch }).length > 0, JSON.stringify(patch));
   }
-
-  // The shared validator only handles boolean additionalProperties. Check the map value schema directly.
-  const file = path.join(PLUGIN, 'contracts/event.schema.json');
-  const valueSchema = JSON.parse(fs.readFileSync(file, 'utf8')).$defs.handoff_sealed.properties.bound_commits.additionalProperties;
-  assert.deepEqual(validate(valueSchema, 'abc', file), []);
-  assert.ok(validate(valueSchema, 42, file).length > 0);
 });
 
 test('envelope, exit codes and request validation', () => {
