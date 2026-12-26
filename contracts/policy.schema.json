@@ -71,6 +71,11 @@
               "checks": { "type": "array", "items": { "type": "string" }, "description": "Verification Obligation: check or probe ids that must pass on the candidate." },
               "rules": { "type": "array", "items": { "type": "string" }, "description": "Rule ids (e.g. billing/money) injected into Context and checked for coverage." },
               "skills": { "type": "array", "items": { "type": "string" }, "description": "Team skill names injected as reference in Context." },
+              "templates": {
+                "type": "object",
+                "additionalProperties": { "type": "string", "minLength": 1 },
+                "description": "Optional artifact template upgrades keyed by artifact filename (e.g. tech-spec.md -> tech-spec.high-risk)."
+              },
               "tree_ignore": { "type": "array", "items": { "type": "string" }, "description": "Non-code paths (e.g. docs/superpowers/plans/**) ignored when checking code tree freshness." },
               "review": { "enum": ["self", "independent"] }
             },

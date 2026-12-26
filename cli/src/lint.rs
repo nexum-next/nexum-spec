@@ -73,6 +73,13 @@ fn lint_dir(dir: &str) -> Result<(bool, Vec<String>, Obj)> {
         })
         .collect();
     let skill_names: Vec<String> = idx.get("skills").as_arr().cloned().unwrap_or_default().iter().map(|s| s.get("name").js_string()).collect();
+    let mut template_ids: Vec<String> = Vec::new();
+    let tpl_dir = join(&[dir, "templates"]);
+    if let Ok(entries) = read_dir(&tpl_dir) {
+        for e in entries.into_iter().filter(|e| !e.is_dir && e.name.ends_with(".md")) {
+            template_ids.push(e.name.trim_end_matches(".md").to_string());
+        }
+    }
 
     if !policy.is_nullish() {
         for r in policy.get("rules").as_arr().cloned().unwrap_or_default() {
@@ -88,6 +95,17 @@ fn lint_dir(dir: &str) -> Result<(bool, Vec<String>, Obj)> {
                 let w = want.js_string();
                 if !skill_names.contains(&w) {
                     errors.push(format!("policy rule {rid}: require.skills references unknown skill {w:?}"));
+                }
+            }
+            if !template_ids.is_empty() {
+                if let Some(tpl_map) = req.get("templates").as_obj() {
+                    for (art, want) in tpl_map.iter() {
+                        let w = want.js_string();
+                        let normalized = w.strip_prefix("templates/").unwrap_or(&w).strip_suffix(".md").unwrap_or(&w);
+                        if !template_ids.iter().any(|id| id == normalized) {
+                            errors.push(format!("policy rule {rid}: require.templates.{art} references unknown template {w:?}"));
+                        }
+                    }
                 }
             }
         }

@@ -24,6 +24,8 @@ rules:
       checks: [duplicate-callback, payment-review, no-console]
       rules: [payment]
       skills: [payment-review]
+      templates:
+        tech-spec.md: tech-spec.high-risk
       tree_ignore: ["docs/superpowers/plans/**", ".harness/specs/**"]
       review: independent
     reason: A duplicate provider callback must never book money twice.

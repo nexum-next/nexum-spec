@@ -632,8 +632,19 @@ fn validate_policy(v: &Value) -> Result<()> {
         }
         let req = r.get("require").as_obj().ok_or_else(|| Error::InvalidTask(format!("policy.yaml: rules[{i}].require is required")))?;
         for k in req.keys() {
-            if !["approval", "sdd", "checks", "rules", "skills", "tree_ignore", "review"].contains(&k.as_str()) {
+            if !["approval", "sdd", "checks", "rules", "skills", "templates", "tree_ignore", "review"].contains(&k.as_str()) {
                 return Err(Error::InvalidTask(format!("policy.yaml: rules[{i}].require: unknown field {k:?}")));
+            }
+        }
+        let tpl = r.get("require").get("templates");
+        if !tpl.is_nullish() {
+            let Some(to) = tpl.as_obj() else {
+                return Err(Error::InvalidTask(format!("policy.yaml: rules[{i}].require.templates must be a mapping of artifact -> template id")));
+            };
+            for (ak, tv) in to.iter() {
+                if ak.trim().is_empty() || !tv.as_str().is_some_and(|s| !s.trim().is_empty()) {
+                    return Err(Error::InvalidTask(format!("policy.yaml: rules[{i}].require.templates.{ak} must be a non-empty string")));
+                }
             }
         }
         if let Some(ap) = r.get("require").get("approval").as_str() {

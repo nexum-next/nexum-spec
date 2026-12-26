@@ -5,11 +5,13 @@ of a project (`.harness/config.yaml` → `engineering.repository`); without that
 bundled with the plugin is used.
 
 ```text
+agents/           role instructions MD (`agents/<role>.md`, e.g. coding, clarify, testing, review)
 rules/            technical rules the code must satisfy (baseline.md always applies; domain rules load on match)
 skills/           professional Skills: how to do one kind of work (SKILL.md + resources)
-sdd/              (optional) team-defined custom SDD workflows (`sdd/<name>/SKILL.md`)
+sdd/              (optional) team-defined custom SDD playbooks (`sdd/<name>/SKILL.md`)
+templates/        (optional) artifact templates with frontmatter `required_sections` (`templates/<id>.md`)
 policy.md         natural-language Policy: risk tiers, when to use native vs Superpowers, verification habits
-policy.yaml       structured Policy (protocol v1): Context routing, portable probes, and Eval hints (enforced by Harness)
+policy.yaml       structured Policy (protocol v1): Context routing, portable probes, template upgrades, and Eval hints
 ```
 
 ## Make it yours
